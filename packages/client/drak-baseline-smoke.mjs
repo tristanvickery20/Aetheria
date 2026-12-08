@@ -39,7 +39,16 @@ async function account(suffix) {
   const name = "ci_" + tag + suffix;
   const registered = await post("/api/auth/register", { username: name, password, inviteCode: process.env.DRAK_PREVIEW_INVITE });
   assert.ok(registered.token, "registration token missing");
-  const created = await post("/api/auth/characters", { name }, registered.token);
+  const isFighter=suffix==="a";
+  if(isFighter){
+    await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"invalid"}},registered.token),/HTTP 400/);
+    await assert.rejects(post("/api/auth/characters",{name,job:"warlock",appearance:{race:"elf"}},registered.token),/HTTP 400/);
+  }
+  const created = await post("/api/auth/characters", isFighter?{name,job:"fighter",appearance:{race:"elf"}}:{name}, registered.token);
+  if(isFighter){
+    assert.equal(created.character.job,"fighter");
+    assert.equal(JSON.parse(created.character.appearance).race,"elf");
+  }
   assert.ok(created.character?.id, "character creation failed");
   const loggedIn = await post("/api/auth/login", { username: name, password });
   assert.ok(loggedIn.token, "login token missing");
@@ -83,6 +92,9 @@ async function main() {
   await waitFor("mutual player visibility", () =>
     first.state.players.get(second.sessionId)?.name === b.name &&
     second.state.players.get(first.sessionId)?.name === a.name);
+  assert.equal(first.state.players.get(first.sessionId).job,"fighter");
+  assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).race,"elf");
+  console.log("[PASS] valid Fighter/race creation, rejected locked class and invalid race, identity synchronized");
   await waitFor("shared monster state", () => {
     const ids = Array.from(first.state.monsters.keys());
     return ids.length > 0 && ids.some(id => second.state.monsters.has(id));
@@ -119,7 +131,9 @@ async function main() {
   const saved = await waitFor("restored position", () => position(restored));
   assert.ok(distance(saved, stopped) < 1, "position did not persist on reconnect");
   await waitFor("rejoined player visible to peer", () => second.state.players.get(restored.sessionId)?.name === a.name);
-  console.log("[PASS] reconnect and persisted position");
+  assert.equal(restored.state.players.get(restored.sessionId).job,"fighter");
+  assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"elf");
+  console.log("[PASS] reconnect and persisted position and race/class");
   console.log("[DONE] baseline smoke passed; combat, abilities, browser rendering and touch are NOT tested by this script");
 }
 
