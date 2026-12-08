@@ -5,57 +5,70 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drak-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ci:
-    name: Build & Test
+    name: Build & Test (PostgreSQL)
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
-
-      # pnpm version comes from `packageManager` in package.json (pnpm@10.32.1).
-      # Don't specify `version:` here — having both is a fatal conflict in v4.
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Prepare test environment
-        env:
-          DATABASE_URL: "file:./prisma/test.db"
-          JWT_SECRET: "ci-test-secret-not-used-in-prod-x9k2p1"
+          cache: pnpm
+      - name: Generate isolated test secret
         run: |
-          cd packages/server
-          echo "DATABASE_URL=$DATABASE_URL" > .env
-          echo "JWT_SECRET=$JWT_SECRET" >> .env
+          secret="$(openssl rand -hex 48)"
+          echo "::add-mask::$secret"
+          echo "JWT_SECRET=$secret" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare PostgreSQL test database
+        working-directory: packages/server
+        run: |
           pnpm exec prisma generate
-          pnpm exec prisma db push --skip-generate
-
-      - name: Build shared (emit .d.ts for downstream typecheck)
+          pnpm exec prisma migrate deploy
+      - name: Build shared
         run: pnpm --filter @game/shared build
-
       - name: Type-check shared
-        run: cd packages/shared && pnpm exec tsc --noEmit
-
+        run: pnpm --filter @game/shared exec tsc --noEmit
       - name: Type-check server
-        run: cd packages/server && pnpm exec tsc --noEmit
-
+        run: pnpm --filter @game/server exec tsc --noEmit
       - name: Type-check client
-        run: cd packages/client && pnpm exec tsc --noEmit
-
+        run: pnpm --filter @game/client exec tsc --noEmit
       - name: Test server
-        env:
-          DATABASE_URL: "file:./prisma/test.db"
-          JWT_SECRET: "ci-test-secret-not-used-in-prod-x9k2p1"
-        run: cd packages/server && pnpm test
-
+        run: pnpm --filter @game/server test
       - name: Test shared
-        run: cd packages/shared && pnpm test
-
+        run: pnpm --filter @game/shared test
+      - name: Build server
+        run: pnpm --filter @game/server build
       - name: Build client
-        run: cd packages/client && pnpm exec vite build
+        run: pnpm --filter @game/client exec vite build
