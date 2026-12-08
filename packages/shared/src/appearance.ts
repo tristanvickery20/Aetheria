@@ -5,7 +5,21 @@ export type HatStyle = "none" | "cap" | "wizard" | "crown" | "headband";
 export type GlassesStyle = "none" | "round" | "sun";
 export type ScarfStyle = "none" | "regular" | "long";
 
+export const DRAK_RACES = [
+  {id:"elf",name:"Elf",description:"Slender build and pointed ears."},
+  {id:"variant_human",name:"Variant Human",description:"Human proportions and flexible appearance."},
+  {id:"dwarf",name:"Dwarf",description:"Shorter, broad-set silhouette."},
+  {id:"orc",name:"Orc",description:"Tall, powerful silhouette and visible tusks."},
+] as const;
+export type DrakRace = typeof DRAK_RACES[number]["id"];
+export function isDrakRace(value:unknown):value is DrakRace {
+  return DRAK_RACES.some(r=>r.id===value);
+}
+export function drakRaceName(value:unknown):string {
+  return DRAK_RACES.find(r=>r.id===value)?.name ?? "Variant Human";
+}
 export type Appearance = {
+  race?: DrakRace;
   skin: string;       // hex
   hair: string;       // hex
   eye: string;        // hex
@@ -54,18 +68,19 @@ export function parseAppearance(json: string | undefined | null): Appearance {
   try {
     const o = JSON.parse(json);
     return {
-      skin: typeof o.skin === "string" ? o.skin : DEFAULT_APPEARANCE.skin,
-      hair: typeof o.hair === "string" ? o.hair : DEFAULT_APPEARANCE.hair,
-      eye: typeof o.eye === "string" ? o.eye : DEFAULT_APPEARANCE.eye,
-      shirt: typeof o.shirt === "string" ? o.shirt : DEFAULT_APPEARANCE.shirt,
-      pants: typeof o.pants === "string" ? o.pants : DEFAULT_APPEARANCE.pants,
+      ...(isDrakRace(o.race)?{race:o.race}:{}),
+      skin: typeof o.skin === "string" && /^#[0-9a-f]{6}$/i.test(o.skin) ? o.skin : DEFAULT_APPEARANCE.skin,
+      hair: typeof o.hair === "string" && /^#[0-9a-f]{6}$/i.test(o.hair) ? o.hair : DEFAULT_APPEARANCE.hair,
+      eye: typeof o.eye === "string" && /^#[0-9a-f]{6}$/i.test(o.eye) ? o.eye : DEFAULT_APPEARANCE.eye,
+      shirt: typeof o.shirt === "string" && /^#[0-9a-f]{6}$/i.test(o.shirt) ? o.shirt : DEFAULT_APPEARANCE.shirt,
+      pants: typeof o.pants === "string" && /^#[0-9a-f]{6}$/i.test(o.pants) ? o.pants : DEFAULT_APPEARANCE.pants,
       hairStyle: HAIR_STYLES.includes(o.hairStyle) ? o.hairStyle : DEFAULT_APPEARANCE.hairStyle,
       body: BODY_SHAPES.includes(o.body) ? o.body : DEFAULT_APPEARANCE.body,
       hat: HAT_STYLES.includes(o.hat) ? o.hat : DEFAULT_APPEARANCE.hat,
-      hatColor: typeof o.hatColor === "string" ? o.hatColor : DEFAULT_APPEARANCE.hatColor,
+      hatColor: typeof o.hatColor === "string" && /^#[0-9a-f]{6}$/i.test(o.hatColor) ? o.hatColor : DEFAULT_APPEARANCE.hatColor,
       glasses: GLASSES_STYLES.includes(o.glasses) ? o.glasses : DEFAULT_APPEARANCE.glasses,
       scarf: SCARF_STYLES.includes(o.scarf) ? o.scarf : DEFAULT_APPEARANCE.scarf,
-      scarfColor: typeof o.scarfColor === "string" ? o.scarfColor : DEFAULT_APPEARANCE.scarfColor,
+      scarfColor: typeof o.scarfColor === "string" && /^#[0-9a-f]{6}$/i.test(o.scarfColor) ? o.scarfColor : DEFAULT_APPEARANCE.scarfColor,
     };
   } catch {
     return { ...DEFAULT_APPEARANCE };
