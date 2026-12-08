@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
-import { type Player, type WorldState, type MapId } from "@game/shared";
+import { type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
-import { Minimap } from "./Minimap";
-import { ViewModeToggle } from "./ViewModeToggle";
+import { drakHeading } from "../scene/drakHeading";
+
 import { useT } from "../locales/useT";
 
 /**
@@ -15,9 +15,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
   const t = useT();
   const [, setTick] = useState(0);
   // Mobile: shrink HUD card (still show all bars + pills — user expects to see them)
-  const isMobile = true; // mobile sizing used on all screens
-  const hudWidth = "clamp(8rem, 25vw, 15rem)";
-  const hudPad = "clamp(4px, 1vw, 8px)";
+
 
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 300);
@@ -33,20 +31,14 @@ export function HUD({ room }: { room: Room<WorldState> }) {
   return (
     <>
 {/* ── TOP-LEFT: HP / SP card ── */}
-      <div className="absolute top-2 left-2 pointer-events-none select-none" style={{ width: hudWidth, maxWidth: "44vw" }}>
-        <div
-          className="bg-black/55 backdrop-blur-md border border-cyan-400/30 rounded shadow-[0_4px_20px_rgba(0,0,0,0.5)]"
-          style={{ padding: hudPad }}
-        >
-          <div className="space-y-1">
-            <div className="flex items-baseline justify-between" style={{ fontSize: isMobile ? 10 : 11 }}>
-              <span className="text-white font-bold truncate">{me.name}</span>
-              <span className="text-cyan-100" style={{ fontSize: isMobile ? 9 : 10 }}>
-                Lv{me.level} · <span className="text-amber-300">{me.job}</span>
-              </span>
-            </div>
-            <Bar icon="❤" value={me.hp} max={me.maxHp} color="#ef4444" />
-            <Bar icon="✦" value={me.mp} max={me.maxMp} color="#0ea5e9" />
+      <div className="drak-player pointer-events-none select-none">
+        <div className="drak-frame drak-identity">
+          <div className="drak-medallion" aria-hidden="true">♜</div>
+          <div className="drak-identity-main">
+            <div className="drak-name">{me.name}</div>
+            <div className="drak-detail">Level {me.level} · {me.job}</div>
+            <Bar icon="HP" value={me.hp} max={me.maxHp} color="#a3282b" />
+            <Bar icon="MP" value={me.mp} max={me.maxMp} color="#235a87" />
           </div>
         </div>
         <div className="mt-1 flex gap-1">
@@ -67,13 +59,12 @@ export function HUD({ room }: { room: Room<WorldState> }) {
         </div>
         {/* Build mode toggle */}
         <BuildModeButton />
-        {/* View mode toggle (2D/3D) */}
-        <ViewModeToggle />
+
       </div>
 
-      {/* ── TOP-RIGHT: Minimap + icon-only status chips (tooltip on hover) ── */}
-      <div className="absolute top-2 right-2 pointer-events-auto select-none flex flex-col items-end gap-1">
-        <Minimap room={room} mapId={room.state.mapId as MapId} />
+      <DrakCompass />
+      {/* World status chips */}
+      <div className="absolute top-[76px] left-2 pointer-events-none select-none flex flex-col items-start gap-1">
         <div className="flex gap-1 flex-wrap justify-end max-w-[8rem]">
 {room.state.isNight && (
             <StatusChip icon="🌙" color="#a855f7" title={t('hud.night')} pulse />
@@ -110,23 +101,27 @@ function StatusChip({ icon, color, title, pulse }: { icon: string; color: string
   );
 }
 
-function Bar({ icon, value, max, color }: { icon: string; value: number; max: number; color: string }) {
-  const pct = Math.max(0, Math.min(1, value / max)) * 100;
-  // Compact full-width bar: 9px tall, 7px text overlaid.
-  return (
-    <div className="relative w-full h-[9px] bg-black/65 rounded-sm overflow-hidden border border-black">
-      <div
-        className="absolute inset-y-0 left-0 transition-all"
-        style={{ width: `${pct}%`, background: color, boxShadow: `0 0 6px ${color}99` }}
-      />
-      <div className="absolute inset-0 flex items-center justify-between px-1 pointer-events-none leading-none">
-        <span style={{ fontSize: 7 }} className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">{icon}</span>
-        <span style={{ fontSize: 7 }} className="font-bold text-white tabular-nums drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
-          {Math.floor(value)}/{max}
-        </span>
-      </div>
+function DrakCompass() {
+  const bearing = drakHeading.degrees;
+  const points = ["N","NE","E","SE","S","SW","W","NW"];
+  return <div className="drak-frame drak-compass" aria-label={`Compass ${Math.round(bearing)} degrees`}>
+    <div className="drak-compass-track">
+      {points.map((label,i) => {
+        const delta = ((i*45-bearing+540)%360)-180;
+        if(Math.abs(delta)>95) return null;
+        return <div key={label} className="drak-compass-mark" style={{left:`${50+delta/1.9}%`}}>{label}<small>◆</small></div>;
+      })}
+      <div className="drak-compass-center">▼</div>
     </div>
-  );
+  </div>;
+}
+
+function Bar({ icon, value, max, color }: { icon: string; value: number; max: number; color: string }) {
+  const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) * 100 : 0;
+  return <div className="drak-vital" aria-label={`${icon} ${Math.floor(value)} of ${max}`}>
+    <i style={{width:`${pct}%`,background:`linear-gradient(180deg,${color} 0%,${color} 55%,#181018)`}}/>
+    <span>{Math.floor(value)} / {max}</span>
+  </div>;
 }
 
 function Pill({ icon, value, max = 100, color, warn, warnColor }: { icon: string; value: number; max?: number; color: string; warn?: boolean; warnColor?: string }) {
@@ -155,7 +150,7 @@ function BuildModeButton() {
   const setSelectedStructItem = useStore((s) => s.setSelectedStructItem);
 
   return (
-    <div className="mt-1 flex flex-col gap-1">
+    <div className="mt-1 flex flex-col gap-1 pointer-events-auto">
       {/* Toggle build mode on/off */}
 <button
         onClick={toggleBuildMode}
