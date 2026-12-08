@@ -131,9 +131,9 @@ const res = await fetch(`/api/auth/${mode}`, {
 
       {/* title — scales down on small screens */}
       <div className="absolute top-4 sm:top-8 left-0 right-0 text-center pointer-events-none px-2">
-        <div className="text-[9px] sm:text-xs text-cyan-300/70 uppercase tracking-[0.4em] mb-1 sm:mb-2">A cute MMORPG · survival</div>
-        <h1 className="text-5xl sm:text-7xl md:text-8xl font-black tracking-[0.15em] bg-gradient-to-b from-white via-cyan-200 to-indigo-400 text-transparent bg-clip-text drop-shadow-[0_0_18px_rgba(34,211,238,0.5)]">
-          AETHERIA
+        <div className="text-[9px] sm:text-xs text-amber-200/70 uppercase tracking-[0.25em] mb-1 sm:mb-2">Private cooperative dark-fantasy RPG</div>
+        <h1 className="text-3xl sm:text-5xl md:text-7xl font-serif font-black tracking-[0.12em] bg-gradient-to-b from-amber-100 via-stone-300 to-amber-700 text-transparent bg-clip-text drop-shadow-[0_3px_10px_rgba(0,0,0,0.9)]">
+          TALES OF DRAK
         </h1>
         <div className="mt-1 sm:mt-2 text-amber-200/80 text-[10px] sm:text-sm italic">
           {t("auth.subtitle")}
