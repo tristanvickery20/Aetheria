@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
-import { GAME_CONFIG, JOBS, type JobId } from "@game/shared";
+import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
 
@@ -396,14 +396,17 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
   if (!/^[a-zA-Z0-9_฀-๿]+$/.test(name)) {
     return res.status(400).json({ error: "name has invalid characters" });
   }
-  const jobId = typeof job === "string" && JOBS[job as JobId] ? (job as JobId) : "novice";
-  // only novice is allowed for new characters (job change happens at Lv5 in-game)
-  if (jobId !== "novice") {
-    return res.status(400).json({ error: "new characters must start as novice" });
+  // Legacy API clients may still make novice characters. Drak creation uses
+  // Fighter explicitly; never silently grant a locked or legacy advanced job.
+  if (job !== undefined && job !== "novice" && job !== "fighter") {
+    return res.status(400).json({error:"Class is not available in this playtest"});
   }
-  const appearanceJson = typeof appearance === "object" && appearance !== null
-    ? JSON.stringify(appearance).slice(0, 500)
-    : "{}";
+  const jobId: JobId = job === "fighter" ? "fighter" : "novice";
+  if (jobId==="fighter" && (!appearance || typeof appearance!=="object" || !isDrakRace(appearance.race))) {
+    return res.status(400).json({error:"Choose a valid Drak race"});
+  }
+  const appearanceJson = JSON.stringify(parseAppearance(JSON.stringify(appearance??{})));
+
 
   const count = await prisma.character.count({ where: { userId: req.user.uid } });
   if (count >= MAX_CHARACTERS_PER_USER) {
@@ -427,6 +430,7 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
         hp: GAME_CONFIG.PLAYER_BASE_HP,
         maxHp: GAME_CONFIG.PLAYER_BASE_HP,
         atk: GAME_CONFIG.PLAYER_BASE_ATK,
+        ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:{}),
         appearance: appearanceJson,
         inventoryJson: starterInv,
       },
