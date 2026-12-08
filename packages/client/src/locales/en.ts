@@ -53,7 +53,7 @@ export const en = {
   "auth.strengthFair": "Fair",
   "auth.strengthStrong": "Strong",
   "auth.localServer": "Private playtest · invite friends",
-  "auth.subtitle": "Adventure · Hunt · Farm · Survive",
+  "auth.subtitle": "Explore · Fight · Craft · Survive",
 
   // ── Account Recovery ────────────────────────────────────────
   "recover.title": "Account Recovery",
@@ -520,9 +520,9 @@ export const en = {
   "loading.preparingScene": "Preparing scene...",
 
   // ── Onboarding ────────────────────────────────────────────────
-  "onboard.welcome": "Welcome to AETHERIA",
+  "onboard.welcome": "Welcome to TALES OF DRAK",
   "onboard.step": "",
-  "onboard.step1Title": "🌸 Welcome to Aetheria",
+  "onboard.step1Title": "🌸 Welcome to Tales of Drak",
   "onboard.step1Body": "Swipe left to move · drag or press WASD",
   "onboard.step2Title": "⚔ Attack",
   "onboard.step2Body": "Tap a monster to target, then press the sword button",
@@ -797,7 +797,7 @@ export const en = {
   "levelup.improved": "Improved!",
 
   // ── Hint System ──────────────────────────────────────────
-  "hint.meetTutor": "ยินดีต้อนรับสู่ Aetheria! ไปคุยกับ Sera เพื่อเรียนรู้พื้นฐาน",
+  "hint.meetTutor": "Welcome to Tales of Drak! Speak with Sera to learn the basics.",
   "hint.seraGuide": "Sera ผู้นำทาง",
   "hint.drinkWater": "กระหายน้ำแล้ว! ไปดื่มน้ำที่ทะเลสาบ",
   "hint.lake": "ทะเลสาบ",
