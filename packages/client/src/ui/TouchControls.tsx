@@ -17,8 +17,7 @@ export function TouchControls({ room }: { room: Room<WorldState> }) {
 
   return (
     <>
-      <JoystickHint />
-      {isTouch && <VirtualJoystick />}
+      {isTouch ? <VirtualJoystick /> : <JoystickHint />}
       <ActionButtons room={room} />
       <AutoPotionPoller room={room} />
     </>
@@ -140,57 +139,53 @@ function JoystickHint() {
 function VirtualJoystick() {
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
-  const active = useRef(false);
-  const center = useRef({ x: 0, y: 0 });
-  const radius = 60;
-
   useEffect(() => {
     const base = baseRef.current!;
     const knob = knobRef.current!;
-
-    function start(clientX: number, clientY: number) {
+    let pointer: number | null = null;
+    function move(x: number, y: number) {
       const r = base.getBoundingClientRect();
-      center.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      active.current = true;
-      move(clientX, clientY);
-    }
-    function move(clientX: number, clientY: number) {
-      if (!active.current) return;
-      let dx = clientX - center.current.x;
-      let dy = clientY - center.current.y;
-      const d = Math.hypot(dx, dy);
-      if (d > radius) { dx = (dx / d) * radius; dy = (dy / d) * radius; }
-      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-      const nx = dx / radius; // -1 .. 1
-      const ny = dy / radius;
-      window.dispatchEvent(new CustomEvent("virtual-stick", { detail: { x: nx, y: ny } }));
+      const radius = Math.max(16, r.width * 0.33);
+      let dx = x-r.left-r.width/2, dy = y-r.top-r.height/2;
+      const d=Math.hypot(dx,dy);
+      if(d>radius){dx*=radius/d;dy*=radius/d;}
+      knob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
+      const mag=Math.hypot(dx,dy)/radius;
+      const deadzone=0.12;
+      const scale=mag>deadzone?(mag-deadzone)/(1-deadzone)/mag:0;
+      window.dispatchEvent(new CustomEvent("virtual-stick",{detail:{x:dx/radius*scale,y:dy/radius*scale}}));
     }
     function end() {
-      active.current = false;
-      knob.style.transform = "translate(-50%, -50%)";
-      window.dispatchEvent(new CustomEvent("virtual-stick", { detail: { x: 0, y: 0 } }));
+      pointer=null;
+      knob.style.transform="translate(-50%,-50%)";
+      window.dispatchEvent(new CustomEvent("virtual-stick",{detail:{x:0,y:0}}));
     }
-
-    const onTS = (e: TouchEvent) => { e.preventDefault(); const t = e.touches[0]; start(t.clientX, t.clientY); };
-    const onTM = (e: TouchEvent) => { if (!active.current) return; e.preventDefault(); const t = e.touches[0]; if (t) move(t.clientX, t.clientY); };
-    const onTE = (e: TouchEvent) => { e.preventDefault(); end(); };
-    const onMD = (e: MouseEvent) => { start(e.clientX, e.clientY); };
-    const onMM = (e: MouseEvent) => move(e.clientX, e.clientY);
-    const onMU = () => end();
-
-    base.addEventListener("touchstart", onTS, { passive: false });
-    base.addEventListener("touchmove", onTM, { passive: false });
-    base.addEventListener("touchend", onTE, { passive: false });
-    base.addEventListener("mousedown", onMD);
-    window.addEventListener("mousemove", onMM);
-    window.addEventListener("mouseup", onMU);
-    return () => {
-      base.removeEventListener("touchstart", onTS);
-      base.removeEventListener("touchmove", onTM);
-      base.removeEventListener("touchend", onTE);
-      base.removeEventListener("mousedown", onMD);
-      window.removeEventListener("mousemove", onMM);
-      window.removeEventListener("mouseup", onMU);
+    function down(e: PointerEvent) {
+      if(pointer!==null || e.button!==0)return;
+      e.preventDefault(); e.stopPropagation();
+      pointer=e.pointerId;
+      base.setPointerCapture(e.pointerId);
+      move(e.clientX,e.clientY);
+    }
+    function update(e: PointerEvent) {
+      if(e.pointerId!==pointer)return;
+      e.preventDefault();move(e.clientX,e.clientY);
+    }
+    function up(e: PointerEvent) {if(e.pointerId===pointer)end();}
+    base.addEventListener("pointerdown",down);
+    base.addEventListener("pointermove",update);
+    base.addEventListener("pointerup",up);
+    base.addEventListener("pointercancel",up);
+    base.addEventListener("lostpointercapture",up);
+    window.addEventListener("blur",end);
+    return ()=>{
+      base.removeEventListener("pointerdown",down);
+      base.removeEventListener("pointermove",update);
+      base.removeEventListener("pointerup",up);
+      base.removeEventListener("pointercancel",up);
+      base.removeEventListener("lostpointercapture",up);
+      window.removeEventListener("blur",end);
+      end();
     };
   }, []);
 
@@ -198,23 +193,23 @@ function VirtualJoystick() {
     <div
       ref={baseRef}
       data-no-screen-joy
-      className="absolute bottom-6 left-6 w-36 h-36 rounded-full select-none touch-none virtual-joystick-base"
+      className="drak-joystick absolute rounded-full select-none touch-none virtual-joystick-base" aria-label="Movement joystick"
       style={{
-        background: "radial-gradient(circle, rgba(34,211,238,0.15) 0%, rgba(0,0,0,0.45) 70%)",
-        border: "2px solid rgba(34, 211, 238, 0.35)",
-        boxShadow: "0 0 30px rgba(34, 211, 238, 0.15), inset 0 0 20px rgba(0,0,0,0.4)",
+        background: "radial-gradient(circle, #ae906a22, #080707aa 72%)",
+        border: "2px solid #8c7657",
+        boxShadow: "inset 0 0 20px #0009",
       }}
     >
       <div
         ref={knobRef}
         className="absolute top-1/2 left-1/2"
         style={{
-          width: 56, height: 56,
+          width: "42%", height: "42%",
           transform: "translate(-50%, -50%)",
           borderRadius: "50%",
-          background: "radial-gradient(circle at 30% 30%, #67e8f9 0%, #0891b2 70%, #164e63 100%)",
-          border: "2px solid #22d3ee",
-          boxShadow: "0 0 15px rgba(34,211,238,0.6), inset 0 2px 4px rgba(255,255,255,0.3)",
+          background: "radial-gradient(circle at 30% 30%, #b69b78, #59412c 70%, #181313)",
+          border: "2px solid #bda280",
+          boxShadow: "0 2px 5px #000b",
           pointerEvents: "none",
         }}
       />
@@ -231,6 +226,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const sessionId = room.sessionId;
   const [, setTick] = useState(0);
   const potionDialog = useAutoPotionDialog();
+  const [utilityOpen,setUtilityOpen] = useState(false);
   const [, forceRerender] = useState(0);
   useEffect(() => {
     const on = () => forceRerender((n) => n + 1);
@@ -317,7 +313,8 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   return (
     <>
 {/* ── Utility row: shifted up on small screens to avoid overlapping Attack ── */}
-      <div className="absolute flex flex-wrap gap-1.5 justify-end select-none touch-none max-w-[12rem] sm:max-w-[14rem] opacity-70 utility-row" style={{ bottom: "8rem", right: "0.75rem", maxWidth: "8rem" }} data-no-screen-joy>
+      <div className="drak-utility-toggle" data-no-screen-joy><button type="button" className="drak-frame" onClick={()=>setUtilityOpen(v=>!v)} aria-expanded={utilityOpen}>Tools {utilityOpen?"−":"+"}</button></div>
+      {utilityOpen && <div className="drak-utility drak-frame absolute flex flex-wrap gap-1.5 justify-end select-none touch-none" data-no-screen-joy>
         <ActionBtn
           label="🤖" name={botMode ? "ON" : "Auto"}
           hint={`Auto-Bot (B) ${botMode ? "ON" : "OFF"}`}
@@ -339,7 +336,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
           variant={loadAutoPotion().enabled ? "bot-on" : undefined}
           onClick={potionDialog.open}
         />
-        {potionDialog.render}
+
         {me?.petKind && (
           <ActionBtn
             label={me.mounted ? "🚶" : "🐎"} name={me.mounted ? t('touch.dismount') : t('touch.mount')}
@@ -362,10 +359,11 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
             onClick={() => room.send("biomeSpell", { targetId })}
           />
         )}
-      </div>
+      </div>}
+      {potionDialog.render}
 
       {/* ── Attack: shifted up-left from corner so thumb can reach comfortably ── */}
-      <div className="absolute select-none touch-none action-btn-attack" style={{ bottom: "2.5rem", right: "2.5rem" }} data-no-screen-joy data-tutorial-target="attack">
+      <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
         <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary onClick={() => send("attack")} />
       </div>
     </>
@@ -407,9 +405,9 @@ function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClic
   return (
     <button
       onClick={onClick}
-      onTouchStart={(e) => { e.preventDefault(); onClick(); }}
+
       disabled={disabled}
-      className={`relative active:scale-95 transition-transform ${pulse ? "animate-pulse" : ""}`}
+      className={`drak-touch-button relative active:scale-95 transition-transform ${primary?"drak-primary":""} ${pulse ? "animate-pulse" : ""}`}
       style={{
         width: dim, height: dim,
         borderRadius: "50%",
@@ -424,6 +422,7 @@ function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClic
         textShadow: "0 2px 4px rgba(0,0,0,0.6)",
       }}
       title={hint}
+      aria-label={name || hint || label}
     >
       {label}
       {name && !primary && (
