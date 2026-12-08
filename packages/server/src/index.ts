@@ -40,6 +40,10 @@ app.use(express.json({ limit: "256kb" }));
 const LAN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",").map((s) => s.trim()).filter(Boolean);
+// Render supplies the exact HTTPS origin of the co-hosted browser client.
+if (process.env.RENDER === "true" && process.env.RENDER_EXTERNAL_URL) {
+  ALLOWED_ORIGINS.push(process.env.RENDER_EXTERNAL_URL);
+}
 app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);        // server-to-server / native clients
