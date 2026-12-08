@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { DEFAULT_APPEARANCE, type Appearance } from "@game/shared";
 import { RoundedBox } from "@react-three/drei";
-import { RoundLimb, RoundTorso, RoundHead, RoundSpike } from "./organicPrimitives";
+import { RoundLimb, RoundSpike } from "./organicPrimitives";
 import { toonGradient } from "../materials";
 
 type Props = {
@@ -38,11 +38,11 @@ export function HeroModel({ bodyColor, appearance, isMoving, isAttacking, isCast
   const eye = ap.eye;
 
   const root = useRef<THREE.Group>(null);
-  const leftLeg = useRef<THREE.Mesh>(null);
-  const rightLeg = useRef<THREE.Mesh>(null);
+  const leftLeg = useRef<THREE.Group>(null);
+  const rightLeg = useRef<THREE.Group>(null);
   const leftArm = useRef<THREE.Group>(null);
   const rightArm = useRef<THREE.Group>(null);
-  const weapon = useRef<THREE.Mesh>(null);
+  const weapon = useRef<THREE.Group>(null);
   const castOrb = useRef<THREE.Mesh>(null);
   const castRing = useRef<THREE.Mesh>(null);
   const castLight = useRef<THREE.PointLight>(null);
@@ -159,94 +159,121 @@ export function HeroModel({ bodyColor, appearance, isMoving, isAttacking, isCast
     }
   });
 
-  // computed layout values from body shape
-  const legY = 0.35;
-  const torsoY = 0.95;
-  const headY = 1.55;
-  const armShoulderY = 1.18;
-
+  // Original low-poly medieval prototype. Keep the old world-space height and
+  // animation callbacks, while replacing the oversized head and toy-like limbs.
+  // Appearance data remains compatible with existing saved characters.
+  const headY = 1.60;
+  const shoulder = dims.torsoW * 0.50;
+  const hip = dims.torsoW * 0.25;
+  const cloth = new THREE.Color(shirt).lerp(new THREE.Color("#514941"), 0.52).getStyle();
+  const trousers = new THREE.Color(pants).lerp(new THREE.Color("#39332e"), 0.55).getStyle();
+  const leather = "#352720";
+  const iron = "#626568";
   return (
     <group ref={root}>
-      {/* legs — rounded capsules instead of rectangular boxes */}
-      <RoundLimb ref={leftLeg} length={0.55} radius={dims.legW * 0.5} color={pants} position={[-dims.legW * 0.95, legY, 0]} />
-      <RoundLimb ref={rightLeg} length={0.55} radius={dims.legW * 0.5} color={pants} position={[dims.legW * 0.95, legY, 0]} />
-
-      {/* torso — capsule scaled to width/depth, reads as a "pill" torso */}
-      <RoundTorso width={dims.torsoW} height={dims.torsoH} depth={0.35} color={shirt} position={[0, torsoY, 0]} castShadow />
-
-      {/* arms */}
-      <group ref={leftArm} position={[-(dims.torsoW * 0.55 + dims.armW * 0.5), armShoulderY, 0]}>
-        <RoundLimb length={0.5} radius={dims.armW * 0.5} color={skin} position={[0, -0.25, 0]} />
-      </group>
-      <group ref={rightArm} position={[dims.torsoW * 0.55 + dims.armW * 0.5, armShoulderY, 0]}>
-        <RoundLimb length={0.5} radius={dims.armW * 0.5} color={skin} position={[0, -0.25, 0]} />
-        <mesh ref={weapon} position={[0, -0.55, 0.1]} rotation={[Math.PI * 0.1, 0, 0]} visible={hasWeapon?.() ?? false}>
-          <boxGeometry args={[0.06, 0.65, 0.06]} />
-          <meshStandardMaterial color="#e5e7eb" metalness={0.5} roughness={0.4} />
+      {[-1,1].map(side => (
+        <group key={side} ref={side<0?leftLeg:rightLeg} position={[side*hip,0.75,0]}>
+          <mesh position={[0,-0.18,0]} scale={[1,1,0.9]}>
+            <cylinderGeometry args={[dims.legW*0.59,dims.legW*0.47,0.35,8]}/>
+            <meshStandardMaterial color={trousers} roughness={0.95}/>
+          </mesh>
+          <mesh position={[0,-0.45,0]}>
+            <cylinderGeometry args={[dims.legW*0.46,dims.legW*0.39,0.23,8]}/>
+            <meshStandardMaterial color={trousers} roughness={0.95}/>
+          </mesh>
+          <mesh position={[0,-0.61,0.035]}>
+            <boxGeometry args={[dims.legW*1.04,0.22,0.21]}/>
+            <meshStandardMaterial color={leather} roughness={0.88}/>
+          </mesh>
+        </group>
+      ))}
+      {/* Tailored tunic, leather jerkin, belt and split coat panels. */}
+      <mesh position={[0,1.04,0]} scale={[1,1,0.66]} castShadow>
+        <cylinderGeometry args={[dims.torsoW*0.50,dims.torsoW*0.36,0.60,10]}/>
+        <meshStandardMaterial color={cloth} roughness={0.93}/>
+      </mesh>
+      <mesh position={[0,0.76,0]} scale={[1,1,0.68]}>
+        <cylinderGeometry args={[dims.torsoW*0.39,dims.torsoW*0.48,0.20,10]}/>
+        <meshStandardMaterial color={cloth} roughness={0.95}/>
+      </mesh>
+      <mesh position={[0,0.85,0]} scale={[1,1,0.72]}>
+        <cylinderGeometry args={[dims.torsoW*0.42,dims.torsoW*0.42,0.065,10]}/>
+        <meshStandardMaterial color={leather} roughness={0.86}/>
+      </mesh>
+      <mesh position={[0,0.85,dims.torsoW*0.32]}>
+        <boxGeometry args={[0.075,0.055,0.025]}/>
+        <meshStandardMaterial color="#9b8254" metalness={0.52} roughness={0.55}/>
+      </mesh>
+      <mesh position={[0,1.09,dims.torsoW*0.28]} rotation={[0,0,0.38]}>
+        <boxGeometry args={[0.065,0.52,0.035]}/>
+        <meshStandardMaterial color={leather} roughness={0.9}/>
+      </mesh>
+      {/* A muted, fitted travel mantle, not a glowing armor upgrade. */}
+      <mesh position={[0,1.28,-0.045]} scale={[1,0.38,0.7]}>
+        <sphereGeometry args={[dims.torsoW*0.56,10,6]}/>
+        <meshStandardMaterial color={leather} roughness={0.95}/>
+      </mesh>
+      {[-1,1].map(side=>(
+        <group key={side} ref={side<0?leftArm:rightArm} position={[side*(shoulder+dims.armW*0.32),1.27,0]}>
+          <mesh position={[0,-0.14,0]}>
+            <cylinderGeometry args={[dims.armW*0.66,dims.armW*0.49,0.29,8]}/>
+            <meshStandardMaterial color={cloth} roughness={0.95}/>
+          </mesh>
+          <mesh position={[0,-0.36,0.015]}>
+            <cylinderGeometry args={[dims.armW*0.50,dims.armW*0.43,0.17,8]}/>
+            <meshStandardMaterial color={leather} roughness={0.85}/>
+          </mesh>
+          <mesh position={[0,-0.49,0.025]} scale={[0.85,1.1,0.7]}>
+            <sphereGeometry args={[dims.armW*0.43,8,6]}/>
+            <meshStandardMaterial color={skin} roughness={0.85}/>
+          </mesh>
+          {side===1 && <group ref={weapon} position={[0,-0.47,0.08]} rotation={[Math.PI*0.1,0,0]} visible={hasWeapon?.()??false}>
+            <mesh position={[0,0.03,0]}><cylinderGeometry args={[0.026,0.026,0.13,6]}/><meshStandardMaterial color={leather}/></mesh>
+            <mesh position={[0,-0.05,0]}><boxGeometry args={[0.19,0.028,0.055]}/><meshStandardMaterial color={iron} metalness={0.65} roughness={0.5}/></mesh>
+            <mesh position={[0,-0.34,0]}><boxGeometry args={[0.075,0.55,0.025]}/><meshStandardMaterial color="#a5a8a5" metalness={0.65} roughness={0.5}/></mesh>
+            <mesh position={[0,-0.655,0]} rotation={[0,0,Math.PI]}><coneGeometry args={[0.038,0.11,4]}/><meshStandardMaterial color="#a5a8a5" metalness={0.65} roughness={0.5}/></mesh>
+          </group>}
+        </group>
+      ))}
+      <mesh position={[0,1.39,0]}>
+        <cylinderGeometry args={[0.075,0.085,0.16,8]}/>
+        <meshStandardMaterial color={skin} roughness={0.85}/>
+      </mesh>
+      {/* Human-scale head; subtle eyes, no blush or oversized cartoon smile. */}
+      <mesh position={[0,headY,0]} scale={[0.82,1.12,0.86]}>
+        <sphereGeometry args={[0.175,12,10]}/>
+        <meshStandardMaterial color={skin} roughness={0.82}/>
+      </mesh>
+      <mesh position={[0,headY-0.018,0.148]} scale={[0.68,1,1.15]}>
+        <sphereGeometry args={[0.033,6,5]}/>
+        <meshStandardMaterial color={skin} roughness={0.85}/>
+      </mesh>
+      {[-1,1].map(side=>(
+        <mesh key={side} ref={side<0?leftEye:rightEye} position={[side*0.055,headY+0.022,0.139]}>
+          <boxGeometry args={[0.036,0.018,0.008]}/>
+          <meshStandardMaterial color={eye} roughness={0.75}/>
         </mesh>
+      ))}
+      <mesh position={[0,headY-0.069,0.132]}><boxGeometry args={[0.057,0.009,0.01]}/><meshStandardMaterial color="#653e35" roughness={1}/></mesh>
+      {/* Preserve hair/hat/glasses customization using scaled existing meshes. */}
+      <group position={[0,headY,0]} scale={[0.52,0.58,0.52]}>
+        <group position={[0,-headY,0]}>
+          <Hair style={ap.hairStyle} color={hair} y={headY+0.02}/>
+          <Accessories ap={ap} headY={headY}/>
+        </group>
       </group>
-
-      {/* cast vfx */}
-      <mesh ref={castOrb} position={[0, 2.1, 0.4]} visible={false}>
-        <sphereGeometry args={[0.22, 12, 8]} />
-        <meshBasicMaterial color="#67e8f9" transparent />
+      {(ap.scarf === "regular" || ap.scarf === "long") && <mesh position={[0,1.38,0]} rotation={[Math.PI/2,0,0]} scale={[1,0.85,1]}>
+        <torusGeometry args={[0.115,0.04,6,12]}/>
+        <meshStandardMaterial color={ap.scarfColor||"#59433a"} roughness={0.95}/>
+      </mesh>}
+      {/* Original casting effects and animation refs remain intact. */}
+      <mesh ref={castOrb} position={[0,2.1,0.4]} visible={false}>
+        <sphereGeometry args={[0.22,12,8]}/><meshBasicMaterial color="#67e8f9" transparent/>
       </mesh>
-      <mesh ref={castRing} position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
-        <ringGeometry args={[0.7, 0.95, 24]} />
-        <meshBasicMaterial color="#22d3ee" transparent side={THREE.DoubleSide} />
+      <mesh ref={castRing} position={[0,0.06,0]} rotation={[-Math.PI/2,0,0]} visible={false}>
+        <ringGeometry args={[0.7,0.95,24]}/><meshBasicMaterial color="#22d3ee" transparent side={THREE.DoubleSide}/>
       </mesh>
-      <pointLight ref={castLight} position={[0, 1.2, 0]} color="#22d3ee" intensity={2} distance={5} visible={false} />
-
-      {/* head -- chibi sized (bigger than torso), rounded instead of a cube */}
-      <RoundHead radius={0.32} color={skin} position={[0, headY + 0.05, 0]} />
-      {/* eye whites (sparkly) */}
-      <mesh position={[-0.13, headY + 0.06, 0.305]}>
-        <boxGeometry args={[0.11, 0.13, 0.01]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
-      <mesh position={[0.13, headY + 0.06, 0.305]}>
-        <boxGeometry args={[0.11, 0.13, 0.01]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
-      {/* eyes (pupils -- blink) */}
-      <mesh ref={leftEye} position={[-0.13, headY + 0.05, 0.31]}>
-        <boxGeometry args={[0.07, 0.09, 0.01]} />
-        <meshBasicMaterial color={eye} />
-      </mesh>
-      <mesh ref={rightEye} position={[0.13, headY + 0.05, 0.31]}>
-        <boxGeometry args={[0.07, 0.09, 0.01]} />
-        <meshBasicMaterial color={eye} />
-      </mesh>
-      {/* eye highlight (sparkle) */}
-      <mesh position={[-0.155, headY + 0.085, 0.315]}>
-        <boxGeometry args={[0.02, 0.02, 0.01]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
-      <mesh position={[0.155, headY + 0.085, 0.315]}>
-        <boxGeometry args={[0.02, 0.02, 0.01]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
-      {/* cheeks (cute blush) */}
-      <mesh position={[-0.22, headY - 0.05, 0.28]}>
-        <boxGeometry args={[0.1, 0.06, 0.01]} />
-        <meshBasicMaterial color="#fb7185" transparent opacity={0.55} />
-      </mesh>
-      <mesh position={[0.22, headY - 0.05, 0.28]}>
-        <boxGeometry args={[0.1, 0.06, 0.01]} />
-        <meshBasicMaterial color="#fb7185" transparent opacity={0.55} />
-      </mesh>
-      {/* tiny smile */}
-      <mesh position={[0, headY - 0.07, 0.305]}>
-        <boxGeometry args={[0.1, 0.025, 0.01]} />
-        <meshBasicMaterial color="#9a3412" />
-      </mesh>
-
-      {/* hair -- wrap in scaled group so hair fits the bigger chibi head */}
-      <group scale={[1.25, 1.05, 1.25]} position={[0, headY * 0.04, 0]}>
-        <Hair style={ap.hairStyle} color={hair} y={headY + 0.02} />
-      </group>
-      {/* accessories */}
-      <Accessories ap={ap} headY={headY} />
+      <pointLight ref={castLight} position={[0,1.2,0]} color="#22d3ee" intensity={2} distance={5} visible={false}/>
     </group>
   );
 }
@@ -309,20 +336,7 @@ function Accessories({ ap, headY }: { ap: Appearance; headY: number }) {
           <mesh position={[0, 0, 0]}><boxGeometry args={[0.13, 0.02, 0.02]} /><meshStandardMaterial color="#000" /></mesh>
         </group>
       )}
-      {/* Scarf */}
-      {ap.scarf === "regular" && (
-        <group position={[0, 1.32, 0]}>
-          <RoundedBox args={[0.55, 0.18, 0.4]} radius={0.06} smoothness={2}><meshToonMaterial color={ap.scarfColor || "#f472b6"} gradientMap={toonGradient} /></RoundedBox>
-          <RoundedBox args={[0.12, 0.28, 0.05]} radius={0.03} smoothness={2} position={[0.15, -0.18, 0.18]}><meshToonMaterial color={ap.scarfColor || "#f472b6"} gradientMap={toonGradient} /></RoundedBox>
-        </group>
-      )}
-      {ap.scarf === "long" && (
-        <group position={[0, 1.32, 0]}>
-          <RoundedBox args={[0.55, 0.18, 0.4]} radius={0.06} smoothness={2}><meshToonMaterial color={ap.scarfColor || "#f472b6"} gradientMap={toonGradient} /></RoundedBox>
-          <RoundedBox args={[0.14, 0.7, 0.05]} radius={0.03} smoothness={2} position={[0.18, -0.4, 0.16]}><meshToonMaterial color={ap.scarfColor || "#f472b6"} gradientMap={toonGradient} /></RoundedBox>
-          <RoundedBox args={[0.14, 0.5, 0.05]} radius={0.03} smoothness={2} position={[-0.18, -0.3, 0.16]}><meshToonMaterial color={ap.scarfColor || "#f472b6"} gradientMap={toonGradient} /></RoundedBox>
-        </group>
-      )}
+
     </>
   );
 }
