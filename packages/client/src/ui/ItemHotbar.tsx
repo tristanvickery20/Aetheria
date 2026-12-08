@@ -3,13 +3,15 @@
 // Clear: right-click an occupied hotbar slot.
 // Use: press 1..5 (keyboard) or click the slot. Server cooldowns honored.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
 import { ITEMS, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 import { useRecallCooldown } from "../hooks/useRecallCooldown";
 
 export function ItemHotbar({ room }: { room: Room<WorldState> }) {
+  const [,tick] = useState(0);
+  useEffect(()=>{const id=setInterval(()=>tick(v=>v+1),250); return ()=>clearInterval(id);},[]);
   const hotbar = useStore((s) => s.hotbar);
   const setSlot = useStore((s) => s.setHotbarSlot);
   const recallCd = useRecallCooldown(room);
@@ -36,8 +38,9 @@ export function ItemHotbar({ room }: { room: Room<WorldState> }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.tagName === "INPUT" || t?.tagName === "TEXTAREA") return;
-      const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= 5) useSlot(n - 1);
+      if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      const n = Number(e.code.replace(/^Digit/, ""));
+      if (/^Digit[1-5]$/.test(e.code)) useSlot(n - 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -56,43 +59,22 @@ export function ItemHotbar({ room }: { room: Room<WorldState> }) {
     return () => window.removeEventListener("hotbar:bind", onBind);
   }, [hotbar, setSlot]);
 
-  return (
-    <div
-      className="absolute left-1/2 -translate-x-1/2 pointer-events-auto select-none flex gap-1 z-20"
-      style={{ bottom: "calc(var(--bottom-safe) + 0.25rem)", touchAction: "none" }}
-      data-no-screen-joy
-    >
-      {hotbar.map((itemId, i) => {
-        const def = itemId ? ITEMS[itemId] : null;
-        const idx = findInvIdx(itemId);
-        const qty = idx >= 0 && me ? me.inventory[idx].qty : 0;
-        const outOfItem = !!itemId && idx < 0;
-        const onCd = itemId === "recall_stone" && recallCd > 0;
-        return (
-          <button
-            key={i}
-            onClick={() => useSlot(i)}
-            onContextMenu={(e) => { e.preventDefault(); setSlot(i, null); }}
-            disabled={!itemId || outOfItem || onCd}
-            className={`relative w-11 h-11 rounded border-2 ${!def ? "border-slate-700 bg-slate-900/50" : "border-cyan-400/70 bg-slate-800/85 hover:bg-slate-700"} flex items-center justify-center text-xl transition ${(onCd || outOfItem) ? "opacity-60" : ""}`}
-            style={{ touchAction: "manipulation" }}
-            title={def ? `${def.name} — key ${i + 1} · right-click clears` : `Slot ${i + 1} (empty — right-click item in inventory to bind)`}
-          >
-            <span className="absolute top-0 left-0.5 text-[9px] text-cyan-300 font-bold leading-none">{i + 1}</span>
-            {def && (
-              <>
-                <span style={{ filter: onCd || outOfItem ? "grayscale(1)" : "none" }}>{def.icon}</span>
-                {qty > 0 && (
-                  <span className="absolute bottom-0 right-0.5 text-[9px] bg-slate-900 rounded px-0.5 font-bold text-amber-200">{qty}</span>
-                )}
-                {onCd && (
-                  <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-rose-200 bg-black/60 rounded">{recallCd}s</span>
-                )}
-              </>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
+  return <div className="drak-slot-row" aria-label="Item slots">
+    {Array.from({length:12},(_,i)=>{
+      const itemId=hotbar[i] ?? null;
+      const def=itemId?ITEMS[itemId]:null;
+      const idx=findInvIdx(itemId);
+      const qty=idx>=0 && me?me.inventory[idx].qty:0;
+      const onCd=itemId==="recall_stone" && recallCd>0;
+      return <button type="button" key={i} className={`drak-slot ${def?"":"drak-empty"}`}
+        disabled={i>=hotbar.length || !def || idx<0 || onCd}
+        onClick={()=>useSlot(i)} onContextMenu={e=>{e.preventDefault();if(i<hotbar.length)setSlot(i,null);}}
+        title={def?def.name+" — Shift+"+(i+1):i<hotbar.length?"Bind from inventory":"Reserved item slot"}>
+        {i<hotbar.length && <span className="drak-slot-key">S{i+1}</span>}
+        {def && <span>{def.icon}</span>}
+        {qty>0 && <span className="drak-slot-count">{qty}</span>}
+        {onCd && <span className="absolute inset-0 grid place-items-center bg-black/75 text-xs">{recallCd}s</span>}
+      </button>;
+    })}
+  </div>;
 }
