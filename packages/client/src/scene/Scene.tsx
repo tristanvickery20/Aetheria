@@ -123,7 +123,8 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       onReady();
     }
   });
-  const cam = useRef({ yaw: 0, pitch: 0.55, dist: 16 });
+  const cam = useRef({ yaw: 0, pitch: 0.23, dist: 6.5 });
+  const cameraInitialized = useRef(false);
   const tmpVec = useRef(new THREE.Vector3());
   const tmpVec2 = useRef(new THREE.Vector3());
   const walkTarget = useRef<{ x: number; z: number } | null>(null);
@@ -191,20 +192,28 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const dy = e.clientY - ly;
       lx = e.clientX; ly = e.clientY;
       cam.current.yaw -= dx * 0.005;
-      cam.current.pitch = Math.max(0.15, Math.min(1.3, cam.current.pitch + dy * 0.005));
+      cam.current.pitch = Math.max(-0.04, Math.min(1.05, cam.current.pitch + dy * 0.005));
     };
     const onUp = () => { dragging = false; };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      cam.current.dist = Math.max(6, Math.min(40, cam.current.dist + Math.sign(e.deltaY) * 1.5));
+      cam.current.dist = Math.max(3.5, Math.min(18, cam.current.dist + Math.sign(e.deltaY) * 0.85));
     };
     const onCtx = (e: MouseEvent) => e.preventDefault();
+    const onTouchLook = (event: Event) => {
+      const { dx, dy } = (event as CustomEvent<{ dx: number; dy: number }>).detail;
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      cam.current.yaw -= dx * 0.006;
+      cam.current.pitch = Math.max(-0.04, Math.min(1.05, cam.current.pitch + dy * 0.006));
+    };
+    window.addEventListener("drak-camera-drag", onTouchLook);
     el.addEventListener("mousedown", onDown);
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("contextmenu", onCtx);
     return () => {
+      window.removeEventListener("drak-camera-drag", onTouchLook);
       el.removeEventListener("mousedown", onDown);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -669,7 +678,10 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     const visualZ = selfRef.current?.position.z ?? me.pos.z;
     const terrainBaseY = terrainHeight(me.pos.x, me.pos.z);
     const flyOffset = me.flying ? flyAlt.current : jumpY.current * 0.6;
-    const camY = terrainBaseY + 1 + flyOffset;
+    const camY = terrainBaseY + 1.3 + flyOffset;
+    if (!cameraInitialized.current) {
+      cam.current.yaw = me.rotY + Math.PI;
+    }
     const { yaw, pitch, dist } = cam.current;
     const target = tmpVec.current.set(visualX, camY, visualZ);
     const desired = tmpVec2.current.set(
@@ -677,8 +689,16 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       camY + Math.sin(pitch) * dist,
       visualZ + Math.cos(yaw) * Math.cos(pitch) * dist,
     );
+    // Keep the camera above terrain. Full wall/mesh occlusion is a later pass.
+    desired.y = Math.max(desired.y, terrainHeight(desired.x, desired.z) + 0.45);
     const camAlpha = 1 - Math.exp(-dt * 10);
-    camera.position.lerp(desired, camAlpha);
+    if (!cameraInitialized.current) {
+      camera.position.copy(desired);
+      cameraInitialized.current = true;
+    } else {
+      camera.position.lerp(desired, camAlpha);
+    }
+    camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + 0.35);
     camera.lookAt(target);
   });
 
@@ -697,7 +717,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0.01, 0]}
         onPointerDown={(e: ThreeEvent<PointerEvent>) => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 || e.nativeEvent.pointerType === "touch") return;
           e.stopPropagation();
           const p = e.point;
           walkTarget.current = { x: p.x, z: p.z };
