@@ -46,13 +46,13 @@ export const en = {
   "auth.password": "Password",
   "auth.newPassword": "New Password",
   "auth.confirmPassword": "Confirm Password",
-  "auth.rememberMe": "Remember ID/Password on this device",
+  "auth.rememberMe": "Remember username on this device",
   "auth.forgotPassword": "Forgot Password?",
   "auth.strength": "Strength",
   "auth.strengthWeak": "Weak",
   "auth.strengthFair": "Fair",
   "auth.strengthStrong": "Strong",
-  "auth.localServer": "Local server · play solo or invite friends",
+  "auth.localServer": "Private playtest · invite friends",
   "auth.subtitle": "Adventure · Hunt · Farm · Survive",
 
   // ── Account Recovery ────────────────────────────────────────
