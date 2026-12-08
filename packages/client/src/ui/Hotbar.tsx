@@ -45,7 +45,9 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
       const n = codeMatch ? parseInt(codeMatch[1], 10) : parseInt(e.key, 10);
       if (n >= 1 && n <= 4) {
         const skill = job.skills.find((s) => s.hotkey === n);
-        if (skill && targetId) {
+        if (skill && targetId && me && me.mp >= skill.manaCost &&
+            performance.now() - (lastCastRef.current.get(skill.id) ?? -Infinity) >= skill.cooldownMs) {
+          e.preventDefault();
           window.dispatchEvent(new CustomEvent("local-cast", { detail: { skillId: skill.id } }));
           room.send("skill", { skillId: skill.id, targetId });
         }
@@ -53,9 +55,9 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [room, job, targetId]);
+  }, [room, job, targetId, me]);
 
-  if (!me || !job || job.skills.length === 0) return null;
+  if (!me || !job) return null;
 
   function cast(skillId: string) {
     if (!targetId) return;
