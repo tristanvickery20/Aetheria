@@ -91,3 +91,12 @@
  .drak-world-status{display:none;}
  .drak-actions{max-width:calc(100% - 244px);}
 }
+
+/* Compact phone hotbars: retain all 24 slots; keep thumb controls unchanged. */
+@media (max-height:540px) and (orientation:landscape) {
+  .drak-actions { width:min(540px,calc(84% - 205px)); }
+  .drak-slot { font-size:clamp(10px,1.7vw,18px); }
+}
+@media (orientation:portrait) and (max-width:700px) {
+  .drak-actions { width:90%; }
+}
