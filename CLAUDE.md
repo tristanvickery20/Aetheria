@@ -1,3 +1,11 @@
+# Tales of Drak fork — instructions override
+
+**Read [AGENTS.md](AGENTS.md), [master game design](docs/drak/MASTER_GAME_DESIGN.md), and [development status](docs/drak/DEVELOPMENT_STATUS.md) first.** This repository is now the foundation for Tales of Drak, a third-person dark medieval fantasy co-op RPG. Those files and explicit current owner decisions supersede the original Aetheria design, UI theme, local-only expectations, asset policy, owner preferences and development priorities below. Retain upstream technical guidance where it remains accurate; verify against actual code. The current Prisma schema is PostgreSQL. Do not redesign gameplay before baseline verification. No coding or terminal work for the owner; browser-accessible iPhone review is required.
+
+The following original upstream instructions are preserved for technical reference.
+
+---
+
 # CLAUDE.md
 
 Instructions and context for future Claude sessions working on this project.
