@@ -55,6 +55,7 @@ export function Login() {
   })();
   const [username, setU] = useState(savedUsername);
   const [password, setP] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [remember, setRemember] = useState(!!savedUsername);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [err, setErr] = useState<string | null>(null);
@@ -90,7 +91,7 @@ export function Login() {
 const res = await fetch(`/api/auth/${mode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password, captchaToken }),
+        body: JSON.stringify({ username, password, captchaToken, ...(mode === "register" ? { inviteCode } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "failed");
@@ -141,7 +142,7 @@ const res = await fetch(`/api/auth/${mode}`, {
 
       {/* form — full-width on mobile, constrained on tablet+ */}
       <div className="absolute inset-0 flex items-center justify-center p-4">
-        <form onSubmit={submit} className="w-full max-w-[26rem]">
+        <form onSubmit={submit} className="w-full max-w-[26rem] max-h-full overflow-y-auto">
 <GameFrame title={mode === "login" ? t("auth.login") : t("auth.register")}>
             <div className="space-y-3 sm:space-y-4 pt-2">
               <div className="flex gap-1.5">
@@ -178,6 +179,12 @@ const res = await fetch(`/api/auth/${mode}`, {
                   />
                 )}
               </div>
+              {mode === "register" && !captchaSiteKey && (
+                <div>
+                  <label htmlFor="preview-invite" className="game-label">Private preview invite (if required)</label>
+                  <input id="preview-invite" className="game-input text-sm" type="password" autoComplete="off" maxLength={256} value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} />
+                </div>
+              )}
               <label className="flex items-center gap-2 text-xs text-cyan-100 cursor-pointer select-none">
                 <input
                   type="checkbox" checked={remember}
