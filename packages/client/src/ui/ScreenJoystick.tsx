@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useStore } from "../store";
 
 /**
  * Whole-screen virtual joystick: press-and-drag anywhere on the game canvas
@@ -14,6 +15,10 @@ export function ScreenJoystick() {
     let pointerId: number | null = null;
     let startX = 0, startY = 0;
     let dragging = false;
+    let lookId: number | null = null;
+    let lookX = 0, lookY = 0;
+    let lookStartX = 0, lookStartY = 0;
+    let looking = false;
     const RADIUS = 90;          // distance after which stick is "full"
     const DRAG_THRESHOLD = 14;  // px move before we consider it a drag
 
@@ -28,10 +33,20 @@ export function ScreenJoystick() {
     }
 
     const onDown = (e: PointerEvent) => {
-      // primary pointer only
-      if (pointerId !== null) return;
-      if (e.button !== 0 && e.pointerType === "mouse") return; // mouse: only left button
+      if (e.button !== 0 && e.pointerType === "mouse") return;
       if (shouldIgnore(e.target)) return;
+      // On touch in 3D, right-side canvas drags orbit; the left stick moves.
+      // Do not capture UI controls, and track look separately for two thumbs.
+      if (e.pointerType === "touch" && useStore.getState().viewMode === "3d" &&
+          e.target instanceof HTMLCanvasElement && e.clientX >= window.innerWidth / 2) {
+        if (lookId !== null) return;
+        lookId = e.pointerId;
+        lookX = lookStartX = e.clientX;
+        lookY = lookStartY = e.clientY;
+        looking = false;
+        return;
+      }
+      if (pointerId !== null) return;
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
@@ -40,6 +55,13 @@ export function ScreenJoystick() {
     };
 
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId === lookId) {
+        if (!looking && Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) < 10) return;
+        looking = true;
+        window.dispatchEvent(new CustomEvent("drak-camera-drag", { detail: { dx: e.clientX - lookX, dy: e.clientY - lookY } }));
+        lookX = e.clientX; lookY = e.clientY;
+        return;
+      }
       if (!active || e.pointerId !== pointerId) return;
       let dx = e.clientX - startX;
       let dy = e.clientY - startY;
@@ -53,6 +75,7 @@ export function ScreenJoystick() {
     };
 
     const onUp = (e: PointerEvent) => {
+      if (e.pointerId === lookId) { lookId = null; looking = false; return; }
       if (e.pointerId !== pointerId) return;
       active = false;
       pointerId = null;
@@ -63,6 +86,7 @@ export function ScreenJoystick() {
 
     // Also reset stick if the window loses focus (e.g. user switches tab while holding)
     const onBlur = () => {
+      lookId = null; looking = false;
       if (active) {
         active = false;
         pointerId = null;
