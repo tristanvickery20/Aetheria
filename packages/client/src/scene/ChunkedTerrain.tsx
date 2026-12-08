@@ -45,11 +45,11 @@ const STREAM_INTERVAL_MS = 300;
 // system only existed to keep InstancedMesh color-grouping cheap, which a
 // single mesh draw call per chunk no longer needs.
 const BIOME_STOPS: Record<Biome, [string, string, string]> = {
-  plains: ["#86c259", "#7c5e3f", "#a8a09a"],
-  forest: ["#3fb555", "#7c5e3f", "#a8a09a"],
-  desert: ["#e8c890", "#c9986a", "#a8a09a"],
-  snow:   ["#e6ecf2", "#d4dce4", "#f0f4f8"],
-  swamp:  ["#4a6b3f", "#5e6b3f", "#8f9a86"],
+  plains: ["#737e53", "#65594a", "#95928b"],
+  forest: ["#465a3a", "#65594a", "#95928b"],
+  desert: ["#c0aa82", "#917857", "#95928b"],
+  snow:   ["#c9d0d4", "#a9b3bd", "#d9dfe3"],
+  swamp:  ["#424e38", "#565846", "#777f6e"],
 };
 const _stopColors = new Map<string, THREE.Color>();
 function stopColor(hex: string): THREE.Color {
@@ -73,7 +73,7 @@ function pickColor(biome: Biome, h: number, out: THREE.Color): THREE.Color {
 
 // Bank/shoreline tint — a soft "wet ground" ring around water instead of a
 // hard grass-to-water cutoff. Mutates `color` in place.
-const WET_TONE = new THREE.Color("#3f5a42");
+const WET_TONE = new THREE.Color("#3e4b42");
 function applyBankTint(color: THREE.Color, bank: number): THREE.Color {
   if (bank > 0) color.lerp(WET_TONE, Math.min(1, bank) * 0.5);
   return color;
@@ -140,15 +140,15 @@ function Signpost({ cx, cz }: { cx: number; cz: number }) {
     <group position={[px, baseY, pz]} rotation={[0, angle, 0]}>
       <mesh position={[0, 0.5, 0]} castShadow>
         <boxGeometry args={[0.15, 1, 0.15]} />
-        <meshToonMaterial color="#6b3917" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#544335" />
       </mesh>
       <mesh position={[0.45, 1.0, 0]} castShadow>
         <boxGeometry args={[1, 0.4, 0.08]} />
-        <meshToonMaterial color="#caa472" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#9d8765" />
       </mesh>
       <mesh position={[0.6, 1.0, 0]}>
         <boxGeometry args={[0.05, 0.25, 0.09]} />
-        <meshToonMaterial color="#2b1808" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#302923" />
       </mesh>
     </group>
   );
@@ -186,6 +186,9 @@ function TerrainMesh({ cx, cz }: { cx: number; cz: number }) {
         const biome = getBiome(wx, wz);
         pickColor(biome, h, _scratchColor);
         applyBankTint(_scratchColor, bankFactor(wx, wz));
+        // World-coordinate color variation: continuous across chunk edges.
+        const mottling=0.91+0.07*Math.sin(wx*0.42+wz*0.19)+0.04*Math.cos(wz*0.68-wx*0.15);
+        _scratchColor.multiplyScalar(mottling);
 
         const p = vi * 3;
         positions[p] = wx; positions[p + 1] = h; positions[p + 2] = wz;
@@ -227,7 +230,7 @@ function TerrainMesh({ cx, cz }: { cx: number; cz: number }) {
     // on this gentle a heightmap, but was still an extra shadow-pass draw
     // call for every one of the up to 9 resident chunks, every frame.
     <mesh geometry={geometry} receiveShadow>
-      <meshToonMaterial vertexColors gradientMap={toonGradient} />
+      <meshLambertMaterial vertexColors />
     </mesh>
   );
 }
@@ -237,7 +240,7 @@ function TerrainMesh({ cx, cz }: { cx: number; cz: number }) {
 // by a uTime uniform (updated via ref in useFrame, never React state).
 const waterMaterial = (() => {
   const mat = new THREE.MeshToonMaterial({
-    color: "#38bdf8",
+    color: "#4b6970",
     gradientMap: toonGradient,
     transparent: true,
     opacity: 0.86,
@@ -263,7 +266,7 @@ const waterMaterial = (() => {
       .replace("#include <common>", "#include <common>\nvarying float vFlow;")
       .replace(
         "#include <color_fragment>",
-        "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vFlow * 0.14);"
+        "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.79, 0.80), vFlow * 0.07);"
       );
   };
   return mat;
@@ -358,10 +361,10 @@ function TreeInstanced({ trees }: { trees: Array<{ x: number; z: number; scale: 
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     };
-    fill(trunk.current, 0.6, 0.35, 1.2, 0.35);
-    fill(leaf1.current, 1.8, 1.1, 1.4, 1.1);
-    fill(leaf2.current, 2.6, 0.85, 1.1, 0.85);
-    fill(leaf3.current, 3.3, 0.55, 0.7, 0.55);
+    fill(trunk.current, 0.72, 0.30, 1.44, 0.30);
+    fill(leaf1.current, 1.92, 0.88, 1.85, 0.88);
+    fill(leaf2.current, 2.70, 0.72, 1.60, 0.72);
+    fill(leaf3.current, 3.42, 0.46, 1.32, 0.46);
   }, [trees]);
   const n = trees.length;
   return (
@@ -370,20 +373,20 @@ function TreeInstanced({ trees }: { trees: Array<{ x: number; z: number; scale: 
           torsos/bodies, not foliage). Cuts shadowmap rasterization for the
           ~3 cone leaves per tree across thousands of instances. */}
       <instancedMesh ref={trunk} args={[undefined as any, undefined as any, n]} castShadow>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshToonMaterial color="#6b3917" gradientMap={toonGradient} />
+        <cylinderGeometry args={[0.34,0.50,1,6]} />
+        <meshLambertMaterial color="#544335" />
       </instancedMesh>
       <instancedMesh ref={leaf1} args={[undefined as any, undefined as any, n]}>
         <coneGeometry args={[1, 1, 6, 1]} />
-        <meshToonMaterial color="#3fb555" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#465a3a" />
       </instancedMesh>
       <instancedMesh ref={leaf2} args={[undefined as any, undefined as any, n]}>
         <coneGeometry args={[1, 1, 6, 1]} />
-        <meshToonMaterial color="#6bd66e" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#576b46" />
       </instancedMesh>
       <instancedMesh ref={leaf3} args={[undefined as any, undefined as any, n]}>
         <coneGeometry args={[1, 1, 6, 1]} />
-        <meshToonMaterial color="#3fb555" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#465a3a" />
       </instancedMesh>
     </group>
   );
@@ -409,7 +412,7 @@ function RockInstanced({ rocks }: { rocks: Array<{ x: number; z: number; scale: 
   return (
     <instancedMesh ref={ref} args={[undefined as any, undefined as any, rocks.length]} castShadow>
       <dodecahedronGeometry args={[0.6, 0]} />
-      <meshToonMaterial color="#c2b8aa" gradientMap={toonGradient} />
+      <meshLambertMaterial color="#8b8981" />
     </instancedMesh>
   );
 }
@@ -443,11 +446,11 @@ function BushInstanced({ bushes }: { bushes: Array<{ x: number; z: number; scale
     <group>
       <instancedMesh ref={a} args={[undefined as any, undefined as any, n]}>
         <icosahedronGeometry args={[1, 0]} />
-        <meshToonMaterial color="#3fb555" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#465a3a" />
       </instancedMesh>
       <instancedMesh ref={b} args={[undefined as any, undefined as any, n]}>
         <icosahedronGeometry args={[1, 0]} />
-        <meshToonMaterial color="#6bd66e" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#576b46" />
       </instancedMesh>
     </group>
   );
@@ -459,19 +462,19 @@ function Tree({ x, z, scale, rot }: { x: number; z: number; scale: number; rot: 
     <group position={[x, baseY, z]} rotation={[0, rot, 0]} scale={scale}>
       <mesh position={[0, 0.6, 0]} castShadow>
         <boxGeometry args={[0.35, 1.2, 0.35]} />
-        <meshToonMaterial color="#6b3917" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#544335" />
       </mesh>
       <mesh position={[0, 1.8, 0]} castShadow>
         <coneGeometry args={[1.1, 1.4, 6, 1]} />
-        <meshToonMaterial color="#3fb555" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#465a3a" />
       </mesh>
       <mesh position={[0, 2.6, 0]} castShadow>
         <coneGeometry args={[0.85, 1.1, 6, 1]} />
-        <meshToonMaterial color="#6bd66e" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#576b46" />
       </mesh>
       <mesh position={[0, 3.3, 0]}>
         <coneGeometry args={[0.55, 0.7, 6, 1]} />
-        <meshToonMaterial color="#3fb555" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#465a3a" />
       </mesh>
     </group>
   );
@@ -483,7 +486,7 @@ function Rock({ x, z, scale, rot }: { x: number; z: number; scale: number; rot: 
     <group position={[x, baseY, z]} rotation={[rot * 0.3, rot, rot * 0.5]} scale={scale}>
       <mesh castShadow>
         <dodecahedronGeometry args={[0.6, 0]} />
-        <meshToonMaterial color="#c2b8aa" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#8b8981" />
       </mesh>
     </group>
   );
@@ -495,11 +498,11 @@ function Bush({ x, z, scale, rot }: { x: number; z: number; scale: number; rot: 
     <group position={[x, baseY, z]} rotation={[0, rot, 0]} scale={scale}>
       <mesh position={[0, 0.25, 0]}>
         <icosahedronGeometry args={[0.35, 0]} />
-        <meshToonMaterial color="#3fb555" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#465a3a" />
       </mesh>
       <mesh position={[0.22, 0.36, 0.1]}>
         <icosahedronGeometry args={[0.22, 0]} />
-        <meshToonMaterial color="#6bd66e" gradientMap={toonGradient} />
+        <meshLambertMaterial color="#576b46" />
       </mesh>
     </group>
   );
