@@ -317,7 +317,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   return (
     <>
 {/* ── Utility row: shifted up on small screens to avoid overlapping Attack ── */}
-      <div className="absolute flex flex-wrap gap-1.5 justify-end select-none touch-none max-w-[12rem] sm:max-w-[14rem] opacity-70 utility-row" style={{ bottom: "2.5rem", right: "12rem" }} data-no-screen-joy>
+      <div className="absolute flex flex-wrap gap-1.5 justify-end select-none touch-none max-w-[12rem] sm:max-w-[14rem] opacity-70 utility-row" style={{ bottom: "8rem", right: "0.75rem", maxWidth: "8rem" }} data-no-screen-joy>
         <ActionBtn
           label="🤖" name={botMode ? "ON" : "Auto"}
           hint={`Auto-Bot (B) ${botMode ? "ON" : "OFF"}`}
