@@ -37,14 +37,22 @@ async function post(path, body, token) {
 
 async function account(suffix) {
   const name = "ci_" + tag + suffix;
-  const registered = await post("/api/auth/register", { username: name, password });
+  const registered = await post("/api/auth/register", { username: name, password, inviteCode: process.env.DRAK_PREVIEW_INVITE });
   assert.ok(registered.token, "registration token missing");
   const created = await post("/api/auth/characters", { name }, registered.token);
   assert.ok(created.character?.id, "character creation failed");
   const loggedIn = await post("/api/auth/login", { username: name, password });
   assert.ok(loggedIn.token, "login token missing");
   assert.ok(loggedIn.characters?.some(c => c.id === created.character.id), "saved character missing from login");
-  return { name, token: loggedIn.token, characterId: created.character.id };
+  let token = loggedIn.token;
+  if (process.env.DRAK_PREVIEW_INVITE) {
+    assert.ok(loggedIn.refreshToken, "refresh token missing");
+    const renewed = await post("/api/auth/refresh", { refreshToken: loggedIn.refreshToken });
+    assert.ok(renewed.token && renewed.refreshToken, "refresh rotation failed");
+    await assert.rejects(post("/api/auth/refresh", { refreshToken: loggedIn.refreshToken }), /HTTP 401/);
+    token = renewed.token;
+  }
+  return { name, token, characterId: created.character.id };
 }
 async function connect(account, roomId) {
   const client = new Client(WS);
@@ -62,6 +70,10 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 async function main() {
   assert.equal(process.env.DRAK_CI_SMOKE, "1", "Requires disposable CI environment");
+  if (process.env.DRAK_PREVIEW_INVITE) {
+    await assert.rejects(post("/api/auth/register", { username: "ci_" + tag + "denied", password, inviteCode: "invalid" }), /HTTP 403/);
+    console.log("[PASS] private registration rejects invalid invite");
+  }
   const a = await account("a");
   const b = await account("b");
   console.log("[PASS] two registrations, character creation and login");
