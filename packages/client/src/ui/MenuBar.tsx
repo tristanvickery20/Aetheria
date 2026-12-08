@@ -54,6 +54,7 @@ if (collapsed) {
           <button title="Menu" aria-label="Menu" onClick={()=>setOpen(true)}>☰</button>
           <button title="Inventory" aria-label="Inventory" onClick={toggleInv}>♟</button>
           <button title="Quest journal" aria-label="Quest journal" onClick={()=>window.dispatchEvent(new Event("toggle-quest"))}>▤</button>
+          <button title="Chat" aria-label="Chat" onClick={()=>window.dispatchEvent(new Event("toggle-chat"))}>◈</button>
           <button title="World map" aria-label="World map" onClick={()=>window.dispatchEvent(new Event("toggle-world-map"))}>✥</button>
         </div>
       );
