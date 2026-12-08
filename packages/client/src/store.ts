@@ -105,7 +105,7 @@ export const useStore = create<S>((set, get) => ({
     catch { return []; }
   })(),
   tutorialFingerActive: true,
-  lang: "th" as "th" | "en",
+  lang: "en" as "th" | "en",
   musicEnabled: localStorage.getItem("musicEnabled") !== "false",
   musicVolume: parseFloat(localStorage.getItem("musicVolume") ?? "0.4"),
   viewMode: "3d",
