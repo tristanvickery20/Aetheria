@@ -12,6 +12,7 @@ import {
 } from "@game/shared";
 import { useStore } from "../store";
 import { useKeyboard } from "./useKeyboard";
+import { drakHeading } from "./drakHeading";
 import { keyEq } from "../utils/keyMatch";
 import { DamageNumbers } from "./DamageNumbers";
 import { SkillEffects } from "./SkillEffects";
@@ -700,6 +701,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     }
     camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + 0.35);
     camera.lookAt(target);
+    drakHeading.degrees = ((-yaw * 180 / Math.PI) % 360 + 360) % 360;
   });
 
   const ground = mapDef.size;
