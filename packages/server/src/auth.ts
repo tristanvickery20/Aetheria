@@ -1,7 +1,8 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { randomBytes } from "crypto";
+import { randomBytes, createHash, timingSafeEqual } from "crypto";
+import { Redis } from "ioredis";
 import { prisma } from "./db.js";
 import { GAME_CONFIG, JOBS, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
@@ -50,11 +51,19 @@ const DUMMY_HASH = "$2a$10$abcdefghijklmnopqrstuv1234567890abcdefghijklmnopqrstu
 // In prod (NODE_ENV=production) Redis is REQUIRED for refresh-token storage
 // and revocation. Without it, /refresh would accept any token forever and
 // logout/password-reset could not invalidate sessions.
-async function getRedis() {
+let productionRedis: Redis | null = null;
+async function getRedis(): Promise<Redis | null> {
   if (!process.env.REDIS_URL) return null;
+  if (process.env.NODE_ENV === "production") {
+    if (!productionRedis) {
+      productionRedis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 2 });
+      productionRedis.on("error", () => logger.error("auth.redis.connectionError"));
+    }
+    return productionRedis;
+  }
   try {
-    const { default: Redis } = await import("ioredis-mock");
-    return new Redis(process.env.REDIS_URL);
+    const { default: MockRedis } = await import("ioredis-mock");
+    return new MockRedis(process.env.REDIS_URL) as unknown as Redis;
   } catch { return null; }
 }
 
@@ -63,7 +72,7 @@ if (IS_PROD && !process.env.REDIS_URL) {
   console.error("[FATAL] REDIS_URL is required in production for refresh-token storage and revocation");
   process.exit(1);
 }
-if (IS_PROD && !process.env.CAPTCHA_SECRET) {
+if (IS_PROD && !process.env.CAPTCHA_SECRET && !process.env.DRAK_PREVIEW_INVITE) {
   // Don't crash — let operators run a closed-registration prod if they want.
   // But log loudly so they don't deploy by accident with captcha bypassed.
   console.error("[WARN] CAPTCHA_SECRET unset in production — /register will fail-closed");
@@ -152,6 +161,13 @@ function summarizeCharacter(c: any) {
   };
 }
 
+// A server-side invite is an explicit alternative to public CAPTCHA registration.
+function validPreviewInvite(candidate: unknown, configured: string): boolean {
+  if (configured.length < 16 || typeof candidate !== "string" || candidate.length > 256) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(candidate), digest(configured));
+}
+
 async function verifyCaptcha(token: string | undefined, ip: string): Promise<boolean> {
   const secret = process.env.CAPTCHA_SECRET;
   if (!secret) {
@@ -172,12 +188,17 @@ async function verifyCaptcha(token: string | undefined, ip: string): Promise<boo
 }
 
 authRouter.post("/register", async (req, res) => {
-  const { username, password, securityQuestion1, securityAnswer1, securityQuestion2, securityAnswer2, captchaToken } = req.body ?? {};
+  const { username, password, securityQuestion1, securityAnswer1, securityQuestion2, securityAnswer2, captchaToken, inviteCode } = req.body ?? {};
   if (typeof username !== "string" || typeof password !== "string" || username.length < 3) {
     return res.status(400).json({ error: "invalid username/password" });
   }
   // Captcha verify — no-op if CAPTCHA_SECRET env not set.
-  if (!(await verifyCaptcha(captchaToken, req.ip ?? ""))) {
+  const previewInvite = process.env.DRAK_PREVIEW_INVITE;
+  if (previewInvite !== undefined) {
+    if (!validPreviewInvite(inviteCode, previewInvite)) {
+      return res.status(403).json({ error: "A valid private preview invitation is required." });
+    }
+  } else if (!(await verifyCaptcha(captchaToken, req.ip ?? ""))) {
     return res.status(400).json({ error: "captcha failed — please re-verify" });
   }
   const passwordError = validatePassword(password);
