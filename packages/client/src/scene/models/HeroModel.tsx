@@ -170,7 +170,7 @@ export function HeroModel({ bodyColor, appearance, isMoving, isAttacking, isCast
   const leather = "#352720";
   const iron = "#626568";
   return (
-    <group ref={root}>
+    <group ref={root} scale={ap.race==="dwarf"?[1.08,0.82,1.08]:ap.race==="orc"?[1.10,1.07,1.10]:ap.race==="elf"?[0.91,1.02,0.93]:[1,1,1]}>
       {[-1,1].map(side => (
         <group key={side} ref={side<0?leftLeg:rightLeg} position={[side*hip,0.75,0]}>
           <mesh position={[0,-0.18,0]} scale={[1,1,0.9]}>
@@ -255,6 +255,12 @@ export function HeroModel({ bodyColor, appearance, isMoving, isAttacking, isCast
         </mesh>
       ))}
       <mesh position={[0,headY-0.069,0.132]}><boxGeometry args={[0.057,0.009,0.01]}/><meshStandardMaterial color="#653e35" roughness={1}/></mesh>
+      {(ap.race==="elf"||ap.race==="orc") && [-1,1].map(side=><mesh key={side} position={[side*0.145,headY+0.035,0]} rotation={[0,0,-side*0.65]}>
+        <coneGeometry args={[0.041,0.14,6]}/><meshStandardMaterial color={skin} roughness={0.85}/>
+      </mesh>)}
+      {ap.race==="orc" && [-1,1].map(side=><mesh key={side} position={[side*0.042,headY-0.06,0.15]} rotation={[0,0,side*0.16]}>
+        <coneGeometry args={[0.014,0.065,5]}/><meshStandardMaterial color="#c8b994" roughness={0.8}/>
+      </mesh>)}
       {/* Preserve hair/hat/glasses customization using scaled existing meshes. */}
       <group position={[0,headY,0]} scale={[0.52,0.58,0.52]}>
         <group position={[0,-headY,0]}>
