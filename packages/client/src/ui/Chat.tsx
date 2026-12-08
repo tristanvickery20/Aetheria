@@ -15,6 +15,14 @@ export function Chat({ room }: { room: Room<WorldState> }) {
   const drag = useDraggable("chat");
 
   useEffect(() => {
+    const toggle = () => setOpen(value => !value);
+    window.addEventListener("toggle-chat", toggle);
+    return () => window.removeEventListener("toggle-chat", toggle);
+  }, []);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Enter" && !open) {
         e.preventDefault();
@@ -56,11 +64,12 @@ export function Chat({ room }: { room: Room<WorldState> }) {
 
   // Show only the last 3 messages when collapsed, expand to 6 when open.
   // Placed above joystick zone so it doesn't overlap touch controls or hint.
-  const recent = chat.slice(-(open ? 6 : 3));
+  const recent = chat.slice(-6);
+  if (!open) return null;
   return (
     <div
       ref={drag.elRef}
-      className="absolute z-20 pointer-events-none select-none"
+      className="drak-chat absolute z-30 pointer-events-none select-none" data-no-screen-joy
       style={{
         left: "50%",
         transform: "translateX(-50%)",
@@ -69,7 +78,8 @@ export function Chat({ room }: { room: Room<WorldState> }) {
         ...drag.style,
       }}
     >
-      <div className="pointer-events-auto">
+      <div className="pointer-events-auto drak-frame p-2">
+        <button type="button" className="float-right text-xs px-2" onClick={()=>setOpen(false)} aria-label="Close chat">×</button>
         {/* Always-visible translucent chat panel — shows recent msgs or a hint. */}
         <div
           ref={scrollRef}
@@ -102,6 +112,7 @@ export function Chat({ room }: { room: Room<WorldState> }) {
               placeholder={t("chat.placeholder")}
               className="w-full bg-slate-900/70 backdrop-blur-md border border-cyan-400/40 rounded-full px-3 py-1 text-xs outline-none text-white"
               autoFocus
+              enterKeyHint="send"
               onBlur={() => { if (!text.trim()) setOpen(false); }}
             />
           </form>
