@@ -1,0 +1,32 @@
+# Tales of Drak — development status
+Updated 2026-12-08. This document supersedes upstream BACKLOG.md for Drak priorities, not for technical history.
+
+## Verified
+- The owner has a dedicated public Aetheria fork with write access: https://github.com/tristanvickery20/Aetheria.
+- Upstream: https://github.com/mositron/Aetheria. Original README and source remain intact.
+- Root package.json pins pnpm 10.32.1 and exposes dev, build, db:push and test:harness scripts.
+- Current packages/server/prisma/schema.prisma explicitly uses PostgreSQL. Docker Compose includes PostgreSQL 16 and Redis 7. The server package exposes build, test, db:migrate and db:deploy. Older SQLite references in README, .env.example and DEVELOPMENT.md are inconsistent with the checked-out schema. Do not switch providers to accommodate outdated docs.
+- Existing CLAUDE.md and BACKLOG.md contain useful upstream technical knowledge. Their original aesthetic, feature priorities, and owner preferences do not govern Drak.
+- The master design has been copied into docs/drak/MASTER_GAME_DESIGN.md. The approved original HUD bitmap and historical archive remain in the separate preparation package, not in the fork.
+- Upstream README identifies MIT licensing; a standalone LICENSE file was not found at repository root. Keep attribution; verify licensing and required notices before distributing a derivative release.
+
+## Next milestone: unmodified baseline
+1. Record upstream commit and branch. Inspect actual scripts, lockfile, Dockerfile, migrations, configuration and existing workflows.
+2. Choose a reproducible isolated PostgreSQL-backed dev/test setup with generated development secrets. Never use production data for tests. No paid services.
+3. Install locked dependencies with pnpm. Build packages and run existing tests; record exact failures, including any pre-existing failures.
+4. Start server and client, exercise register/login, character creation, movement, ability use, shared enemy combat with two independent clients, reconnect and persisted character state. Test with automation and capture screenshots; owner does not need to be on a PC.
+5. Set up a safe, authenticated or appropriately restricted browser preview accessible from iPhone Safari, with HTTPS/WSS for remote connections. Separate static HUD preview from actual playable build. Never use demo credentials on public deployment.
+6. Record baseline results and tag a known-good revision only after verification. Do not move to combat conversion or graphics overhaul until the baseline is understood.
+
+## Status
+- [x] Recover design specification.
+- [x] Establish dedicated Aetheria fork.
+- [x] Add design documentation and development rules (this preparation change).
+- [ ] Import exact HUD reference and legacy design archive into appropriate project storage after checking rights and visibility.
+- [ ] Confirm upstream commit and license details.
+- [ ] Run baseline build, automated tests, two-client gameplay and persistence checks.
+- [ ] Establish CI and iPhone-accessible preview.
+- [ ] Camera, HUD and visual replacement.
+- [ ] Drak gameplay rules and vertical slice.
+
+No builds, runtime tests, deployments or gameplay modifications were performed during this documentation-only preparation step.
