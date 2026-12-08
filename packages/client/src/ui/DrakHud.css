@@ -50,3 +50,37 @@
  .drak-quests { top:120px; }
  .drak-rail { top:32%; }
 }
+
+/* Phone controls: leave center clear, with separate captured left-thumb movement
+   and canvas drag camera. All utility controls are reachable on demand. */
+.drak-joystick { width:112px;height:112px;left:max(12px,env(safe-area-inset-left))!important;bottom:calc(16px + env(safe-area-inset-bottom))!important;z-index:25; }
+.drak-attack { bottom:calc(18px + env(safe-area-inset-bottom))!important;right:max(14px,env(safe-area-inset-right))!important;z-index:25; }
+.drak-attack .drak-primary { width:64px!important;height:64px!important;background:radial-gradient(circle at 35% 25%,#9c5145,#47191c 65%,#180e12)!important;border:2px solid #b38b67!important;box-shadow:0 2px 7px #0009!important; }
+.drak-utility-toggle {position:absolute;z-index:26;right:max(14px,env(safe-area-inset-right));bottom:calc(90px + env(safe-area-inset-bottom));}
+.drak-utility-toggle button {padding:7px 10px;font:12px Georgia,serif;min-height:32px;}
+.drak-utility {z-index:31;right:max(14px,env(safe-area-inset-right));bottom:calc(130px + env(safe-area-inset-bottom));width:126px;padding:6px;max-height:45%;overflow-y:auto;}
+.drak-chat { max-width:calc(100% - 24px); bottom:calc(125px + env(safe-area-inset-bottom))!important; }
+.drak-questlog {top:90px;right:max(10px,env(safe-area-inset-right));max-height:65%;overflow:auto;}
+.drak-village {top:40px;}
+.drak-village>div {padding:1px 6px;}
+.drak-boss {top:40px;z-index:22;}
+.drak-biome-toast {top:70px;}
+@media(max-height:540px) and (orientation:landscape) {
+  .drak-player,.drak-target{width:clamp(140px,23vw,220px);}
+  .drak-joystick {width:100px;height:100px;}
+  .drak-actions {width:min(640px,calc(100% - 220px));bottom:calc(12px + env(safe-area-inset-bottom));padding:3px;}
+  .drak-slot {font-size:clamp(10px,2vw,20px);}
+  .drak-slot-key,.drak-slot-count {font-size:8px;}
+  .drak-rail {top:98px;gap:1px;}
+  .drak-rail button {width:29px;height:23px;}
+  .drak-quests {width:clamp(115px,20vw,190px);top:80px;max-height:90px;}
+  .drak-rules span{display:none;}
+  .drak-rules {font-size:8px;padding:2px 0;}
+  .drak-player .drak-build-toggle:not(.drak-build-active) button {font-size:9px;padding:2px 4px;}
+}
+@media(orientation:portrait) and (max-width:700px){
+  .drak-actions{bottom:calc(130px + env(safe-area-inset-bottom));}
+  .drak-village,.drak-boss{top:110px;}
+  .drak-questlog{top:150px;}
+}
+#game-canvas canvas{touch-action:none;}
