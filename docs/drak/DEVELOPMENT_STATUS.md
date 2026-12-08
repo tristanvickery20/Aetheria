@@ -25,8 +25,12 @@ Updated 2026-12-08. This document supersedes upstream BACKLOG.md for Drak priori
 - [ ] Import exact HUD reference and legacy design archive into appropriate project storage after checking rights and visibility.
 - [ ] Confirm upstream commit and license details.
 - [ ] Run baseline build, automated tests, two-client gameplay and persistence checks.
-- [ ] Establish CI and iPhone-accessible preview.
+- [x] Configure PostgreSQL-backed CI (execution not yet verified).
+- [ ] Verify CI execution and establish iPhone-accessible preview.
 - [ ] Camera, HUD and visual replacement.
 - [ ] Drak gameplay rules and vertical slice.
 
 No builds, runtime tests, deployments or gameplay modifications were performed during this documentation-only preparation step.
+
+## CI preparation — 2026-12-08
+Replaced upstream SQLite test configuration in `.github/workflows/ci.yml` with a disposable PostgreSQL 16 service, Prisma migration deployment, per-run random JWT secret, locked pnpm install, shared build, three package typechecks, shared and server tests, and server/client builds. Read-only workflow permissions, 20-minute timeout, and concurrency cancellation are configured. Workflow commit: `9be74134525b52873ab04aa4a0384f6d83265546`. No execution result was available when queried. If workflows are disabled on the public fork, enable Actions on the repository before running CI. Do not mark baseline as passing until actual results are inspected. Two-client runtime smoke tests, browser UI checks, persistence and mobile previews remain separate unverified tasks. Existing gameplay code and schema were not modified.
