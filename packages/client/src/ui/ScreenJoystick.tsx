@@ -38,7 +38,7 @@ export function ScreenJoystick() {
       // On touch in 3D, right-side canvas drags orbit; the left stick moves.
       // Do not capture UI controls, and track look separately for two thumbs.
       if (e.pointerType === "touch" && useStore.getState().viewMode === "3d" &&
-          e.target instanceof HTMLCanvasElement && e.clientX >= window.innerWidth / 2) {
+          e.target instanceof HTMLCanvasElement) {
         if (lookId !== null) return;
         lookId = e.pointerId;
         lookX = lookStartX = e.clientX;
@@ -46,6 +46,7 @@ export function ScreenJoystick() {
         looking = false;
         return;
       }
+      if (e.pointerType === "touch" && useStore.getState().viewMode === "3d") return;
       if (pointerId !== null) return;
       pointerId = e.pointerId;
       startX = e.clientX;
