@@ -84,3 +84,10 @@
   .drak-questlog{top:150px;}
 }
 #game-canvas canvas{touch-action:none;}
+
+/* Very short landscape viewports: keep the navigation rail above the stick. */
+@media(max-height:540px) and (orientation:landscape){
+ .drak-rail{top:120px;flex-direction:row;}
+ .drak-world-status{display:none;}
+ .drak-actions{max-width:calc(100% - 244px);}
+}
