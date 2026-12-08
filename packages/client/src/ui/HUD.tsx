@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
-import { type Player, type WorldState } from "@game/shared";
+import { parseAppearance, drakRaceName, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 import { drakHeading } from "../scene/drakHeading";
 
@@ -36,7 +36,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
           <div className="drak-medallion" aria-hidden="true">♜</div>
           <div className="drak-identity-main">
             <div className="drak-name">{me.name}</div>
-            <div className="drak-detail">Level {me.level} · {me.job}</div>
+            <div className="drak-detail">Level {me.level} · {me.job}{parseAppearance(me.appearance).race ? " · "+drakRaceName(parseAppearance(me.appearance).race):""}</div>
             <Bar icon="HP" value={me.hp} max={me.maxHp} color="#a3282b" />
             <Bar icon="MP" value={me.mp} max={me.maxMp} color="#235a87" />
           </div>
