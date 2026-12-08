@@ -64,7 +64,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
 
       <DrakCompass />
       {/* World status chips */}
-      <div className="absolute top-[76px] left-2 pointer-events-none select-none flex flex-col items-start gap-1">
+      <div className="absolute top-[76px] left-2 pointer-events-none select-none flex flex-col items-start gap-1 drak-world-status">
         <div className="flex gap-1 flex-wrap justify-end max-w-[8rem]">
 {room.state.isNight && (
             <StatusChip icon="🌙" color="#a855f7" title={t('hud.night')} pulse />
@@ -150,7 +150,7 @@ function BuildModeButton() {
   const setSelectedStructItem = useStore((s) => s.setSelectedStructItem);
 
   return (
-    <div className="mt-1 flex flex-col gap-1 pointer-events-auto">
+    <div className={`drak-build-toggle mt-1 flex flex-col gap-1 pointer-events-auto ${buildMode?"drak-build-active":""}`}>
       {/* Toggle build mode on/off */}
 <button
         onClick={toggleBuildMode}
