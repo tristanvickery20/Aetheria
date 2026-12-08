@@ -1,0 +1,36 @@
+# Tales of Drak — rules engine development
+
+## Current milestone: isolated kernel, not live combat
+
+This module is a testable foundation, not a replacement for the currently playable Aetheria-based combat. The master design remains authoritative. The original saved character stats are not interchangeable with the new six ability scores. No migration, live combat switch or destructive database change is included here.
+
+### Reference and license
+
+The initial mathematical baseline is inspired by the 2014 fifth-edition rules, using the openly licensed System Reference Document 5.1 as a reference. This is a provisional engineering choice, not a final edition decision. All implementation code and explanations are newly written.
+
+This work includes material from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+### Implemented in the kernel
+
+- Six ability scores and modifiers, proficiency scaling, advantage/disadvantage and injectable dice.
+- Ability checks, saving throws and passive checks.
+- Armor-class attack resolution with natural 1 and 20 handling; critical dice, damage affinities and bounded hit points.
+- Armor class, fixed hit-point advancement and spell save DC.
+- Independent action, bonus action and reaction recovery state with exact boundary and replay tests.
+
+### Proposed adaptation (not approved balance, not active in game)
+
+Use a separate recovery timestamp for each actor and each action category. Initial experimental recovery is six seconds per category. Abilities may also have individual cooldowns. Reaction use must eventually be limited to valid server-side trigger windows. Movement stays continuous until its distance/speed budget is designed. No synchronized global rounds are proposed. These timings are adjustable test defaults, not canon.
+
+### Integration gates
+
+1. Verify pure rules tests and unchanged legacy multiplayer smoke tests.
+2. Define versioned Drak character profiles, starter Fighter ability scores, equipment, hit dice and proficiencies. Decide ability-score assignment and migration explicitly; do not reinterpret existing legacy STR/AGI/VIT/INT/DEX/LUK values.
+3. Introduce a server-owned combat transaction: validate identity, target, alive state, range, action availability, ability cooldown, resources; resolve the roll, apply effects and commit action/cooldown atomically. Inject server RNG and time; never trust client-provided outcomes. Misses consume the action; invalid requests do not.
+4. Add server tests for rejection, damage, healing, recovery, death, reconnect, two actors targeting the same enemy and duplicate requests. Verify target lifecycles and monster stats before enabling. Separate Drak encounters from legacy rules instead of silently mixing numeric scales.
+5. Connect HUD to authoritative action and cooldown state. Add touch/browser tests; expose reasons for disabled abilities.
+6. Owner review of the real-time Fighter loop and balance before wider rollout. Add Wizard, Cleric, Warlock, Rogue, Barbarian and Ranger one at a time, then race mechanics, advancement, rests and spells.
+
+### Open decisions
+
+Final rules edition, score assignment, racial traits and variant-human feats, class features and subclasses, exact real-time timings, movement/reaction windows, death/recovery, monster defenses, spell slots/rests, threat, interrupts, PvP policy and save migrations remain undecided. Do not present draft mechanics as finished.
