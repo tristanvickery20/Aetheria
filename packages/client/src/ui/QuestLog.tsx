@@ -29,10 +29,10 @@ export function QuestLog({ room }: { room: Room<WorldState> }) {
   }, []);
 
   const active = Object.entries(quests.active);
-  if (active.length === 0 && !open) return null;
+  if (!open) return null;
 
   return (
-    <div ref={drag.elRef} className="panel absolute right-2 top-44 w-36 sm:w-48 text-[11px] space-y-0.5" style={drag.style}>
+    <div ref={drag.elRef} data-no-screen-joy className="drak-frame drak-questlog absolute z-30 p-2 w-48 text-[11px] space-y-1" style={drag.style}>
       <div className="panel-corners" />
       <div className="panel-title" {...drag.titleProps}>
         <span>{t('questlog.title')}</span>
