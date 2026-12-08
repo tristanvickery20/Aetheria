@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { parseAppearance, type Appearance } from "@game/shared";
+import { parseAppearance, drakRaceName, type Appearance } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
 import { HeroModel } from "../scene/models/HeroModel";
 import { CharacterCreator } from "./CharacterCreator";
@@ -169,6 +169,7 @@ export function CharacterSelect() {
         <div className="absolute top-auto sm:top-28 right-2 sm:right-4 bottom-28 sm:bottom-auto w-56 sm:w-72">
           <GameFrame title={selected.name} variant="violet">
             <div className="space-y-2 pt-1">
+              <DetailRow label="Race" value={drakRaceName(parseAppearance(selected.appearance).race)} />
               <DetailRow label={t("charsel.job")} value={selected.job} accent="text-amber-300" icon="⚔" />
               <DetailRow label={t("charsel.level")} value={`Lv ${selected.level}`} accent="text-cyan-300" icon="✦" />
               <DetailRow label={t("charsel.map")} value={selected.mapId} accent="text-emerald-300" icon="📍" />
