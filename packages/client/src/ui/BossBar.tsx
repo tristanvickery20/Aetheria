@@ -35,7 +35,7 @@ export function BossBar({ room }: { room: Room<WorldState> }) {
   if (boss) {
     const pct = (boss.hp / boss.maxHp) * 100;
     return (
-      <div className="panel absolute top-2 left-1/2 -translate-x-1/2 w-56 sm:w-72 md:w-96">
+      <div className="drak-frame drak-boss absolute left-1/2 -translate-x-1/2 w-48 sm:w-56 p-1 pointer-events-none">
         <div className="panel-corners" />
         <div className="panel-title">
           <span>⚜ DARK LORD ⚜</span>
@@ -47,12 +47,6 @@ export function BossBar({ room }: { room: Room<WorldState> }) {
       </div>
     );
   }
-  if (respawnIn !== null && respawnIn > 0) {
-    return (
-      <div className="absolute top-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-900/80 border border-purple-500/60 text-[11px] text-purple-200 font-bold tracking-wider pointer-events-none">
-        ⚜ Dark Lord respawns in {fmt(respawnIn)}
-      </div>
-    );
-  }
+  // Remote boss countdown no longer blocks the compass or world view.
   return null;
 }
