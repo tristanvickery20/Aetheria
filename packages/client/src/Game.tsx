@@ -6,6 +6,7 @@ import { MAPS, type MapId, type WorldState } from "@game/shared";
 import { useStore } from "./store";
 import { Scene } from "./scene/Scene";
 import { HUD } from "./ui/HUD";
+import "./ui/DrakHud.css";
 import { Chat } from "./ui/Chat";
 import { Inventory } from "./ui/Inventory";
 import { Hotbar } from "./ui/Hotbar";
@@ -292,7 +293,7 @@ return (
       <TutorialFinger room={room} />
       <LevelUpCelebration room={room} />
       <BossSpawnToast room={room} />
-      <ItemHotbar room={room} />
+
       <ScreenJoystick />
       <WaypointControls />
       <QuestTracker room={room} />
@@ -303,7 +304,13 @@ return (
       <MarriageUI room={room} />
       <Chat room={room} />
       <Inventory room={room} />
-      <Hotbar room={room} />
+      <div className="drak-frame drak-actions" data-no-screen-joy>
+        <Hotbar room={room} />
+        <ItemHotbar room={room} />
+        <div className="drak-rules" title="Drak rules are not yet implemented">
+          {["Action","Bonus","Reaction","Move"].map(label=><div key={label}>{label}<span>Not implemented</span></div>)}
+        </div>
+      </div>
       <JobPicker room={room} />
       <StatPanel room={room} />
       <NpcDialog room={room} />
