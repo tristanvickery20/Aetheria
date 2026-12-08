@@ -132,12 +132,12 @@ export function Game() {
         const join = client.joinOrCreate<WorldState>("world", { token, characterId, mapId: targetMap });
         const r = await Promise.race([
           join,
-          new Promise<never>((_, rej) => setTimeout(() => rej(new Error("เซิร์ฟเวอร์ไม่ตอบสนอง (timeout) — ลองรีสตาร์ทเซิร์ฟเวอร์")), 12000)),
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error("Server did not respond. Try reconnecting.")), 12000)),
         ]);
         if (!active) { r.leave(); return; }
         currentRoom = r;
         await new Promise<void>((resolve, reject) => {
-          const t = setTimeout(() => reject(new Error("ซิงค์สเตทล้มเหลว — อาจมี schema ไม่ตรงกัน (ลอง regen Prisma + รีสตาร์ท)")), 8000);
+          const t = setTimeout(() => reject(new Error("World synchronization failed. Try reconnecting.")), 8000);
           if (r.state && r.state.players) { clearTimeout(t); return resolve(); }
           r.onStateChange.once(() => { clearTimeout(t); resolve(); });
         });
@@ -152,7 +152,7 @@ export function Game() {
         // spams "onMessage() not registered" until the panel appears.
         r.onMessage("fishing" as any, () => {});
         r.onMessage("proposal_received", ({ fromName }: any) => {
-          if (confirm(`💍 ${fromName} ขอแต่งงานกับคุณ! ยอมรับหรือไม่?`)) {
+          if (confirm(`💍 ${fromName} has proposed to you! Accept?`)) {
             r.send("accept_proposal", { proposerName: fromName });
           } else {
             r.send("decline_proposal", { proposerName: fromName });
@@ -219,11 +219,11 @@ export function Game() {
   }, [room]);
 
   if (error) {
-    return <LoadingScreen title="การเชื่อมต่อขัดข้อง" subtitle={error} onLogout={logout} retrying />;
+    return <LoadingScreen title="Connection interrupted" subtitle={error} onLogout={logout} retrying />;
   }
 
   if (!room || !ready) {
-    return <LoadingScreen title={`เข้าสู่ ${MAPS[mapId].name}`} subtitle="กำลังโหลดโลก..." />;
+    return <LoadingScreen title={`Entering ${MAPS[mapId].name}`} subtitle="Loading world..." />;
   }
 
   const isDungeon = mapId === "dungeon";
@@ -233,14 +233,14 @@ export function Game() {
 return (
     <div id="game-canvas" className="w-full h-full relative">
       <a href="#game-canvas" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:bg-cyan-600 focus:text-white focus:rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-300">
-        ข้ามไปเนื้อหาหลัก
+        Skip to main content
       </a>
 {viewMode === "3d" ? (
         <Canvas
           shadows={useShadows ? { type: 1, enabled: true } : false}
           gl={{ antialias: useHighQ, powerPreference: "high-performance" }}
           dpr={useHighQ ? [1, 1.5] : [1, 1]}
-          camera={{ position: [0, 12, 12], fov: 55 }}
+          camera={{ position: [0, 3.2, 6.5], fov: 60 }}
         >
           {isDungeon ? (
             <>
@@ -252,7 +252,7 @@ return (
           ) : (
             <DayNight mapId={mapId} />
           )}
-          <Sentry.ErrorBoundary fallback={<div className="text-white p-4">เกิดข้อผิดพลาด กรุณารีเฟรชหน้า</div>}>
+          <Sentry.ErrorBoundary fallback={<div className="text-white p-4">Something went wrong. Please refresh.</div>}>
             <Scene room={room} onReady={handleSceneReady} />
           </Sentry.ErrorBoundary>
         </Canvas>
@@ -320,7 +320,7 @@ return (
         {showCompanion && <WorldCompanionPanel room={room} />}
       </Suspense>
       {viewMode === "3d" && !sceneReady && (
-        <LoadingScreen title={`เข้าสู่ ${MAPS[mapId].name}`} subtitle={t("loading.preparingScene")} flat />
+        <LoadingScreen title={`Entering ${MAPS[mapId].name}`} subtitle={t("loading.preparingScene")} flat />
       )}
     </div>
   );
