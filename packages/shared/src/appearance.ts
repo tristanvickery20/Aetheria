@@ -18,7 +18,23 @@ export function isDrakRace(value:unknown):value is DrakRace {
 export function drakRaceName(value:unknown):string {
   return DRAK_RACES.find(r=>r.id===value)?.name ?? "Variant Human";
 }
+export const MODULAR_FACE_OPTIONS={male:["default","chiseled","broad","soft","long"],female:["default","heart","square","round","oval"]} as const;
+export const MODULAR_HAIR_OPTIONS={male:["default","close_crop","side_part","curly_crop","top_knot","tied_locs"],female:["default","pixie","bob","long_braid","rounded_curls","high_bun"]} as const;
+export const MODULAR_SKIN_OPTIONS=["porcelain","rose-beige","warm-beige","golden-beige","olive-beige","warm-tan","amber-brown","olive-brown","warm-brown","deep-brown","rich-brown","deep-ebony"] as const;
+export const MODULAR_HAIR_COLORS=["dark-brown","black","chestnut","auburn","copper","blond","ash-blond","silver"] as const;
+export type ModularAppearance={version:1;body:"male"|"female";face:string;hair:string;skin:string;hairColor:string};
+export const DEFAULT_MODULAR_APPEARANCE:Readonly<ModularAppearance>={version:1,body:"male",face:"default",hair:"default",skin:"warm-tan",hairColor:"dark-brown"};
+export function parseModularAppearance(value:unknown):ModularAppearance|null{
+  if(!value||typeof value!=="object")return null;
+  const v=value as Record<string,unknown>;
+  if(v.version!==1||(v.body!=="male"&&v.body!=="female"))return null;
+  const includes=(options:readonly string[],x:unknown):x is string=>typeof x==="string"&&options.includes(x);
+  if(!includes(MODULAR_FACE_OPTIONS[v.body],v.face)||!includes(MODULAR_HAIR_OPTIONS[v.body],v.hair)||
+    !includes(MODULAR_SKIN_OPTIONS,v.skin)||!includes(MODULAR_HAIR_COLORS,v.hairColor))return null;
+  return {version:1,body:v.body,face:v.face,hair:v.hair,skin:v.skin,hairColor:v.hairColor};
+}
 export type Appearance = {
+  modular?: ModularAppearance;
   race?: DrakRace;
   skin: string;       // hex
   hair: string;       // hex
@@ -67,7 +83,9 @@ export function parseAppearance(json: string | undefined | null): Appearance {
   if (!json) return { ...DEFAULT_APPEARANCE };
   try {
     const o = JSON.parse(json);
+    const modular=o.race==="variant_human"?parseModularAppearance(o.modular):null;
     return {
+      ...(modular?{modular}:{}),
       ...(isDrakRace(o.race)?{race:o.race}:{}),
       skin: typeof o.skin === "string" && /^#[0-9a-f]{6}$/i.test(o.skin) ? o.skin : DEFAULT_APPEARANCE.skin,
       hair: typeof o.hair === "string" && /^#[0-9a-f]{6}$/i.test(o.hair) ? o.hair : DEFAULT_APPEARANCE.hair,
