@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_WOLF,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_BASIC_ATTACK_MS,DRAK_WOLF,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -178,7 +178,7 @@ export class Combat {
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return;}
     if(!fighterMeleeSupported(fighter.gear)){feedback({reason:"unsupported_weapon"});return;}
     if(Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return;}
-    const now=Date.now(),remaining=DRAK_WOLF.recoveryMs-(now-(this.lastAttack.get(attacker.id)??0));
+    const now=Date.now(),remaining=DRAK_BASIC_ATTACK_MS-(now-(this.lastAttack.get(attacker.id)??0));
     if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return;}
     const result=resolveFighterMelee(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
     if(!result)return;
@@ -187,7 +187,7 @@ export class Combat {
     const damage=Math.min(result.damage,target.hp);
     if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
     else this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});
-    feedback({kind:"attack",...result,damage,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:DRAK_WOLF.recoveryMs,weapon:fighter.gear.slots.main_hand??null});
+    feedback({kind:"attack",...result,damage,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:DRAK_BASIC_ATTACK_MS,weapon:fighter.gear.slots.main_hand??null});
   }
 
   handleSkill(attackerId: string, skillId: string, targetId?: string) {
