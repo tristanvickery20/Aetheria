@@ -10,7 +10,7 @@ import type { Room } from "colyseus.js";
 import type { WorldState } from "@game/shared";
 import {
   CHUNK_SIZE, CELL_SIZE, CHUNK_CELLS, STEP, MAX_HEIGHT, WATER_Y, TERRAIN_MESH_STEP,
-  getHeight, getSmoothHeight, getBiomeValue, getBiome, isWater, bankFactor, getChunkDecor, worldToChunk,
+  getHeight, getSmoothHeight, getBiomeValue, getBiome, isWater, bankFactor, getChunkDecor, worldToChunk, chunkObstacles,
   type Biome,
 } from "./chunkWorld";
 import { GrassField } from "./GrassField";
@@ -102,9 +102,7 @@ function Chunk({ cx, cz, room }: { cx: number; cz: number; room: Room<WorldState
 
   // Publish obstacles for this chunk on mount, remove on unmount
   useEffect(() => {
-    const obs: Array<{ x: number; z: number; r: number }> = [];
-    for (const t of data.decor.trees) obs.push({ x: t.x, z: t.z, r: 0.5 * t.scale });
-    for (const r of data.decor.rocks) obs.push({ x: r.x, z: r.z, r: 0.6 * r.scale });
+    const obs=chunkObstacles(cx,cz);
     const source = `chunk:${cx},${cz}`;
     registerObstacles(source, obs);
     return () => { unregisterObstacles(source); };
