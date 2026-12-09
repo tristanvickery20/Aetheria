@@ -12,6 +12,8 @@ declare module "*brackenwake/runtime/animation.js" {
     constructor(rig:unknown);
     speed:number;
     loop:boolean;
+    duration:number;
+    playing:boolean;
     set(motion:string):void;
     update(dt:number):void;
   }
