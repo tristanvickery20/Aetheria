@@ -35,6 +35,8 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
+import {readDrakGearJson,type GearStateV1} from "@game/shared";
+import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
 import { SpatialHash } from "../services/SpatialHash.js";
@@ -82,6 +84,18 @@ type CharRow = {
 const INVENTORY_SIZE = 200;
 
 export class WorldRoom extends Room<WorldState> {
+  private unsubscribeDrakGear?:()=>void;
+  private applyDrakVisualGear(characterId:string,gear:GearStateV1){
+    for(const [sid,id] of this.playerCharId){
+      if(id!==characterId)continue;
+      const p=this.state.players.get(sid);
+      if(!p)continue;
+      const current=readDrakGearJson(p.drakVisualGearJson);
+      if(!current||gear.revision>current.revision)p.drakVisualGearJson=publicDrakGear(gear);
+    }
+  }
+  onDispose(){this.unsubscribeDrakGear?.();}
+
   intents = new Map<string, Intent>();
   lastAttack = new Map<string, number>();
   lastSkill = new Map<string, number>(); // key = sid+":"+skillId
@@ -156,6 +170,7 @@ export class WorldRoom extends Room<WorldState> {
     const mapId: MapId = (opts?.mapId ?? "field") as MapId;
     const state = new WorldState();
     this.setState(state);
+    this.unsubscribeDrakGear=subscribeDrakGear((id,gear)=>this.applyDrakVisualGear(id,gear));
     this.state.mapId = mapId;
     // Single shared room — no per-world player cap. 50 matches the
     // load-tested/validated safe target in docs/SERVER_SIZING_50_PLAYERS.md
@@ -1178,6 +1193,8 @@ export class WorldRoom extends Room<WorldState> {
     p.statPoints = (c as any).statPoints ?? 0;
     p.zeny = (c as any).zeny ?? 0;
     p.appearance = (c as any).appearance ?? "{}";
+    const drakGear=readDrakGearJson(c.drakGearJson);
+    if(drakGear)p.drakVisualGearJson=publicDrakGear(drakGear);
     p.achievementsJson = (c as any).achievementsJson ?? "{}";
     p.pvpFlag = !!(c as any).pvpFlag;
     // Restore daily challenge state (service handles stale-date + corrupt-JSON cases)
@@ -1253,6 +1270,11 @@ export class WorldRoom extends Room<WorldState> {
     this.sessionToCharId.set(client.sessionId, c.id);
     this.playerUserId.set(client.sessionId, payload.uid);
     this.playerCharId.set(client.sessionId, c.id);
+    // Reconcile a gear commit that may have occurred while joining.
+    if(drakGear)void prisma.character.findUnique({where:{id:c.id},select:{drakGearJson:true}}).then(row=>{
+      const current=readDrakGearJson(row?.drakGearJson);
+      if(current)this.applyDrakVisualGear(c.id,current);
+    }).catch(e=>console.error("[Drak gear join reconciliation]",e));
     console.log(`[room ${this.state.mapId}] ${c.name} joined`);
     auditService.log("player.join", { userId: payload.uid, characterId: c.id, metadata: { charName: c.name, mapId: this.state.mapId } });
     // send quest state to this client
