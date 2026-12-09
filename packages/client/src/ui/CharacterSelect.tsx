@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, type JobId } from "@game/shared";
@@ -9,11 +9,13 @@ import "./DrakCharacterSelect.css";
 import { useT } from "../locales/useT";
 
 const MAX = 3;
+const CharacterStudio = lazy(()=>import("./DrakCharacterStudio"));
 
 export function CharacterSelect() {
   const t = useT();
   const { token, username, characters, setCharacters, selectCharacter, logout } = useStore();
   const [creating, setCreating] = useState(false);
+  const [studio, setStudio] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(characters?.[0]?.id ?? null);
@@ -31,6 +33,8 @@ export function CharacterSelect() {
       .catch(() => { /* ignore */ });
      
   }, [token]);
+
+  if (studio) return <Suspense fallback={<div className="drak-select"><p>Loading Character Studio…</p><button onClick={()=>setStudio(false)}>Back</button></div>}><CharacterStudio onBack={()=>setStudio(false)}/></Suspense>;
 
   if (creating) {
     return (
@@ -98,6 +102,7 @@ export function CharacterSelect() {
             <span><strong>{c.name}</strong><small>Level {c.level} · {jobName(c.job)}</small></span>
           </button>)}
           {list.length<MAX && <button type="button" className="drak-select-new" disabled={busy} onClick={()=>setCreating(true)}>＋ Create hero</button>}
+          <button type="button" className="drak-select-new" disabled={busy} onClick={()=>setStudio(true)}>Character Studio (preview)</button>
         </section>
         <section className="drak-select-preview" aria-label="Character preview">
           <div className="drak-select-canvas">
