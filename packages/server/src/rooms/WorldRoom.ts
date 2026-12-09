@@ -1621,6 +1621,7 @@ export class WorldRoom extends Room<WorldState> {
     }
     const target = this.state.monsters.get(targetId);
     if (!target || target.dead) return;
+    if(target.kind==="wolf"&&this.fighterContext(p)){client.send("drakCombatFeedback",{reason:"use_weapon_attack"});return;}
     if (Math.hypot(target.pos.x - p.pos.x, target.pos.z - p.pos.z) > 6) {
       client.send("system", { text: "เป้าหมายอยู่ไกลเกินไป" });
       return;
