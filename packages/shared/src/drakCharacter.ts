@@ -1,5 +1,6 @@
 import { ABILITIES, abilityModifier, armorClass, maximumHitPoints, proficiencyBonus, testModifier, type Ability, type AbilityScores, type Armor, type Dice } from "./drakRules.js";
 import { isDrakRace, type DrakRace } from "./appearance.js";
+import { DEFAULT_FIGHTER_STARTER, makeDrakStarterGear } from "./drakStarterGear.js";
 
 /** Versioned test profile, deliberately independent of legacy level, HP and gear. */
 export type FighterProfileV1 = {
@@ -25,10 +26,13 @@ export const FIGHTER_ARMOR: Record<FighterArmor,{name:string;kind:Armor["kind"];
 };
 const DEFAULT_SCORES: Readonly<AbilityScores> = {str:15,dex:13,con:14,int:10,wis:12,cha:8};
 /** Standard-array draft; no racial adjustments or feats until approved. */
-export function createFighterProfile(race:DrakRace):FighterProfileV1 {
+export function createFighterProfile(race:DrakRace,starterId:string=DEFAULT_FIGHTER_STARTER):FighterProfileV1 {
   if(!isDrakRace(race))throw new RangeError("invalid race");
+  const gear=makeDrakStarterGear("fighter",starterId);
+  const weapon=gear?.slots.main_hand,armor=gear?.slots.chest;
+  if(!gear||!hasOwn(FIGHTER_WEAPONS,weapon)||!hasOwn(FIGHTER_ARMOR,armor))throw new RangeError("invalid Fighter starter");
   return {version:1,classId:"fighter",race,level:1,scores:{...DEFAULT_SCORES},
-    equipment:{weapon:"longsword",armor:"chain_mail",shield:true}};
+    equipment:{weapon:weapon as FighterWeapon,armor:armor as FighterArmor,shield:gear.slots.off_hand==="shield"}};
 }
 function hasOwn(o:object,key:unknown):key is string {
   return typeof key==="string"&&Object.prototype.hasOwnProperty.call(o,key);
