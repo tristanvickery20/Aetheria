@@ -5,12 +5,18 @@ import {mountLoadout} from "../../vendor/brackenwake/models/weapons.js";
 import {Animator} from "../../vendor/brackenwake/runtime/animation.js";
 
 export type SourceActor={group:THREE.Group;rig:unknown};
+import { MODULAR_FACE_OPTIONS, MODULAR_HAIR_OPTIONS, MODULAR_SKIN_OPTIONS, MODULAR_HAIR_COLORS, type ModularAppearance } from "@game/shared";
 export type BodyFit="male"|"female";
-export type StudioChoice={body:BodyFit;face:string;hair:string;skin:string;hairColor:string;armor:"chain"|"leather"|"plate";weapon:"longsword"|"longbow"|"none";shield:boolean};
-export const FACE_OPTIONS={male:["default","chiseled","broad","soft","long"],female:["default","heart","square","round","oval"]} as const;
-export const HAIR_OPTIONS={male:["default","close_crop","side_part","curly_crop","top_knot","tied_locs"],female:["default","pixie","bob","long_braid","rounded_curls","high_bun"]} as const;
-export const SKIN_OPTIONS=["porcelain","rose-beige","warm-beige","golden-beige","olive-beige","warm-tan","amber-brown","olive-brown","warm-brown","deep-brown","rich-brown","deep-ebony"] as const;
-export const HAIR_COLOR_OPTIONS=["dark-brown","black","chestnut","auburn","copper","blond","ash-blond","silver"] as const;
+export type StudioChoice={body:BodyFit;face:string;hair:string;skin:string;hairColor:string;armor:"cloth"|"chain"|"leather"|"plate";weapon:"longsword"|"longbow"|"none";shield:boolean};
+export const FACE_OPTIONS=MODULAR_FACE_OPTIONS;
+export const HAIR_OPTIONS=MODULAR_HAIR_OPTIONS;
+export const SKIN_OPTIONS=MODULAR_SKIN_OPTIONS;
+export const HAIR_COLOR_OPTIONS=MODULAR_HAIR_COLORS;
+export function choiceForSavedAppearance(ap:ModularAppearance,weaponId="",armorId=""):StudioChoice {
+  const armor=armorId==="chainmail"?"chain":armorId==="leather_armor"?"leather":["iron_armor","knight_armor","dragon_plate"].includes(armorId)?"plate":"cloth";
+  const weapon=weaponId.includes("bow")?"longbow":["wood_sword","iron_sword","mithril_sword","blade_of_dawn","frost_blade"].includes(weaponId)?"longsword":"none";
+  return {...ap,armor,weapon,shield:false};
+}
 export const DEFAULT_STUDIO_CHOICE:StudioChoice={body:"male",face:"default",hair:"default",skin:"warm-tan",hairColor:"dark-brown",armor:"chain",weapon:"longsword",shield:true};
 export const STUDIO_MOTIONS=["idle","walk","run","slash","shield-bash","cast","hit"] as const;
 export type StudioMotion=typeof STUDIO_MOTIONS[number];
@@ -19,7 +25,7 @@ export type StudioMotion=typeof STUDIO_MOTIONS[number];
 export async function buildModularActor(choice:StudioChoice){
   const actor=await createHistoricalCharacter("warrior",{
     bodyType:choice.body,rigged:true,
-    equipment:{head:"none",chest:choice.armor+"_chest"},
+    equipment:{head:"none",chest:choice.armor+"_chest",hands:"leather_hands",wrists:"leather_wrists",waist:"leather_waist",legs:"leather_legs",feet:"leather_feet",back:"none"},
     customization:{facePreset:choice.face,hairStyle:choice.hair,skinTone:choice.skin,hairColor:choice.hairColor},
   });
   try{
