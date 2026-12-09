@@ -21,9 +21,7 @@ import { DistantMountains } from "./DistantMountains";
 import { AmbientParticles } from "./AmbientParticles";
 import { LandDust } from "./LandDust";
 import { Weather } from "./Weather";
-import { getHeight as terrainHeight, isWater as terrainIsWater, SPAWN_RADIUS, STEP as TERRAIN_STEP } from "./chunkWorld";
-import { isBlocked as isObstacle } from "./obstacles";
-const TERRAIN_CONFIG = { STEP: TERRAIN_STEP };
+import { groundHeight, isWater as terrainIsWater } from "./chunkWorld";
 import { RoundedBox } from "@react-three/drei";
 import { RoundLimb, RoundTorso, RoundHead, RoundSpike } from "./models/organicPrimitives";
 import { toonGradient } from "./materials";
@@ -46,7 +44,6 @@ import { CompanionModel } from "./models/CompanionModel";
 import { ChestModel } from "./models/ChestModel";
 import { CaveZones } from "./CaveZones";
 
-const ATTACK_RANGE_BUFFER = 0.3;
 // Distance beyond which a monster's name/HP billboard is hidden (alive only —
 // selected target always shows). Mirrors the minimap's mob-visibility radius.
 const MOB_BILLBOARD_RADIUS = 18;
@@ -125,7 +122,11 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       onReady();
     }
   });
-  const cam = useRef({ yaw: 0, pitch: 0.23, dist: 6.5 });
+  const cam = useRef({ yaw: 0, orbit: Math.PI, pitch: 0.23, dist: 6.5 });
+  // Hold the movement basis for a continuous input gesture. Feeding a
+  // swiveling camera back into the same held stick creates endless turns.
+  const moveBasis = useRef<number|null>(null);
+  const lastManualInput = useRef(false);
   const cameraInitialized = useRef(false);
   const tmpVec = useRef(new THREE.Vector3());
   const tmpVec2 = useRef(new THREE.Vector3());
@@ -136,10 +137,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   const lastGroundY = useRef(0);
   const flyAlt = useRef(5);   // current fly altitude when flying
   const pickupTarget = useRef<string | null>(null);
-  const botWanderTarget = useRef<{ x: number; z: number } | null>(null);
   const lastAutoPickupAt = useRef(0);
-  const lastAutoAttack = useRef(0);
-  const lastAutoSkill = useRef(new Map<string, number>());
   const [marker, setMarker] = useState<{ x: number; z: number; t: number; cancelled?: boolean } | null>(null);
 
   // cursor helper — supports named cursors ("auto", "grab") and our custom
@@ -193,7 +191,8 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const dx = e.clientX - lx;
       const dy = e.clientY - ly;
       lx = e.clientX; ly = e.clientY;
-      cam.current.yaw -= dx * 0.005;
+      cam.current.orbit -= dx * 0.005;
+      if(moveBasis.current!==null)moveBasis.current-=dx*.005;
       cam.current.pitch = Math.max(-0.04, Math.min(1.05, cam.current.pitch + dy * 0.005));
     };
     const onUp = () => { dragging = false; };
@@ -205,7 +204,8 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     const onTouchLook = (event: Event) => {
       const { dx, dy } = (event as CustomEvent<{ dx: number; dy: number }>).detail;
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      cam.current.yaw -= dx * 0.006;
+      cam.current.orbit -= dx * 0.006;
+      if(moveBasis.current!==null)moveBasis.current-=dx*.006;
       cam.current.pitch = Math.max(-0.04, Math.min(1.05, cam.current.pitch + dy * 0.006));
     };
     window.addEventListener("drak-camera-drag", onTouchLook);
@@ -268,7 +268,6 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const me = room.state.players.get(sessionId);
       if (!me) return;
       const k = keys.current;
-      const botMode = useStore.getState().botMode;
       let fwd = 0, right = 0;
       if (k.has("w") || k.has("arrowup")) fwd -= 1;
       if (k.has("s") || k.has("arrowdown")) fwd += 1;
@@ -281,7 +280,11 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         right += sx;
         fwd += sy;
       }
-      const usingKeys = fwd !== 0 || right !== 0;
+      const usingKeys = Math.hypot(fwd,right)>.05;
+      if(usingKeys&&!lastManualInput.current)moveBasis.current=cam.current.yaw;
+      if(!usingKeys)moveBasis.current=null;
+      lastManualInput.current=usingKeys;
+      if(usingKeys)pickupTarget.current=null;
       if (usingKeys && walkTarget.current) {
         // Keyboard overrides an in-flight click-to-walk — previously this
         // silently stopped the walk with no feedback ("why did I stop
@@ -317,233 +320,25 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         }
       }
 
-      // Compute engageRange up front — both bot-mode target switching and movement use it.
-      const jobDef = JOBS[me.job as JobId];
-      const offensiveSkills = (jobDef?.skills ?? []).filter((s) => s.damageMult > 0);
-      const primarySkill = offensiveSkills.find((s) => s.hotkey === 1 && s.range > 2.5);
-      const RANGED_JOBS_CLIENT = new Set(["mage", "archer", "sniper", "wizard"]);
-      const basicReach = RANGED_JOBS_CLIENT.has(me.job) ? 7.5 : (GAME_CONFIG.ATTACK_RANGE - ATTACK_RANGE_BUFFER);
-      const engageRange = (primarySkill && me.mp >= primarySkill.manaCost)
-        ? primarySkill.range - 0.5
-        : basicReach;
-
-      // BOT MODE: auto-target HOSTILE mobs + auto-pickup MONSTER drops only.
-      if (botMode && !usingKeys && !me.dead) {
-        // Clear pickup target if drop disappeared (already picked up)
-        if (pickupTarget.current && !room.state.drops.get(pickupTarget.current)) {
-          pickupTarget.current = null;
-        }
-        // priority 1: pickup MONSTER drops — search wider (15m) so bot doesn't miss drops far from kill point
-        if (!pickupTarget.current) {
-          let nearestDrop: string | null = null, nd = 15;
-          for (const [, g] of room.state.drops) {
-            if (GATHERED_RESOURCE_ITEMS.has(g.itemId)) continue;
-            const d = Math.hypot(g.pos.x - me.pos.x, g.pos.z - me.pos.z);
-            if (d < nd) { nd = d; nearestDrop = g.id; }
-          }
-          if (nearestDrop) {
-            pickupTarget.current = nearestDrop;
-            useStore.setState({ targetMonsterId: null });
-            botWanderTarget.current = null;
-          }
-        }
-// priority 2: target nearest hostile mob within 60m
-        // Always evaluate — switch target if a better option (closer OR being attacked by closer mob) appears.
-        if (!pickupTarget.current) {
-          const cur = useStore.getState().targetMonsterId;
-          const curMon = cur ? room.state.monsters.get(cur) : null;
-          const curDist = curMon ? Math.hypot(curMon.pos.x - me.pos.x, curMon.pos.z - me.pos.z) : Infinity;
-          // Keep current target only if it's alive and still the best option.
-          // Re-target if: current is dead, OR a mob is in attack range and closer than current, OR current is far and there's a closer mob.
-          let near: string | null = null, nd = 60;
-          let nearDist = curDist;
-          for (const [, mon] of room.state.monsters) {
-            if (mon.dead) continue;
-            const cfg = (MONSTERS as any)[mon.kind];
-            if (!cfg || cfg.aggroRange <= 0) continue;
-            const d = Math.hypot(mon.pos.x - me.pos.x, mon.pos.z - me.pos.z);
-            if (d < nd) { nd = d; near = mon.id; }
-          }
-          const shouldSwitch =
-            !curMon || curMon.dead ||                                           // current dead → pick nearest
-            (nd < curDist && nd <= engageRange * 1.5) ||                         // closer mob in range or approaching → switch
-            (nd < curDist * 0.6) ||                                              // much closer mob (40%+ closer) → switch
-            curDist > 60;                                                        // current target went out of range (>60m) → pick nearest
-          if (near && shouldSwitch) {
-            useStore.setState({ targetMonsterId: near });
-            botWanderTarget.current = null;
-          }
-        }
-        // priority 3: WANDER — only when truly idle (no live target, no pickup)
-        const liveCur = useStore.getState().targetMonsterId;
-        const liveMon = liveCur ? room.state.monsters.get(liveCur) : null;
-        const stillIdle = !pickupTarget.current && (!liveMon || liveMon.dead);
-        if (stillIdle) {
-          const w = botWanderTarget.current;
-          const needNew = !w || Math.hypot(w.x - me.pos.x, w.z - me.pos.z) < 1.5;
-          if (needNew) {
-            const a = Math.random() * Math.PI * 2;
-            const r = 8 + Math.random() * 12;
-            botWanderTarget.current = { x: me.pos.x + Math.cos(a) * r, z: me.pos.z + Math.sin(a) * r };
-          }
-        } else {
-          botWanderTarget.current = null;
-        }
-      } else {
-        botWanderTarget.current = null;
+      // Selection is passive. No auto-target, auto-attack, auto-skill,
+      // perpendicular steering or cliff check against a different heightmap.
+      let mx=0,mz=0;
+      if(usingKeys){
+        const yaw=moveBasis.current??cam.current.yaw;
+        const cos=Math.cos(yaw),sin=Math.sin(yaw);
+        const mag=Math.max(1,Math.hypot(right,fwd));
+        mx=(right*cos+fwd*sin)/mag;
+        mz=(-right*sin+fwd*cos)/mag;
+      }else if(walkTarget.current){
+        const dx=walkTarget.current.x-me.pos.x,dz=walkTarget.current.z-me.pos.z;
+        const dist=Math.hypot(dx,dz);
+        if(dist<.35)walkTarget.current=null;
+        else{const m=Math.min(1,dist/.7);mx=dx/dist*m;mz=dz/dist*m;}
       }
-
-      let mx = 0, mz = 0;
-      const monTarget = targetId ? room.state.monsters.get(targetId) : null;
-      const pickup = pickupTarget.current ? room.state.drops.get(pickupTarget.current) : null;
-
-      // Auto-cast: alias for the lifted variables above.
-      const job = jobDef;
-      const offensive = offensiveSkills;
-      const primary = primarySkill;
-
-      if (!usingKeys && pickup) {
-        const dx = pickup.pos.x - me.pos.x;
-        const dz = pickup.pos.z - me.pos.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 1.5) {
-          mx = dx / dist;
-          mz = dz / dist;
-        } else {
-          room.send("pickup", { dropId: pickup.id });
-          pickupTarget.current = null;
-        }
-      } else if (!usingKeys && monTarget && !monTarget.dead) {
-        const dx = monTarget.pos.x - me.pos.x;
-        const dz = monTarget.pos.z - me.pos.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > engageRange) {
-          mx = dx / dist;
-          mz = dz / dist;
-        } else {
-          // In range: cycle through ALL ready skills (highest hotkey first),
-          // fall back to basic attack if nothing is ready / not enough MP.
-          const now = Date.now();
-          const ready = offensive
-            .slice()
-            .sort((a, b) => b.hotkey - a.hotkey)
-            .find((s) => {
-              if (me.mp < s.manaCost) return false;
-              if (dist > s.range) return false;
-              const last = lastAutoSkill.current.get(s.id) ?? 0;
-              return now - last >= s.cooldownMs;
-            });
-          if (ready) {
-            lastAutoSkill.current.set(ready.id, now);
-            castPulses.current.set(sessionId, performance.now());
-            // Dispatch local-cast so the Hotbar UI starts the cooldown sweep immediately
-            window.dispatchEvent(new CustomEvent("local-cast", { detail: { skillId: ready.id } }));
-            room.send("skill", { skillId: ready.id, targetId });
-          } else if (now - lastAutoAttack.current >= GAME_CONFIG.ATTACK_COOLDOWN_MS) {
-            lastAutoAttack.current = now;
-            room.send("attack", { targetId });
-          }
-        }
-      } else if (!usingKeys && walkTarget.current) {
-        const dx = walkTarget.current.x - me.pos.x;
-        const dz = walkTarget.current.z - me.pos.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 0.25) {
-          walkTarget.current = null;
-        } else {
-          mx = dx / dist;
-          mz = dz / dist;
-        }
-      } else if (!usingKeys && botWanderTarget.current) {
-        // Bot mode wander when no enemy/pickup nearby
-        const dx = botWanderTarget.current.x - me.pos.x;
-        const dz = botWanderTarget.current.z - me.pos.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 1.5) {
-          botWanderTarget.current = null;
-        } else {
-          mx = dx / dist;
-          mz = dz / dist;
-        }
-      } else if (usingKeys) {
-        const y = cam.current.yaw;
-        const cos = Math.cos(y), sin = Math.sin(y);
-        mx = right * cos + fwd * sin;
-        mz = -right * sin + fwd * cos;
-      }
-
-// ── Auto-jump (grounded only): in auto-mode, auto-trigger jump when the
-      // target point is higher than a normal step but within jump clearance.
-      // Uses the same LOOKAHEAD / fromH from the collision block below.
-      const autoJumpNeeded = (fromH: number): boolean => {
-        if (usingKeys) return false;
-        const dist = Math.hypot(mx, mz);
-        if (dist < 0.01) return false;
-        const nx = mx / dist, nz = mz / dist;
-        const px = me.pos.x, pz = me.pos.z;
-        const targetX = px + nx * 1.5, targetZ = pz + nz * 1.5;
-        if (isObstacle(targetX, targetZ)) return false; // obstacle itself — slide handles it
-        const toH = terrainHeight(targetX, targetZ);
-        const delta = toH - fromH;
-        if (delta <= 0.5 || delta < -0.5) return false; // can walk, no jump needed
-        return jumpY.current <= 0.01; // only if grounded
-      };
-      if (autoJumpNeeded(terrainHeight(me.pos.x, me.pos.z))) {
-        jumpVy.current = 9;
-      }
-
-      // ── Client-side collision (terrain cliffs + obstacle objects).
-      //    Multi-sample: 5 points along path so fast speeds can't tunnel.
-      //    Slide logic: full → X only → Z only → ±90° alternatives → full stop.
-      if ((mx || mz) && !me.flying) {
-        const LOOKAHEAD = 1.5;
-        const SAMPLES = 5;
-        const fromH = terrainHeight(me.pos.x, me.pos.z);
-
-        function canStepTo(nx: number, nz: number): boolean {
-          if (isObstacle(nx, nz)) return false;
-          const toH = terrainHeight(nx, nz);
-          const delta = toH - fromH;
-          return delta <= 0.5 || jumpY.current >= delta - 0.5;
-        }
-
-        const px = me.pos.x, pz = me.pos.z;
-        function pathClear(dirX: number, dirZ: number): boolean {
-          const len = Math.hypot(dirX, dirZ);
-          if (len < 0.01) return true;
-          const nx = dirX / len, nz = dirZ / len;
-          for (let i = 1; i <= SAMPLES; i++) {
-            const t = (i / SAMPLES) * LOOKAHEAD;
-            if (!canStepTo(px + nx * t, pz + nz * t)) return false;
-          }
-          return true;
-        }
-
-        if (!pathClear(mx, mz)) {
-          // Slide along X
-          if (mz !== 0 && pathClear(mx, 0)) mz = 0;
-          // Slide along Z
-          else if (mx !== 0 && pathClear(0, mz)) mx = 0;
-          // Try ±90° perpendicular alternatives (wall-following steering)
-          else {
-            const len = Math.hypot(mx, mz);
-            if (len > 0.01) {
-              const nx = mx / len, nz = mz / len;
-              // Rotate 90° clockwise and counter-clockwise
-              const p1x = -nz, p1z = nx;   // +90°
-              const p2x = nz, p2z = -nx;  // -90°
-              if (pathClear(p1x, p1z)) { mx = p1x; mz = p1z; }
-              else if (pathClear(p2x, p2z)) { mx = p2x; mz = p2z; }
-              else { mx = 0; mz = 0; } // full stop
-            } else {
-              mx = 0; mz = 0;
-            }
-          }
-        }
-      }
-
+      // Server owns solid collision. Ground triangles themselves are
+      // walkable; we no longer treat a smooth hillside as a vertical ledge.
       // Swim mode: when player is in water, halve speed via reduced input magnitude.
-      if (terrainIsWater(me.pos.x, me.pos.z) && !me.flying) {
+      if (room.state.mapId==="field"&&terrainIsWater(me.pos.x, me.pos.z) && !me.flying) {
         mx *= 0.45;
         mz *= 0.45;
       }
@@ -568,7 +363,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         } else if (jumpY.current <= 0.01) {
           jumpVy.current = 9; // initial jump velocity (~1.6m peak)
         }
-        if (targetId) room.send("attack", { targetId });
+        // Jump must not also attack.
       }
       // R: ascend while flying (hold-friendly: re-fires on keydown repeat)
       if (keyEq(e, "r")) {
@@ -620,7 +415,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const dz = me.pos.z - selfRef.current.position.z;
       if (Math.hypot(dx, dz) > 30) {
         jumpY.current = 0; jumpVy.current = 0;
-        lastGroundY.current = terrainHeight(me.pos.x, me.pos.z);
+        lastGroundY.current = groundHeight(room.state.mapId,me.pos.x, me.pos.z);
         // Snap visual position so the camera doesn't lurch
         selfRef.current.position.set(me.pos.x, lastGroundY.current, me.pos.z);
       }
@@ -645,8 +440,8 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     } else {
       // Step-down: if we walked off a ledge (terrain dropped), feel gravity.
       // Compare last frame's terrainY vs now; if dropped, give us a gentle fall.
-      const groundY = terrainHeight(me.pos.x, me.pos.z);
-      if (lastGroundY.current > groundY + 0.05) {
+      const groundY = groundHeight(room.state.mapId,me.pos.x, me.pos.z);
+      if (lastGroundY.current > groundY + 0.9) {
         jumpY.current = lastGroundY.current - groundY;
         jumpVy.current = 0;
       }
@@ -659,11 +454,11 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
 
     if (selfRef.current) {
       // Y composition: terrain height + jump (grounded) OR flyAlt (flying)
-      const terrainY = terrainHeight(me.pos.x, me.pos.z);
-      const yVis = me.flying ? flyAlt.current : terrainY + jumpY.current;
-      // smoothly lerp self position toward server-authoritative pos + custom Y
-      tmpVec.current.set(me.pos.x, yVis, me.pos.z);
-      selfRef.current.position.lerp(tmpVec.current, alpha);
+      // Interpolate X/Z first and sample that exact point of the rendered mesh.
+      // Interpolating Y independently cuts through uphill triangles.
+      const pos=selfRef.current.position;
+      pos.x+=(me.pos.x-pos.x)*alpha;pos.z+=(me.pos.z-pos.z)*alpha;
+      pos.y=me.flying?flyAlt.current:groundHeight(room.state.mapId,pos.x,pos.z)+jumpY.current;
       // rotation: shortest-path lerp
       const cur = selfRef.current.rotation.y;
       let delta = me.rotY - cur;
@@ -678,12 +473,10 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     // Camera follows visual (smoothed) position + terrain Y + altitude.
     const visualX = selfRef.current?.position.x ?? me.pos.x;
     const visualZ = selfRef.current?.position.z ?? me.pos.z;
-    const terrainBaseY = terrainHeight(me.pos.x, me.pos.z);
-    const flyOffset = me.flying ? flyAlt.current : jumpY.current * 0.6;
-    const camY = terrainBaseY + 1.3 + flyOffset;
-    if (!cameraInitialized.current) {
-      cam.current.yaw = me.rotY + Math.PI;
-    }
+    const camY=(selfRef.current?.position.y??groundHeight(room.state.mapId,visualX,visualZ))+1.3;
+    const desiredYaw=(selfRef.current?.rotation.y??me.rotY)+cam.current.orbit;
+    const yawDelta=Math.atan2(Math.sin(desiredYaw-cam.current.yaw),Math.cos(desiredYaw-cam.current.yaw));
+    cam.current.yaw=cameraInitialized.current?cam.current.yaw+yawDelta*(1-Math.exp(-dt*7)):desiredYaw;
     const { yaw, pitch, dist } = cam.current;
     const target = tmpVec.current.set(visualX, camY, visualZ);
     const desired = tmpVec2.current.set(
@@ -692,7 +485,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       visualZ + Math.cos(yaw) * Math.cos(pitch) * dist,
     );
     // Keep the camera above terrain. Full wall/mesh occlusion is a later pass.
-    desired.y = Math.max(desired.y, terrainHeight(desired.x, desired.z) + 0.45);
+    desired.y = Math.max(desired.y, groundHeight(room.state.mapId,desired.x, desired.z) + 0.45);
     const camAlpha = 1 - Math.exp(-dt * 10);
     if (!cameraInitialized.current) {
       camera.position.copy(desired);
@@ -700,7 +493,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     } else {
       camera.position.lerp(desired, camAlpha);
     }
-    camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + 0.35);
+    camera.position.y = Math.max(camera.position.y, groundHeight(room.state.mapId,camera.position.x, camera.position.z) + 0.35);
     camera.lookAt(target);
     drakHeading.degrees = ((-yaw * 180 / Math.PI) % 360 + 360) % 360;
   });
@@ -756,6 +549,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         <MonsterView
           key={m.id}
           m={m}
+          mapId={room.state.mapId}
           selected={targetId === m.id}
           onClick={() => { setTarget(m.id); walkTarget.current = null; pickupTarget.current = null; }}
           onHoverIn={() => setCursor("sword")}
@@ -768,7 +562,8 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         <DropView
           key={g.id}
           g={g}
-          onClick={() => { pickupTarget.current = g.id; setTarget(null); walkTarget.current = null; }}
+          mapId={room.state.mapId}
+          onClick={() => { room.send("pickup",{dropId:g.id}); setTarget(null); walkTarget.current = null; }}
           onHoverIn={() => setCursor("grab")}
           onHoverOut={() => setCursor("auto")}
         />
@@ -2112,13 +1907,13 @@ const PlayerView = React.memo(function PlayerView({ room, p, self, selfRef, atta
   // Same origin-pop fix as MonsterView — a remote player's group otherwise
   // defaults to (0,0,0) and lerps in from there on mount.
   useLayoutEffect(() => {
-    if (!self && ref.current) ref.current.position.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z), p.pos.z);
+    if (!self && ref.current) ref.current.position.set(p.pos.x, groundHeight(room.state.mapId,p.pos.x,p.pos.z), p.pos.z);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useFrame((_, dt) => {
     if (!self && ref.current) {
       const alpha = 1 - Math.exp(-dt * 18);
-      ref.current.position.lerp(tmp.current.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z), p.pos.z), alpha);
+      const pos=ref.current.position;pos.x+=(p.pos.x-pos.x)*alpha;pos.z+=(p.pos.z-pos.z)*alpha;pos.y=groundHeight(room.state.mapId,pos.x,pos.z);
       // shortest-path rotation
       const cur = ref.current.rotation.y;
       let delta = p.rotY - cur;
@@ -2437,7 +2232,7 @@ function EmoteBubble({ pulses, playerId }: { pulses: Map<string, { emote: string
   );
 }
 
-const MonsterView = React.memo(function MonsterView({ m, selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
+const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;mapId:string; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
   const ref = useRef<THREE.Group>(null);
   const modelGroup = useRef<THREE.Group>(null);
   const billboardRef = useRef<THREE.Group>(null);
@@ -2460,14 +2255,13 @@ const MonsterView = React.memo(function MonsterView({ m, selected, onClick, onHo
   // mount only, unaffected by re-renders from e.g. `selected` toggling)
   // eliminates the pop-in entirely.
   useLayoutEffect(() => {
-    if (ref.current) ref.current.position.set(m.pos.x, terrainHeight(m.pos.x, m.pos.z), m.pos.z);
+    if (ref.current) ref.current.position.set(m.pos.x, groundHeight(mapId,m.pos.x,m.pos.z), m.pos.z);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useFrame((_, dt) => {
     if (ref.current) {
       const alpha = 1 - Math.exp(-dt * 18);
-      const my = terrainHeight(m.pos.x, m.pos.z);
-      ref.current.position.lerp(tmp.current.set(m.pos.x, my, m.pos.z), alpha);
+      const pos=ref.current.position;pos.x+=(m.pos.x-pos.x)*alpha;pos.z+=(m.pos.z-pos.z)*alpha;pos.y=groundHeight(mapId,pos.x,pos.z);
       const dx = m.pos.x - lastPos.current.x;
       const dz = m.pos.z - lastPos.current.z;
       if (Math.hypot(dx, dz) > 0.001) {
@@ -2533,7 +2327,7 @@ const MonsterView = React.memo(function MonsterView({ m, selected, onClick, onHo
     <group ref={ref}>
       <group
         ref={modelGroup}
-        onClick={(e) => { e.stopPropagation(); onClick(); }}
+        onClick={(e) => { e.stopPropagation(); if(e.delta<=6&&!m.dead)onClick(); }}
         onPointerOver={(e) => { e.stopPropagation(); if (!m.dead) onHoverIn(); }}
         onPointerOut={(e) => { e.stopPropagation(); onHoverOut(); }}
       >
@@ -2600,7 +2394,7 @@ const MonsterView = React.memo(function MonsterView({ m, selected, onClick, onHo
   );
 }, (a, b) => a.m === b.m && a.selected === b.selected);
 
-function DropView({ g, onClick, onHoverIn, onHoverOut }: { g: GroundItem; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void }) {
+function DropView({ g,mapId, onClick, onHoverIn, onHoverOut }: { g: GroundItem;mapId:string; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void }) {
   const ref = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     if (!ref.current) return;
@@ -2609,7 +2403,7 @@ function DropView({ g, onClick, onHoverIn, onHoverOut }: { g: GroundItem; onClic
   });
   const def = ITEMS[g.itemId];
   const color = def?.color ?? "#fbbf24";
-  const baseY = terrainHeight(g.pos.x, g.pos.z);
+  const baseY = groundHeight(mapId,g.pos.x,g.pos.z);
   return (
     <group position={[g.pos.x, baseY, g.pos.z]}>
       {/* larger invisible click target so tiny drops are easy to grab */}
