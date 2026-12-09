@@ -20,7 +20,7 @@ function ItemArt({id}:{id?:DrakItemId}){
  {kind==="weapon"?(item.mode==="ranged"?<><path d="M8 6Q35 20 8 34L15 20Z"/><path d="M5 20H35M30 16L35 20L30 24"/></>:<><path d="M8 32L29 7L36 4L33 12L12 34Z" fill="#908b82"/><path d="M7 23L17 33M5 35L9 31"/></>):kind==="armor"?<><path d="M12 5L17 8H23L28 5L35 12L29 21L26 17L28 35H12L14 17L11 21L5 12Z" fill="#514b43"/><path d="M17 8L20 15L23 8M14 24H26"/></>:kind==="shield"?<><path d="M8 7L20 3L32 7V20Q31 30 20 36Q9 30 8 20Z" fill="#534332"/><path d="M20 7V31M12 14H28"/></>:kind==="supply"?<><path d="M8 11H32V34H8Z" fill="#514b43"/><path d="M14 11V6H26V11M8 17H32M18 17V23H22V17"/></>:<><path d="M12 7H28L32 17L27 34H13L8 17Z" fill="#514b43"/><path d="M8 17H32"/></>}
  </svg>;
 }
-export default function DrakInventory({character,token,onClose,onUpdate}:{character:CharacterSummary;token:string;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void}){
+export default function DrakInventory({character,token,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
  const [gear,setGear]=useState<GearStateV1>(character.drakGear!);
  const [selected,setSelected]=useState<DrakItemId|null>(null);
  const [slot,setSlot]=useState<DrakEquipmentSlot|null>(null);
@@ -59,7 +59,7 @@ export default function DrakInventory({character,token,onClose,onUpdate}:{charac
  function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
  return <main className="di-screen">
   <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
-  <p className="di-notice">Drak equipment playtest · Saved gear, separate from legacy world combat.</p>
+  <p className="di-notice">Saved Drak equipment · Live world uses legacy combat for now. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
   <div className="di-layout">
    <section className="di-panel di-sheet">
     <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · Fighter</p><p>Level {profile.level} · Draft rules</p>
