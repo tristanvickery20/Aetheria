@@ -7,7 +7,7 @@ import {
   type StudioChoice,type StudioMotion,type ModularActor,
 } from "../scene/models/DrakModularActor";
 import "./DrakCharacterStudio.css";
-import {DEFAULT_APPEARANCE, type ModularAppearance} from "@game/shared";
+import {DEFAULT_APPEARANCE, DEFAULT_FIGHTER_STARTER, DRAK_STARTER_PACKAGES, getDrakStarter, drakItem, starterContents, createFighterProfile, deriveFighterProfile, type ModularAppearance} from "@game/shared";
 import {useStore,type CharacterSummary} from "../store";
 
 const label=(s:string)=>s.replace(/[_-]/g," ").replace(/\b\w/g,x=>x.toUpperCase());
@@ -24,7 +24,16 @@ export default function DrakCharacterStudio({onBack,onCreated}:{onBack:()=>void;
   const [name,setName]=useState("");
   const [saving,setSaving]=useState(false);
   const [saveError,setSaveError]=useState("");
-  const initial=():StudioChoice=>({...DEFAULT_STUDIO_CHOICE,...(onCreated?{armor:"cloth" as const,weapon:"none" as const,shield:false}:{})});
+  const [starterId,setStarterId]=useState(DEFAULT_FIGHTER_STARTER);
+  const starter=getDrakStarter("fighter",starterId)!;
+  const stats=deriveFighterProfile(createFighterProfile("variant_human",starterId));
+  const initial=():StudioChoice=>({...DEFAULT_STUDIO_CHOICE});
+  function chooseStarter(id:string){
+    const p=getDrakStarter("fighter",id);
+    if(!p)return;
+    setStarterId(id);
+    setChoice(c=>({...c,weapon:p.slots.main_hand as StudioChoice["weapon"],armor:p.slots.chest==="chain_mail"?"chain":"leather",shield:p.slots.off_hand==="shield"}));
+  }
   const [choice,setChoice]=useState<StudioChoice>(initial);
   const [motion,setMotion]=useState<StudioMotion>("idle");
   const [actor,setActor]=useState<ModularActor|null>(null);
@@ -50,14 +59,14 @@ export default function DrakCharacterStudio({onBack,onCreated}:{onBack:()=>void;
     const modular:ModularAppearance={version:1,body:choice.body,face:choice.face,hair:choice.hair,skin:choice.skin,hairColor:choice.hairColor};
     try{
       const response=await fetch("/api/auth/characters",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
-        body:JSON.stringify({name:name.trim(),job:"fighter",appearance:{...DEFAULT_APPEARANCE,race:"variant_human",modular}})});
+        body:JSON.stringify({name:name.trim(),job:"fighter",starterId,appearance:{...DEFAULT_APPEARANCE,race:"variant_human",modular}})});
       const data=await response.json();
       if(!response.ok)throw Error(data.error??"Character creation failed");
       onCreated(data.character);
     }catch(e){setSaveError(e instanceof Error?e.message:"Character creation failed");}finally{setSaving(false);}
   }
   return <main className="drak-studio">
-    <header><button type="button" disabled={saving} onClick={onBack}>‹ Back</button><div><h1>Character Studio</h1><p>Tales of Drak · {onCreated?"Create Variant Human Fighter":"Model preview"}</p></div><button type="button" disabled={saving} onClick={()=>{setChoice(initial());setMotion("idle");}}>Reset</button></header>
+    <header><button type="button" disabled={saving} onClick={onBack}>‹ Back</button><div><h1>Character Studio</h1><p>Tales of Drak · {onCreated?"Create Variant Human Fighter":"Model preview"}</p></div><button type="button" disabled={saving} onClick={()=>{setStarterId(DEFAULT_FIGHTER_STARTER);setChoice(initial());setMotion("idle");}}>Reset</button></header>
     <div className="drak-studio-layout">
       <section className="drak-studio-stage" aria-label="3D character preview">
         <Canvas camera={{position:[2.7,1.55,3.6],fov:36}} dpr={[1,1.25]} gl={{antialias:true}}>
@@ -81,14 +90,20 @@ export default function DrakCharacterStudio({onBack,onCreated}:{onBack:()=>void;
         <Choice name="Hairstyle" value={choice.hair} options={HAIR_OPTIONS[choice.body]} onChange={v=>patch("hair",v)}/>
         <Choice name="Skin tone" value={choice.skin} options={SKIN_OPTIONS} onChange={v=>patch("skin",v)}/>
         <Choice name="Hair color" value={choice.hairColor} options={HAIR_COLOR_OPTIONS} onChange={v=>patch("hairColor",v)}/>
+        {onCreated&&<><h2>Starting equipment</h2>
+          <label className="drak-studio-field"><span>Fighter package</span><select value={starterId} disabled={saving} onChange={e=>chooseStarter(e.target.value)}>{DRAK_STARTER_PACKAGES.fighter.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <p className="drak-studio-note">HP {stats.maxHp} · AC {stats.ac} · Attack +{stats.attackBonus}</p>
+          <div className="drak-studio-note">{starterContents(starter).map(({id,qty})=><div key={id}>{qty>1?qty+" × ":""}{drakItem(id)?.name}</div>)}</div>
+          <p className="drak-studio-note">Saved Drak starter gear; not active in legacy world combat yet.</p>
+        </>}
         {!onCreated&&<><h2>Equipment</h2>
         <Choice name="Chest armor" value={choice.armor} options={["chain","leather","plate"]} onChange={v=>patch("armor",v as StudioChoice["armor"])}/>
-        <Choice name="Weapon" value={choice.weapon} options={["longsword","longbow","none"]} onChange={v=>patch("weapon",v as StudioChoice["weapon"])}/>
+        <Choice name="Weapon" value={choice.weapon} options={["longsword","greatsword","longbow","none"]} onChange={v=>patch("weapon",v as StudioChoice["weapon"])}/>
         <label className="drak-studio-field"><span>Shield</span><input type="checkbox" checked={choice.shield&&choice.weapon==="longsword"} disabled={choice.weapon!=="longsword"} onChange={e=>patch("shield",e.target.checked)}/></label>
         </>}
         <h2>Animation</h2>
         <Choice name="Motion" value={motion} options={STUDIO_MOTIONS} onChange={v=>setMotion(v as StudioMotion)}/>
-        {onCreated?<><p className="drak-studio-note">Your face, hair, body and colors are saved. Actual equipment is controlled by the game.</p><button type="button" className="drak-studio-create" disabled={saving||loading||!!error||!actor||!token||!/^[a-zA-Z0-9_]{2,16}$/.test(name.trim())} onClick={save}>{saving?"Creating…":"Create character"}</button>{saveError&&<p role="alert">{saveError}</p>}</>:<p className="drak-studio-note">Preview only. No character, equipment or stats will be saved or changed.</p>}
+        {onCreated?<><p className="drak-studio-note">Your appearance and chosen starter package are saved together. The game grants only the selected package.</p><button type="button" className="drak-studio-create" disabled={saving||loading||!!error||!actor||!token||!/^[a-zA-Z0-9_]{2,16}$/.test(name.trim())} onClick={save}>{saving?"Creating…":"Create character"}</button>{saveError&&<p role="alert">{saveError}</p>}</>:<p className="drak-studio-note">Preview only. No character, equipment or stats will be saved or changed.</p>}
         <a href="/third-party/brackenwake-LICENSE.txt" target="_blank" rel="noreferrer">Model source license</a>
       </section>
     </div>
