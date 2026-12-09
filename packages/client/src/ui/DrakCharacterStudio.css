@@ -1,0 +1,20 @@
+.drak-studio{height:100%;overflow:auto;background:#121212;color:#e4d6be;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:10px;font-family:Georgia,serif}
+.drak-studio header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;text-align:center}
+.drak-studio h1{font-size:clamp(19px,4vw,32px);color:#dac39a;margin:0}
+.drak-studio header p{font:11px system-ui,sans-serif;color:#b5aa98;margin:3px 0}
+.drak-studio header button{background:#2d251d;border:1px solid #8a7251;padding:9px 12px;min-height:38px;border-radius:3px}
+.drak-studio-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(210px,1fr);gap:10px;flex:1;min-height:0}
+.drak-studio-stage{position:relative;min-height:220px;height:100%;overflow:hidden;border:1px solid #776349;border-radius:3px;touch-action:none}
+.drak-studio-stage canvas{touch-action:none}
+.drak-studio-status{position:absolute;top:12px;left:10px;right:10px;text-align:center;pointer-events:none;font:13px system-ui,sans-serif}
+.drak-studio-hint{position:absolute;bottom:8px;left:0;right:0;text-align:center;pointer-events:none;font:11px system-ui,sans-serif;color:#c2b8a8}
+.drak-studio-settings{min-width:0;overflow:auto;background:#1e1b18;border:1px solid #776349;padding:12px;border-radius:3px}
+.drak-studio-settings h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#d3b98d;margin:10px 0 7px}
+.drak-studio-settings h2:first-child{margin-top:0}
+.drak-studio-field{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:38px;border-bottom:1px solid #40382c;font:12px system-ui,sans-serif}
+.drak-studio-field select{width:56%;min-height:32px;background:#2c2822;color:#e4d6be;border:1px solid #6e5d44;border-radius:3px;padding:4px;font:12px system-ui,sans-serif}
+.drak-studio-field input{width:20px;height:20px;accent-color:#aa8c5f}
+.drak-studio-note,.drak-studio-settings a{font:11px/1.5 system-ui,sans-serif;color:#b9ac97;margin-top:10px}
+.drak-studio-settings a{text-decoration:underline}
+@media(max-width:620px) and (orientation:portrait){.drak-studio-layout{display:flex;flex-direction:column;flex:0 0 auto}.drak-studio-stage{height:36dvh;min-height:200px}.drak-studio-settings{overflow:visible}}
+@media(max-height:540px) and (orientation:landscape){.drak-studio{gap:5px}.drak-studio-layout{grid-template-columns:minmax(0,1.4fr) minmax(220px,1fr)}.drak-studio-stage{min-height:160px}.drak-studio-settings{padding:8px}.drak-studio-field{min-height:32px}.drak-studio-field select{min-height:28px}}
