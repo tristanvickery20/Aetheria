@@ -40,14 +40,17 @@ async function account(suffix) {
   const registered = await post("/api/auth/register", { username: name, password, inviteCode: process.env.DRAK_PREVIEW_INVITE });
   assert.ok(registered.token, "registration token missing");
   const isFighter=suffix==="a";
+  const modular={version:1,body:"female",face:"heart",hair:"long_braid",skin:"warm-tan",hairColor:"silver"};
   if(isFighter){
     await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"invalid"}},registered.token),/HTTP 400/);
     await assert.rejects(post("/api/auth/characters",{name,job:"warlock",appearance:{race:"elf"}},registered.token),/HTTP 400/);
+    await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,hair:"unknown"}}},registered.token),/HTTP 400/);
   }
-  const created = await post("/api/auth/characters", isFighter?{name,job:"fighter",appearance:{race:"elf"},drakProfile:{scores:{str:999},level:5}}:{name}, registered.token);
+  const created = await post("/api/auth/characters", isFighter?{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,weapon:"cheat"}},drakProfile:{scores:{str:999},level:5}}:{name}, registered.token);
   if(isFighter){
     assert.equal(created.character.job,"fighter");
-    assert.equal(JSON.parse(created.character.appearance).race,"elf");
+    assert.equal(JSON.parse(created.character.appearance).race,"variant_human");
+    assert.deepEqual(JSON.parse(created.character.appearance).modular,modular);
     assert.equal(created.character.drakProfile.version,1);
     assert.equal(created.character.drakProfile.scores.str,15);
     assert.equal(created.character.drakProfile.level,1);
@@ -57,6 +60,7 @@ async function account(suffix) {
   assert.ok(loggedIn.token, "login token missing");
   assert.ok(loggedIn.characters?.some(c => c.id === created.character.id), "saved character missing from login");
   assert.deepEqual(loggedIn.characters.find(c=>c.id===created.character.id).drakProfile,created.character.drakProfile);
+  assert.equal(loggedIn.characters.find(c=>c.id===created.character.id).appearance,created.character.appearance);
   if(!isFighter) assert.equal(created.character.drakProfile,null);
   let token = loggedIn.token;
   if (process.env.DRAK_PREVIEW_INVITE) {
@@ -158,8 +162,9 @@ async function main() {
     first.state.players.get(second.sessionId)?.name === b.name &&
     second.state.players.get(first.sessionId)?.name === a.name);
   assert.equal(first.state.players.get(first.sessionId).job,"fighter");
-  assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).race,"elf");
-  console.log("[PASS] valid Fighter/race creation, rejected locked class and invalid race, identity synchronized");
+  assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).race,"variant_human");
+  assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).modular.hair,"long_braid");
+  console.log("[PASS] valid Fighter/race creation, modular appearance saved and replicated, invalid requests rejected");
   await waitFor("shared monster state", () => {
     const ids = Array.from(first.state.monsters.keys());
     return ids.length > 0 && ids.some(id => second.state.monsters.has(id));
@@ -197,8 +202,9 @@ async function main() {
   assert.ok(distance(saved, stopped) < 1, "position did not persist on reconnect");
   await waitFor("rejoined player visible to peer", () => second.state.players.get(restored.sessionId)?.name === a.name);
   assert.equal(restored.state.players.get(restored.sessionId).job,"fighter");
-  assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"elf");
-  console.log("[PASS] reconnect and persisted position and race/class");
+  assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"variant_human");
+  assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).modular.face,"heart");
+  console.log("[PASS] reconnect and persisted position and appearance/race/class");
   await trialCombat(a,b);
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
 }
