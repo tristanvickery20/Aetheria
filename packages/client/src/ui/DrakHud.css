@@ -100,3 +100,13 @@
 @media (orientation:portrait) and (max-width:700px) {
   .drak-actions { width:90%; }
 }
+/* Portrait: compact identity frames above a separate compass row. */
+@media (orientation:portrait) and (max-width:700px){
+ .drak-player,.drak-target{width:calc(50% - 14px)}
+ .drak-identity{gap:4px;padding:4px}
+ .drak-medallion{width:29px;border-width:2px;font-size:17px}
+ .drak-detail{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9px}
+ .drak-vital{height:11px;margin-top:2px}.drak-vital>span{font-size:8px;line-height:9px}
+ .drak-compass{top:104px;height:22px;width:75%}
+ .drak-quests{top:134px}.drak-village,.drak-boss{top:132px}
+}
