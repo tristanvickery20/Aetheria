@@ -8,7 +8,7 @@ import {
   plantStage,
   type NpcDef, type JobId,
   type WorldState, type Player, type Monster, type GroundItem, type PlantNode, type MapId,
-  parseAppearance,
+  parseAppearance, readDrakGearJson,
 } from "@game/shared";
 import { useStore } from "../store";
 import { useKeyboard } from "./useKeyboard";
@@ -742,6 +742,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       {players.map((p) => (
         <PlayerView
           key={p.id}
+          room={room}
           p={p}
           self={p.id === sessionId}
           selfRef={p.id === sessionId ? selfRef : undefined}
@@ -2097,7 +2098,7 @@ const JOB_COLORS: Record<string, string> = {
   mage: "#7c3aed",
 };
 
-const PlayerView = React.memo(function PlayerView({ p, self, selfRef, attackPulses, castPulses, emotePulses }: { p: Player; self: boolean; selfRef?: React.RefObject<THREE.Group>; attackPulses: Map<string, number>; castPulses: Map<string, number>; emotePulses: Map<string, { emote: string; at: number }> }) {
+const PlayerView = React.memo(function PlayerView({ room, p, self, selfRef, attackPulses, castPulses, emotePulses }: { room:Room<WorldState>; p: Player; self: boolean; selfRef?: React.RefObject<THREE.Group>; attackPulses: Map<string, number>; castPulses: Map<string, number>; emotePulses: Map<string, { emote: string; at: number }> }) {
   const ref = useRef<THREE.Group>(null);
   const lastPos = useRef({ x: p.pos.x, z: p.pos.z });
   const lastMoveAt = useRef(0);
@@ -2159,6 +2160,9 @@ const PlayerView = React.memo(function PlayerView({ p, self, selfRef, attackPuls
       mat.needsUpdate = true;
     }
   });
+  const [visualGearJson,setVisualGearJson]=useState(p.drakVisualGearJson);
+  useEffect(()=>{const $=getStateCallbacks(room);setVisualGearJson(p.drakVisualGearJson);return $(p).listen("drakVisualGearJson",value=>setVisualGearJson(value));},[room,p]);
+  const visualGear=useMemo(()=>readDrakGearJson(visualGearJson)??undefined,[visualGearJson]);
   const appearance = useMemo(() => parseAppearance(p.appearance), [p.appearance]);
   const bodyColor = appearance.shirt || (self ? "#16a34a" : (JOB_COLORS[p.job] ?? "#60a5fa"));
   return (
@@ -2197,6 +2201,7 @@ const PlayerView = React.memo(function PlayerView({ p, self, selfRef, attackPuls
         appearance={appearance}
         weaponId={p.weapon}
         armorId={p.armor}
+        drakGear={visualGear}
         isMoving={() => performance.now() - lastMoveAt.current < 200}
         isAttacking={() => {
           const t = attackPulses.get(p.id);
