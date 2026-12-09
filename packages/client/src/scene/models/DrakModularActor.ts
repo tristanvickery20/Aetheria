@@ -5,9 +5,9 @@ import {mountLoadout} from "../../vendor/brackenwake/models/weapons.js";
 import {Animator} from "../../vendor/brackenwake/runtime/animation.js";
 
 export type SourceActor={group:THREE.Group;rig:unknown};
-import { MODULAR_FACE_OPTIONS, MODULAR_HAIR_OPTIONS, MODULAR_SKIN_OPTIONS, MODULAR_HAIR_COLORS, type ModularAppearance } from "@game/shared";
+import { MODULAR_FACE_OPTIONS, MODULAR_HAIR_OPTIONS, MODULAR_SKIN_OPTIONS, MODULAR_HAIR_COLORS, type ModularAppearance, type GearStateV1 } from "@game/shared";
 export type BodyFit="male"|"female";
-export type StudioChoice={body:BodyFit;face:string;hair:string;skin:string;hairColor:string;armor:"cloth"|"chain"|"leather"|"plate";weapon:"longsword"|"greatsword"|"longbow"|"none";shield:boolean};
+export type StudioChoice={body:BodyFit;face:string;hair:string;skin:string;hairColor:string;armor:"cloth"|"chain"|"leather"|"plate";weapon:"longsword"|"greatsword"|"longbow"|"dagger"|"shortsword"|"rapier"|"none";shield:boolean;offhand?:"dagger"|"torch"};
 export const FACE_OPTIONS=MODULAR_FACE_OPTIONS;
 export const HAIR_OPTIONS=MODULAR_HAIR_OPTIONS;
 export const SKIN_OPTIONS=MODULAR_SKIN_OPTIONS;
@@ -16,6 +16,14 @@ export function choiceForSavedAppearance(ap:ModularAppearance,weaponId="",armorI
   const armor=armorId==="chainmail"?"chain":armorId==="leather_armor"?"leather":["iron_armor","knight_armor","dragon_plate"].includes(armorId)?"plate":"cloth";
   const weapon=weaponId.includes("bow")?"longbow":["wood_sword","iron_sword","mithril_sword","blade_of_dawn","frost_blade"].includes(weaponId)?"longsword":"none";
   return {...ap,armor,weapon,shield:false};
+}
+/** Supported visual subset only. No claim of exact render support for every catalog item. */
+export function choiceForDrakGear(ap:ModularAppearance,gear:GearStateV1):StudioChoice{
+ const main=gear.slots.main_hand,off=gear.slots.off_hand,chest=gear.slots.chest;
+ const supported=["longsword","greatsword","longbow","dagger","shortsword","rapier"] as const;
+ const weapon=gear.grip==="two"&&main==="longsword"?"none":supported.includes(main as typeof supported[number])?main as typeof supported[number]:"none";
+ const armor=chest==="chain_mail"?"chain":chest==="leather"?"leather":chest==="plate"?"plate":"cloth";
+ return {...ap,weapon,armor,shield:off==="shield",offhand:off==="dagger"||off==="torch"?off:undefined};
 }
 export const DEFAULT_STUDIO_CHOICE:StudioChoice={body:"male",face:"default",hair:"default",skin:"warm-tan",hairColor:"dark-brown",armor:"chain",weapon:"longsword",shield:true};
 export const STUDIO_MOTIONS=["idle","walk","run","slash","shield-bash","cast","hit"] as const;
@@ -30,7 +38,7 @@ export async function buildModularActor(choice:StudioChoice){
   });
   try{
     if(!actor.rig)throw Error("Character rig missing");
-    mountLoadout(actor.rig,choice.weapon,choice.shield&&choice.weapon==="longsword"?"heater":"none");
+    mountLoadout(actor.rig,choice.weapon,choice.shield?"heater":choice.offhand??"none");
     const root=new THREE.Group(),axis=new THREE.Group();
     axis.rotation.x=-Math.PI/2;axis.add(actor.group);root.add(axis);
     root.updateMatrixWorld(true);
