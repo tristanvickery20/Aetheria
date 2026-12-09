@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, type JobId } from "@game/shared";
+import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, drakItem, type JobId } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
 import { SavedHeroModel } from "../scene/models/SavedHeroModel";
 import { CharacterCreator } from "./CharacterCreator";
@@ -135,6 +135,11 @@ export function CharacterSelect() {
               <DetailRow label="Preview AC" value={String(derived.ac)}/>
               <DetailRow label="Proficiency" value={"+"+derived.proficiency}/>
               <DetailRow label="Preview weapon" value={derived.weapon.name}/>
+              {selected.drakGear&&<><h3 className="mt-2 text-xs font-bold">Saved Drak loadout</h3>
+                {Object.entries(selected.drakGear.slots).map(([slot,id])=><DetailRow key={slot} label={slot.replaceAll("_"," ")} value={drakItem(id)?.name??String(id)}/>)}
+                <h3 className="mt-2 text-xs font-bold">Starter inventory</h3>
+                {Object.entries(selected.drakGear.bag).map(([id,qty])=><DetailRow key={id} label={drakItem(id)?.name??id} value={String(qty)}/>)}
+              </>}
               <p>Not active in live combat. Existing HP, equipment and level remain unchanged.</p>
             </div> : <p className="drak-select-note">Legacy playtest character. Your existing progression is preserved.</p>}
           </> : <p className="drak-select-note">No character selected.</p>}
