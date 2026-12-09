@@ -36,6 +36,7 @@ export class Player extends Schema {
   @type("string") armor = "";
   @type([ItemStack]) inventory = new ArraySchema<ItemStack>();
   @type("string") appearance = "{}"; // JSON-encoded Appearance (see shared/appearance.ts)
+  @type("string") drakVisualGearJson = ""; // Equipped slots/grip only, never the private bag
   // survival stats (0-100)
   @type("number") hunger = 100;
   @type("number") thirst = 100;
