@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Room } from "colyseus.js";
-import type { WorldState, FighterProfileV1 } from "@game/shared";
+import type { WorldState, FighterProfileV1, GearStateV1 } from "@game/shared";
 
 type ChatEntry = { from: string; text: string; ts: number };
 
@@ -23,6 +23,7 @@ export type CharacterSummary = {
   mapId: string;
   appearance: string;
   drakProfile?: FighterProfileV1 | null;
+  drakGear?: GearStateV1 | null;
   createdAt?: string;
 };
 
