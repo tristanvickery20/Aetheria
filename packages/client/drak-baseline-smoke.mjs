@@ -82,6 +82,66 @@ function position(room, sid = room.sessionId) {
 }
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+async function trialCombat(a,b) {
+  const created=await post("/api/auth/characters",{name:b.name+"_f",job:"fighter",appearance:{race:"dwarf"}},b.token);
+  const bId=created.character.id;
+  const clientA=new Client(WS),clientB=new Client(WS);
+  const first=await clientA.create("drak_trial",{token:a.token,characterId:a.characterId});
+  rooms.add(first);
+  await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:a.characterId}));
+  await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:b.characterId}));
+  const second=await clientB.joinById(first.roomId,{token:b.token,characterId:bId});
+  rooms.add(second);
+  const snap=room=>{try{return JSON.parse(room.state.snapshotJson);}catch{return {};}};
+  const actor=(room,id)=>snap(room).actors?.find(x=>x.id===id);
+  const enemy=room=>snap(room).enemies?.find(x=>x.id==="training_target");
+  await waitFor("trial actors replicated",()=>actor(first,bId)&&actor(second,a.characterId));
+  await waitFor("trial initial health",()=>actor(second,a.characterId)?.hp===8);
+  const inbox=new Map();
+  function listen(room){
+    const queue=[];
+    inbox.set(room,queue);
+    room.onMessage("combatResult",result=>queue.push(result));
+    room.onMessage("combatEvent",()=>{});
+  }
+  listen(first);listen(second);
+  async function command(room,request){
+    const queue=inbox.get(room);
+    const count=queue.length;
+    await sleep(100);
+    room.send("combat",request);
+    return waitFor("combat result",()=>queue[count]);
+  }
+  const hit=await command(first,{seq:1,ability:"weapon_attack",targetId:"training_target",actorId:bId,damage:9999});
+  assert.equal(hit.actorId,a.characterId);
+  assert.equal(hit.damage,7);
+  await waitFor("shared target HP",()=>enemy(first)?.hp===3&&enemy(second)?.hp===3);
+  assert.equal((await command(first,{seq:1,ability:"weapon_attack",targetId:"training_target"})).reason,"replay");
+  const blocked=await command(first,{seq:2,ability:"weapon_attack",targetId:"training_target"});
+  assert.ok(["cooldown","action_recovering"].includes(blocked.reason));
+  const heal=await command(first,{seq:3,ability:"second_wind"});
+  assert.equal(heal.healing,4);
+  await waitFor("healing replicated",()=>actor(second,a.characterId)?.hp===12&&actor(second,a.characterId)?.secondWind===0);
+  const saved=actor(second,a.characterId);
+  const trialId=first.roomId;
+  await first.leave();rooms.delete(first);
+  await waitFor("trial disconnect",()=>!snap(second).connectedActorIds?.includes(a.characterId));
+  const rejoined=await clientA.joinById(trialId,{token:a.token,characterId:a.characterId});
+  rooms.add(rejoined);listen(rejoined);
+  await waitFor("restored trial actor",()=>actor(rejoined,a.characterId)?.lastSeq===3);
+  const restored=actor(rejoined,a.characterId);
+  assert.equal(restored.hp,saved.hp);
+  assert.equal(restored.secondWind,0);
+  assert.deepEqual(restored.economy,saved.economy);
+  assert.deepEqual(restored.cooldowns,saved.cooldowns);
+  assert.equal((await command(rejoined,{seq:3,ability:"second_wind"})).reason,"replay");
+  const kill=await command(second,{seq:1,ability:"weapon_attack",targetId:"training_target"});
+  assert.equal(kill.killed,true);assert.equal(kill.damage,3);
+  await waitFor("shared enemy death",()=>enemy(rejoined)?.hp===0&&enemy(second)?.hp===0);
+  assert.equal((await command(rejoined,{seq:4,ability:"weapon_attack",targetId:"training_target"})).reason,"invalid_target");
+  console.log("[PASS] trial room: authenticated ownership, shared damage, recovery, healing, replay and reconnect retention");
+}
+
 async function main() {
   assert.equal(process.env.DRAK_CI_SMOKE, "1", "Requires disposable CI environment");
   if (process.env.DRAK_PREVIEW_INVITE) {
@@ -139,7 +199,8 @@ async function main() {
   assert.equal(restored.state.players.get(restored.sessionId).job,"fighter");
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"elf");
   console.log("[PASS] reconnect and persisted position and race/class");
-  console.log("[DONE] baseline smoke passed; combat, abilities, browser rendering and touch are NOT tested by this script");
+  await trialCombat(a,b);
+  console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
 }
 
 try {
