@@ -115,6 +115,7 @@ model Character {
   questsJson String @default("{\"active\":{},\"completed\":[]}")
   appearance String @default("{}")
   drakProfileJson String? // independent versioned rules profile; null for legacy saves
+  drakGearJson String? // Drak inventory + equipment; null on pre-catalog characters
   hunger    Float  @default(100)
   thirst    Float  @default(100)
   stamina   Float  @default(100)
