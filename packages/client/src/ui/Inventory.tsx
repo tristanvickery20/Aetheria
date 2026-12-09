@@ -12,7 +12,7 @@ import { useRecallCooldown } from "../hooks/useRecallCooldown";
 
 type FilterKey = "all" | "weapon" | "armor" | "consumable" | "material" | "structure";
 
-export function Inventory({ room }: { room: Room<WorldState> }) {
+export function Inventory({ room, legacyNotice=false }: { room: Room<WorldState>;legacyNotice?:boolean }) {
   const t = useT();
   const open = useStore((s) => s.inventoryOpen);
   const toggle = useStore((s) => s.toggleInventory);
@@ -68,7 +68,7 @@ return (
         >
           <div className="w-[18rem] sm:w-[20rem] md:w-[22rem] max-w-[92vw] flex flex-col min-h-0" style={{ maxHeight: "calc(100vh - 8rem)" }}>
 <GameFrame
-              title={t('inventory.title')}
+              title={legacyNotice?'Legacy supplies & loot':t('inventory.title')}
               className="flex flex-col min-h-0"
               innerClassName="flex flex-col flex-1 min-h-0"
             >
