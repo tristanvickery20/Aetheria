@@ -95,6 +95,11 @@ export class DrakEncounter {
     if(!a||!validPos(pos))throw new Error("invalid movement");
     a.pos={...pos};
   }
+  moveEnemy(id:string,pos:DrakPosition){
+    const enemy=this.enemies.get(id);
+    if(!enemy||!validPos(pos))throw new Error("invalid enemy movement");
+    enemy.pos={...pos};
+  }
   damageActor(id:string,damage:number){
     const a=this.actors.get(id);
     if(!a||!validInt(damage,0,1000000))throw new Error("invalid damage");
