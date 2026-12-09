@@ -18,3 +18,6 @@
 .drak-studio-settings a{text-decoration:underline}
 @media(max-width:620px) and (orientation:portrait){.drak-studio-layout{display:flex;flex-direction:column;flex:0 0 auto}.drak-studio-stage{height:36dvh;min-height:200px}.drak-studio-settings{overflow:visible}}
 @media(max-height:540px) and (orientation:landscape){.drak-studio{gap:5px}.drak-studio-layout{grid-template-columns:minmax(0,1.4fr) minmax(220px,1fr)}.drak-studio-stage{min-height:160px}.drak-studio-settings{padding:8px}.drak-studio-field{min-height:32px}.drak-studio-field select{min-height:28px}}
+.drak-studio-field .drak-studio-name{width:56%;height:34px;background:#2c2822;border:1px solid #6e5d44;border-radius:3px;color:#e4d6be;padding:4px 8px;font:16px system-ui,sans-serif}
+.drak-studio-create{width:100%;min-height:44px;background:linear-gradient(#6d5538,#3e3023);border:1px solid #c4a774;color:#e9d9b9;border-radius:3px;margin:10px 0;padding:8px;font-weight:bold}
+.drak-studio-create:disabled{opacity:.5}
