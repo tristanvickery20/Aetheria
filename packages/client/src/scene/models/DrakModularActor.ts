@@ -7,7 +7,7 @@ import {Animator} from "../../vendor/brackenwake/runtime/animation.js";
 export type SourceActor={group:THREE.Group;rig:unknown};
 import { MODULAR_FACE_OPTIONS, MODULAR_HAIR_OPTIONS, MODULAR_SKIN_OPTIONS, MODULAR_HAIR_COLORS, type ModularAppearance } from "@game/shared";
 export type BodyFit="male"|"female";
-export type StudioChoice={body:BodyFit;face:string;hair:string;skin:string;hairColor:string;armor:"cloth"|"chain"|"leather"|"plate";weapon:"longsword"|"longbow"|"none";shield:boolean};
+export type StudioChoice={body:BodyFit;face:string;hair:string;skin:string;hairColor:string;armor:"cloth"|"chain"|"leather"|"plate";weapon:"longsword"|"greatsword"|"longbow"|"none";shield:boolean};
 export const FACE_OPTIONS=MODULAR_FACE_OPTIONS;
 export const HAIR_OPTIONS=MODULAR_HAIR_OPTIONS;
 export const SKIN_OPTIONS=MODULAR_SKIN_OPTIONS;
