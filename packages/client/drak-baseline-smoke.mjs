@@ -190,6 +190,45 @@ async function trialCombat(a,b) {
   console.log("[PASS] trial room: authenticated ownership, shared damage, recovery, healing, replay and reconnect retention");
 }
 
+async function practiceCombat(a,b) {
+  const clientA=new Client(WS),clientB=new Client(WS);
+  const first=await clientA.create("drak_practice",{token:a.token,characterId:a.characterId});
+  rooms.add(first);
+  const snap=room=>{try{return JSON.parse(room.state.snapshotJson);}catch{return {};}};
+  const actor=room=>snap(room).actors?.find(x=>x.id===a.characterId);
+  const enemy=room=>snap(room).enemies?.[0];
+  await waitFor("practice ready",()=>snap(first).phase==="ready"&&actor(first));
+  await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:a.characterId}));
+  assert.equal(actor(first).hp,actor(first).maxHp);
+  assert.equal(snap(first).heroes[0].gear.bag.handaxe,undefined);
+  const results=[],events=[];
+  first.onMessage("combatResult",v=>results.push(v));
+  first.onMessage("combatEvent",()=>{});
+  first.onMessage("enemyEvent",v=>events.push(v));
+  first.send("combat",{seq:1,ability:"weapon_attack",targetId:"training_target"});
+  await waitFor("practice inactive rejects combat",()=>results[0]?.reason==="encounter_inactive");
+  const initial=actor(first).pos;
+  first.send("begin");
+  await waitFor("practice active",()=>snap(first).phase==="active");
+  first.send("move",{x:100,z:100});
+  await sleep(250);
+  assert.deepEqual(actor(first).pos,initial);
+  for(let i=0;i<12;i++){first.send("move",{x:0,z:1});await sleep(100);}
+  first.send("move",{x:0,z:0});
+  await waitFor("bounded authoritative movement",()=>actor(first).pos.z>initial.z+1);
+  assert.ok(actor(first).pos.z<initial.z+5);
+  await waitFor("wolf chases fighter",()=>enemy(first).pos.z<4);
+  await waitFor("wolf melee reach",()=>Math.hypot(enemy(first).pos.x-actor(first).pos.x,enemy(first).pos.z-actor(first).pos.z)<=2.5);
+  first.send("combat",{seq:2,ability:"weapon_attack",targetId:"training_target",damage:9999});
+  await waitFor("practice real attack",()=>results[1]);
+  assert.equal(results[1].ok,true);
+  assert.ok(results[1].natural>=1&&results[1].natural<=20);
+  assert.ok(results[1].damage<=11);
+  if(!results[1].killed)await waitFor("wolf authoritative counterattack",()=>events.length>0);
+  await first.leave();rooms.delete(first);
+  console.log("[PASS] hosted practice room: private authentication, input validation, movement, enemy pursuit and real dice");
+}
+
 async function main() {
   assert.equal(process.env.DRAK_CI_SMOKE, "1", "Requires disposable CI environment");
   if (process.env.DRAK_PREVIEW_INVITE) {
@@ -264,6 +303,7 @@ async function main() {
   await waitFor("saved equipment after reconnect",()=>visual(restored,restored.sessionId)?.revision===2&&visual(second,restored.sessionId)?.slots.off_hand==="shield");
   console.log("[PASS] reconnect and persisted position and appearance/race/class");
   await trialCombat(a,b);
+  await practiceCombat(a,b);
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
 }
 
