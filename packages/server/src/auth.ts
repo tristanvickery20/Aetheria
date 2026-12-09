@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
-import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, type JobId } from "@game/shared";
+import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
 
@@ -158,6 +158,7 @@ function summarizeCharacter(c: any) {
     mapId: c.mapId,
     appearance: c.appearance,
     drakProfile: readDrakProfile(c.drakProfileJson),
+    drakGear: readDrakGearJson(c.drakGearJson),
     createdAt: c.createdAt,
   };
 }
@@ -390,7 +391,7 @@ authRouter.get("/characters", authMiddleware, async (req: any, res) => {
 });
 
 authRouter.post("/characters", authMiddleware, async (req: any, res) => {
-  const { name, job, appearance } = req.body ?? {};
+  const { name, job, appearance, starterId } = req.body ?? {};
   if (typeof name !== "string" || name.length < 2 || name.length > 16) {
     return res.status(400).json({ error: "name must be 2-16 chars" });
   }
@@ -411,9 +412,17 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
     return res.status(400).json({error:"Invalid modular appearance or unsupported race/class"});
   }
   const appearanceJson = JSON.stringify(cleanAppearance);
-  // Never accept scores, gear or rules profiles from an untrusted client.
+  // A package ID is a request, not a client-authored item grant.
+  const selectedStarter=starterId===undefined?DEFAULT_FIGHTER_STARTER:starterId;
+  const starterGear=jobId==="fighter"?makeDrakStarterGear("fighter",selectedStarter):null;
+  if((jobId==="fighter"&&!starterGear)||(jobId!=="fighter"&&starterId!==undefined)){
+    return res.status(400).json({error:"Choose a valid starter package for your class"});
+  }
+  // Saved together in the same character creation operation. Old gear/profile
+  // fields are not migrated and live legacy inventory remains independent.
+  const drakGearJson=starterGear?JSON.stringify(starterGear):null;
   const drakProfileJson = jobId==="fighter" && cleanAppearance.race
-    ? JSON.stringify(createFighterProfile(cleanAppearance.race)) : null;
+    ? JSON.stringify(createFighterProfile(cleanAppearance.race,selectedStarter)) : null;
 
 
   const count = await prisma.character.count({ where: { userId: req.user.uid } });
@@ -441,6 +450,7 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
         ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:{}),
         appearance: appearanceJson,
         drakProfileJson,
+        drakGearJson,
         inventoryJson: starterInv,
       },
     });
