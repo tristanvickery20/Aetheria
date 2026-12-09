@@ -221,8 +221,6 @@ function VirtualJoystick() {
 function ActionButtons({ room }: { room: Room<WorldState> }) {
   const t = useT();
   const targetId = useStore((s) => s.targetMonsterId);
-  const setTarget = useStore((s) => s.setTarget);
-  const botMode = useStore((s) => s.botMode);
   const sessionId = room.sessionId;
   const [, setTick] = useState(0);
   const potionDialog = useAutoPotionDialog();
@@ -269,25 +267,10 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
     const me: Player | undefined = room.state.players.get(sessionId);
     if (!me) return;
     if (action === "attack") {
-      // If current target invalid (dead or none), auto-pick nearest live monster
-      let tid = targetId;
-      const cur = tid ? room.state.monsters.get(tid) : null;
-      const needNewTarget = !cur || cur.dead;
-      if (needNewTarget) {
-        let near: string | null = null, nd = 30;
-        for (const [, m] of room.state.monsters) {
-          if (m.dead) continue;
-          const d = Math.hypot(m.pos.x - me.pos.x, m.pos.z - me.pos.z);
-          if (d < nd) { nd = d; near = m.id; }
-        }
-        if (near) {
-          setTarget(near);
-          tid = near;
-        }
-      }
-      // Scene's input loop auto-walks to target + auto-attacks once in range.
-      // We still send a manual attack here in case we're already in range (instant response).
-      if (tid) room.send("attack", { targetId: tid });
+      // Selection never changes implicitly. An attack is a deliberate
+      // command on a currently selected, living enemy.
+      const tid=useStore.getState().targetMonsterId;
+      if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
     } else if (action === "pickup") {
       let nearestId: string | null = null;
       let nearestD = Infinity;
@@ -315,12 +298,6 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 {/* ── Utility row: shifted up on small screens to avoid overlapping Attack ── */}
       <div className="drak-utility-toggle" data-no-screen-joy><button type="button" className="drak-frame" onClick={()=>setUtilityOpen(v=>!v)} aria-expanded={utilityOpen}>Tools {utilityOpen?"−":"+"}</button></div>
       {utilityOpen && <div className="drak-utility drak-frame absolute flex flex-wrap gap-1.5 justify-end select-none touch-none" data-no-screen-joy>
-        <ActionBtn
-          label="🤖" name={botMode ? "ON" : "Auto"}
-          hint={`Auto-Bot (B) ${botMode ? "ON" : "OFF"}`}
-          size="sm" variant={botMode ? "bot-on" : "bot-off"}
-          onClick={() => useStore.setState({ botMode: !useStore.getState().botMode })}
-        />
         <ActionBtn
           label={me?.flying ? "🪂" : "🪽"} name={me?.flying ? t('touch.flyLand') : t('touch.fly')}
           hint={me?.flying ? t('touch.flyLandHint') : t('touch.flyHint')}
