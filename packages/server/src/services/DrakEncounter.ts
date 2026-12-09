@@ -1,6 +1,6 @@
 import {
-  attackRoll, rollDamage, applyDamageAffinity, applyHpDelta, spendAction,
-  freshEconomy, readDrakProfile, die, maximumHitPoints, deriveDrakArmor, deriveDrakWeapon, drakItem, readDrakGear, abilityModifier, testModifier,
+  applyHpDelta, spendAction, freshEconomy, readDrakProfile, maximumHitPoints, deriveDrakWeapon, readDrakGear,
+  fighterArmorClass,fighterAttackBonus,fighterMeleeSupported,resolveFighterMelee,resolveFighterIncoming,resolveSecondWind,DRAK_MELEE_REACH,
   type FighterProfileV1, type GearStateV1, type Dice, type EconomyState, type RandomSource, type DamageAffinity,
   type ActionKind, type RecoveryConfig, DRAFT_RECOVERY_MS,
 } from "@game/shared";
@@ -68,7 +68,7 @@ export class DrakEncounter {
     if(!a||!clean||clean.revision<=a.gear.revision)return false;
     a.gear=clean;return true;
   }
-  private armor(a:Actor){return deriveDrakArmor(a.gear,"fighter",a.profile.scores);}
+  private armor(a:Actor){return fighterArmorClass(a.profile,a.gear);}
   private weapon(a:Actor){
     return deriveDrakWeapon(a.gear,"fighter",a.profile.scores,a.profile.level,"main_hand");
   }
@@ -82,12 +82,10 @@ export class DrakEncounter {
     if(!validInt(attack.bonus,-100,100)||!validInt(attack.modifier,-100,100)||!validInt(attack.dice.count,1,50)||!validInt(attack.dice.sides,2,100)||!Number.isFinite(attack.range)||attack.range<=0||!validInt(attack.recoveryMs,1,60000))throw new Error("invalid enemy attack definition");
     const now=this.now();
     if(e.nextAttackAt>now||Math.hypot(e.pos.x-a.pos.x,e.pos.z-a.pos.z)>attack.range)return null;
-    const ac=this.armor(a).ac;
-    const roll=attackRoll(attack.bonus,ac,"normal",this.rng);
-    const raw=roll.hit?rollDamage(attack.dice,attack.modifier,roll.critical,this.rng).total:0;
-    const hp=applyHpDelta(a.hp,a.maxHp,-raw),damage=a.hp-hp;
+    const result=resolveFighterIncoming(a.profile,a.gear,attack,this.rng);
+    const hp=applyHpDelta(a.hp,a.maxHp,-result.damage),damage=a.hp-hp;
     e.nextAttackAt=now+attack.recoveryMs;a.hp=hp;
-    return {enemyId,targetId,ac,natural:roll.natural,attackTotal:roll.total,hit:roll.hit,critical:roll.critical,damage,targetHp:hp,killed:hp===0};
+    return {enemyId,targetId,...result,damage,targetHp:hp,killed:hp===0};
   }
   /** Called only by authoritative movement/damage services, never directly by a client. */
   moveActor(id:string,pos:DrakPosition){
@@ -108,7 +106,7 @@ export class DrakEncounter {
   snapshot(){
     return {
       actors:Array.from(this.actors.values(),a=>({id:a.id,hp:a.hp,maxHp:a.maxHp,pos:{...a.pos},economy:{...a.economy},
-        cooldowns:{...a.cooldowns},secondWind:a.secondWind,lastSeq:a.lastSeq,gearRevision:a.gear.revision,ac:this.armor(a).ac,weaponId:this.weapon(a)?.id??null,attackBonus:this.weapon(a)?.attackBonus??testModifier(a.profile.scores.str,a.profile.level,true)})),
+        cooldowns:{...a.cooldowns},secondWind:a.secondWind,lastSeq:a.lastSeq,gearRevision:a.gear.revision,ac:this.armor(a),weaponId:this.weapon(a)?.id??null,attackBonus:fighterAttackBonus(a.profile,a.gear)})),
       enemies:Array.from(this.enemies.values(),e=>({id:e.id,hp:e.hp,maxHp:e.maxHp,pos:{...e.pos},ac:e.ac})),
     };
   }
@@ -125,7 +123,6 @@ export class DrakEncounter {
     a.lastSeq=r.seq;
     if(a.hp<=0)return deny("dead");
     const ability=r.ability, now=this.now();
-    const weapon=this.weapon(a),item=drakItem(weapon?.id);
     const kind:ActionKind=ability==="weapon_attack"?"action":"bonus";
     let enemy:Enemy|undefined;
     if(ability==="weapon_attack"){
@@ -134,8 +131,8 @@ export class DrakEncounter {
       if(!enemy||enemy.hp<=0)return deny("invalid_target");
       // Ranged ammo and thrown attacks need an atomic inventory spend; do
       // not pretend free ammunition is an implemented survival mechanic.
-      if(item?.kind==="weapon"&&item.mode==="ranged")return deny("unsupported_weapon");
-      const range=2.5; // provisional game-unit melee reach
+      if(!fighterMeleeSupported(a.gear))return deny("unsupported_weapon");
+      const range=DRAK_MELEE_REACH;
       if(Math.hypot(enemy.pos.x-a.pos.x,enemy.pos.z-a.pos.z)>range)return deny("out_of_range");
     }else{
       if(r.targetId!==undefined&&r.targetId!==a.id)return deny("invalid_target");
@@ -149,20 +146,15 @@ export class DrakEncounter {
     // No async boundaries: calculate all effects before changing HP, charges
     // or recovery. A valid miss spends the action; invalid attempts do not.
     if(enemy){
-      const bonus=weapon?.attackBonus??testModifier(a.profile.scores.str,a.profile.level,true);
-      const roll=attackRoll(bonus,enemy.ac,"normal",this.rng);
-      // 2014 unarmed strikes deal flat 1 + STR, not a fictional weapon die.
-      const raw=roll.hit?(weapon?rollDamage(weapon.dice,weapon.damageModifier,roll.critical,this.rng).total:Math.max(0,1+abilityModifier(a.profile.scores.str))):0;
-      const amount=applyDamageAffinity(raw,enemy.affinity);
-      const hp=applyHpDelta(enemy.hp,enemy.maxHp,-amount);
+      const result=resolveFighterMelee(a.profile,a.gear,enemy,this.rng);
+      if(!result)return deny("unsupported_weapon");
+      const hp=applyHpDelta(enemy.hp,enemy.maxHp,-result.damage);
       const damage=enemy.hp-hp;
       enemy.hp=hp;
       a.economy=spend.state;a.cooldowns[ability]=now+COOLDOWN[ability];
-      return {ok:true,actorId:a.id,ability,targetId:enemy.id,hit:roll.hit,critical:roll.critical,damage,
-        healing:0,targetHp:hp,killed:hp===0,natural:roll.natural,attackTotal:roll.total};
+      return {ok:true,actorId:a.id,ability,targetId:enemy.id,...result,damage,healing:0,targetHp:hp,killed:hp===0};
     }
-    const hp=applyHpDelta(a.hp,a.maxHp,die(10,this.rng)+a.profile.level);
-    const healing=hp-a.hp;
+    const {targetHp:hp,healing}=resolveSecondWind(a.profile.level,a.hp,a.maxHp,this.rng);
     a.hp=hp;a.secondWind--;a.economy=spend.state;a.cooldowns[ability]=now+COOLDOWN[ability];
     return {ok:true,actorId:a.id,ability,targetId:a.id,hit:true,critical:false,damage:0,healing,targetHp:hp,killed:false};
   }
