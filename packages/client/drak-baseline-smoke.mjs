@@ -54,6 +54,29 @@ async function account(suffix) {
     assert.equal(extra.character.drakGear.slots.off_hand,undefined);
     assert.equal(extra.character.drakGear.bag.plate,undefined);
     assert.equal(extra.character.drakProfile.equipment.weapon,"greatsword");
+    const gearPath="/api/auth/characters/"+extra.character.id+"/drak-gear";
+    const command=(revision,command)=>post(gearPath,{revision,command},registered.token);
+    await assert.rejects(command(0,{kind:"equip",slot:"off_hand",itemId:"handaxe"}),/HTTP 400/);
+    await assert.rejects(command(0,{kind:"equip",slot:"main_hand",itemId:"plate"}),/HTTP 400/);
+    const outcomes=await Promise.allSettled([command(0,{kind:"unequip",slot:"main_hand"}),command(0,{kind:"unequip",slot:"main_hand"})]);
+    assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1);
+    assert.equal(outcomes.filter(x=>x.status==="rejected").length,1);
+    assert.match(String(outcomes.find(x=>x.status==="rejected").reason),/HTTP 409/);
+    const read=await fetch(HTTP+gearPath,{headers:{Authorization:"Bearer "+registered.token}});
+    assert.equal(read.status,200);
+    const after=(await read.json()).gear;
+    assert.equal(after.revision,1);assert.equal(after.bag.greatsword,1);assert.equal(after.slots.main_hand,undefined);
+    const one=await command(1,{kind:"equip",slot:"main_hand",itemId:"handaxe"});
+    const two=await command(one.gear.revision,{kind:"equip",slot:"off_hand",itemId:"handaxe"});
+    assert.equal(two.gear.bag.handaxe,undefined);assert.equal(two.gear.slots.main_hand,"handaxe");assert.equal(two.gear.slots.off_hand,"handaxe");
+    await assert.rejects(command(two.gear.revision,{kind:"equip",slot:"main_hand",itemId:"greatsword"}),/HTTP 400/);
+    const other=await post("/api/auth/register",{username:name+"_other",password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
+    await assert.rejects(post(gearPath,{revision:two.gear.revision,command:{kind:"unequip",slot:"main_hand"}},other.token),/HTTP 404/);
+    const loginGear=await fetch(HTTP+"/api/auth/characters",{headers:{Authorization:"Bearer "+registered.token}});
+    const listed=(await loginGear.json()).characters.find(c=>c.id===extra.character.id);
+    assert.deepEqual(listed.drakGear,two.gear);
+    console.log("[PASS] gear persistence, atomic concurrent requests, ownership and dual wielding");
+
     await assert.rejects(post("/api/auth/characters",{name:name+"_g",job:"fighter",appearance:{race:"elf"},starterId:"fighter_greatsword"},registered.token),/HTTP 409/);
   }
   const created = await post("/api/auth/characters", isFighter?{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,weapon:"cheat"}},drakProfile:{scores:{str:999},level:5}}:{name}, registered.token);
