@@ -1,6 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { prepareCharacterSource } from "./prepare-drak-character-source.mjs";
+
+prepareCharacterSource();
 
 export default defineConfig({
   plugins: [
