@@ -13,7 +13,7 @@ import { authRouter, verifyToken, isAdmin } from "./auth.js";
 import { logger } from "./logger.js";
 import { getTop } from "./leaderboard.js";
 import { WorldRoom } from "./rooms/WorldRoom.js";
-import { DrakTrialRoom } from "./rooms/DrakTrialRoom.js";
+import { DrakTrialRoom,DrakPracticeRoom } from "./rooms/DrakTrialRoom.js";
 import { prisma } from "./db.js";
 import { auditService } from "./services/AuditService.js";
 import * as Sentry from "@sentry/node";
@@ -170,6 +170,7 @@ const gameServer = new Server(serverOpts);
 
 // one WorldRoom handles all mapIds; warp within same room via state.mapId changes
 gameServer.define("world", WorldRoom);
+gameServer.define("drak_practice",DrakPracticeRoom);
 if (process.env.DRAK_CI_SMOKE === "1") gameServer.define("drak_trial", DrakTrialRoom);
 
 // GET /health — server health + active player/room counts + tick metrics
