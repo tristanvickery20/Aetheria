@@ -35,7 +35,7 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
-import {readDrakGearJson,type GearStateV1} from "@game/shared";
+import {readDrakGearJson,readDrakProfile,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
@@ -85,6 +85,11 @@ const INVENTORY_SIZE = 200;
 
 export class WorldRoom extends Room<WorldState> {
   private unsubscribeDrakGear?:()=>void;
+  private fighterProfiles=new WeakMap<Player,FighterProfileV1>();
+  private fighterContext(p:Player){
+    const profile=this.fighterProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
+    return p.job==="fighter"&&profile&&gear?{profile,gear}:null;
+  }
   private applyDrakVisualGear(characterId:string,gear:GearStateV1){
     for(const [sid,id] of this.playerCharId){
       if(id!==characterId)continue;
@@ -191,7 +196,9 @@ export class WorldRoom extends Room<WorldState> {
         bumpAchievement: (sid, counter, amount) => this.bumpAchievement(sid, counter, amount),
         bumpDailyChallenge: (sid, kind, amount) => this.bumpDailyChallenge(sid, kind, amount),
         dropLoot: (m) => this.dropLoot(m),
-        monsterSpawn: this.monsterSpawn
+        monsterSpawn: this.monsterSpawn,
+        fighterContext:p=>this.fighterContext(p),
+        sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data)
       }
     );
 
@@ -205,6 +212,7 @@ export class WorldRoom extends Room<WorldState> {
           c?.send(type as any, data);
         },
         clock: this.clock,
+        fighterContext:p=>this.fighterContext(p),
       }
     );
 
@@ -1195,6 +1203,8 @@ export class WorldRoom extends Room<WorldState> {
     p.appearance = (c as any).appearance ?? "{}";
     const drakGear=readDrakGearJson(c.drakGearJson);
     if(drakGear)p.drakVisualGearJson=publicDrakGear(drakGear);
+    const drakProfile=readDrakProfile(c.drakProfileJson);
+    if(drakProfile&&drakGear&&p.job==="fighter")this.fighterProfiles.set(p,drakProfile);
     p.achievementsJson = (c as any).achievementsJson ?? "{}";
     p.pvpFlag = !!(c as any).pvpFlag;
     // Restore daily challenge state (service handles stale-date + corrupt-JSON cases)
