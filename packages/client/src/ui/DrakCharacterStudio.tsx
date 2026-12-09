@@ -1,0 +1,75 @@
+import {useEffect,useRef,useState} from "react";
+import {Canvas,useFrame} from "@react-three/fiber";
+import {OrbitControls} from "@react-three/drei";
+import {
+  buildModularActor, DEFAULT_STUDIO_CHOICE, FACE_OPTIONS, HAIR_OPTIONS,
+  SKIN_OPTIONS, HAIR_COLOR_OPTIONS, STUDIO_MOTIONS,
+  type StudioChoice,type StudioMotion,type ModularActor,
+} from "../scene/models/DrakModularActor";
+import "./DrakCharacterStudio.css";
+
+const label=(s:string)=>s.replace(/[_-]/g," ").replace(/\b\w/g,x=>x.toUpperCase());
+function ActorView({actor,motion}:{actor:ModularActor;motion:StudioMotion}){
+  useEffect(()=>{actor.animator.set(motion);},[actor,motion]);
+  useFrame((_,dt)=>actor.animator.update(Math.min(dt,.05)));
+  return <primitive object={actor.root} dispose={null}/>;
+}
+function Choice({name,value,options,onChange}:{name:string;value:string;options:readonly string[];onChange:(v:string)=>void}){
+  return <label className="drak-studio-field"><span>{name}</span><select value={value} onChange={e=>onChange(e.target.value)}>{options.map(v=><option value={v} key={v}>{label(v)}</option>)}</select></label>;
+}
+export default function DrakCharacterStudio({onBack}:{onBack:()=>void}){
+  const [choice,setChoice]=useState<StudioChoice>({...DEFAULT_STUDIO_CHOICE});
+  const [motion,setMotion]=useState<StudioMotion>("idle");
+  const [actor,setActor]=useState<ModularActor|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const generation=useRef(0);
+  useEffect(()=>{
+    const id=++generation.current;
+    let owned:ModularActor|null=null;
+    setLoading(true);setError("");setActor(null);
+    buildModularActor(choice).then(next=>{
+      if(generation.current!==id){next.dispose();return;}
+      owned=next;setActor(next);setLoading(false);
+    }).catch(e=>{if(generation.current===id){setError(e instanceof Error?e.message:"Unable to build character");setLoading(false);}});
+    return ()=>{generation.current++;owned?.dispose();};
+  },[choice]);
+  function patch<K extends keyof StudioChoice>(key:K,value:StudioChoice[K]){
+    setChoice(c=>({...c,[key]:value}));
+  }
+  return <main className="drak-studio">
+    <header><button type="button" onClick={onBack}>‹ Back</button><div><h1>Character Studio</h1><p>Tales of Drak · Model preview</p></div><button type="button" onClick={()=>{setChoice({...DEFAULT_STUDIO_CHOICE});setMotion("idle");}}>Reset</button></header>
+    <div className="drak-studio-layout">
+      <section className="drak-studio-stage" aria-label="3D character preview">
+        <Canvas camera={{position:[2.7,1.55,3.6],fov:36}} dpr={[1,1.25]} gl={{antialias:true}}>
+          <color attach="background" args={["#1b1c1c"]}/>
+          <ambientLight intensity={0.9} color="#c3c6ce"/>
+          <directionalLight position={[4,5,3]} intensity={2} color="#f1ddbf"/>
+          <directionalLight position={[-3,2,-3]} intensity={1.1} color="#9eafc2"/>
+          <mesh position={[0,-.08,0]}><cylinderGeometry args={[.8,.9,.15,24]}/><meshStandardMaterial color="#48453f" roughness={.95}/></mesh>
+          {actor&&!loading&&<ActorView actor={actor} motion={motion}/>}
+          <OrbitControls target={[0,.9,0]} enablePan={false} minDistance={1.8} maxDistance={7} maxPolarAngle={Math.PI*.53}/>
+        </Canvas>
+        {loading&&<div className="drak-studio-status" role="status">Building character…</div>}
+        {error&&<div className="drak-studio-status" role="alert">{error}</div>}
+        <div className="drak-studio-hint">Drag to rotate · Pinch to zoom</div>
+      </section>
+      <section className="drak-studio-settings" aria-label="Appearance and equipment">
+        <h2>Appearance</h2>
+        <Choice name="Body type" value={choice.body} options={["male","female"]} onChange={v=>setChoice(c=>({...c,body:v==="female"?"female":"male",hair:"default",face:"default"}))}/>
+        <Choice name="Face" value={choice.face} options={FACE_OPTIONS[choice.body]} onChange={v=>patch("face",v)}/>
+        <Choice name="Hairstyle" value={choice.hair} options={HAIR_OPTIONS[choice.body]} onChange={v=>patch("hair",v)}/>
+        <Choice name="Skin tone" value={choice.skin} options={SKIN_OPTIONS} onChange={v=>patch("skin",v)}/>
+        <Choice name="Hair color" value={choice.hairColor} options={HAIR_COLOR_OPTIONS} onChange={v=>patch("hairColor",v)}/>
+        <h2>Equipment</h2>
+        <Choice name="Chest armor" value={choice.armor} options={["chain","leather","plate"]} onChange={v=>patch("armor",v as StudioChoice["armor"])}/>
+        <Choice name="Weapon" value={choice.weapon} options={["longsword","longbow","none"]} onChange={v=>patch("weapon",v as StudioChoice["weapon"])}/>
+        <label className="drak-studio-field"><span>Shield</span><input type="checkbox" checked={choice.shield&&choice.weapon==="longsword"} disabled={choice.weapon!=="longsword"} onChange={e=>patch("shield",e.target.checked)}/></label>
+        <h2>Animation</h2>
+        <Choice name="Motion" value={motion} options={STUDIO_MOTIONS} onChange={v=>setMotion(v as StudioMotion)}/>
+        <p className="drak-studio-note">Preview only. No character, equipment or stats will be saved or changed.</p>
+        <a href="/third-party/brackenwake-LICENSE.txt" target="_blank" rel="noreferrer">Model source license</a>
+      </section>
+    </div>
+  </main>;
+}
