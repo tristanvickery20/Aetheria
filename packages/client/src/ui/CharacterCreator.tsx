@@ -6,7 +6,7 @@ import {
   DEFAULT_APPEARANCE, HAIR_STYLES, BODY_SHAPES,
   SKIN_PRESETS, HAIR_PRESETS, EYE_PRESETS, SHIRT_PRESETS, PANTS_PRESETS,
   HAT_STYLES, GLASSES_STYLES, SCARF_STYLES, ACC_COLOR_PRESETS,
-  DRAK_RACES, DRAK_CLASSES, type DrakRace,
+  DRAK_RACES, DRAK_CLASSES, ABILITIES, createFighterProfile, deriveFighterProfile, type DrakRace,
   type Appearance,
 } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
@@ -27,6 +27,9 @@ export function CharacterCreator({ onCancel, onCreated }: Props) {
   const [appearance, setAppearance] = useState<Appearance>({ ...DEFAULT_APPEARANCE, race:"variant_human" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const profile = createFighterProfile(appearance.race ?? "variant_human");
+  const derived = deriveFighterProfile(profile);
 
   function patch(p: Partial<Appearance>) {
     setAppearance((a) => ({ ...a, ...p }));
@@ -121,6 +124,13 @@ export function CharacterCreator({ onCancel, onCreated }: Props) {
                 </button>)}
               </div>
               <p className="text-[10px] text-slate-300 mt-1">Fighter is the first playable class. Final D&D rules are still in development.</p>
+            </Section>
+            <Section label="Draft rules profile">
+              <div className="grid grid-cols-3 gap-1">
+                {ABILITIES.map(k=><div key={k} className="drak-frame p-2 text-center text-xs">{k.toUpperCase()} <strong>{profile.scores[k]}</strong></div>)}
+              </div>
+              <p className="text-xs mt-1 text-amber-100">HP {derived.maxHp} · AC {derived.ac} · Proficiency +{derived.proficiency}</p>
+              <p className="text-[10px] text-slate-300">{derived.weapon.name}, {derived.armor.name}, shield. Saved draft profile; current combat and inventory are unchanged.</p>
             </Section>
             <Section label={t("char.hairStyle")}>
               <div className="grid grid-cols-3 gap-1.5">
