@@ -138,6 +138,11 @@ async function trialCombat(a,b) {
   const enemy=room=>snap(room).enemies?.find(x=>x.id==="training_target");
   await waitFor("trial actors replicated",()=>actor(first,bId)&&actor(second,a.characterId));
   await waitFor("trial initial health",()=>actor(second,a.characterId)?.hp===8);
+  const gearPath="/api/auth/characters/"+a.characterId+"/drak-gear";
+  const gearRead=await fetch(HTTP+gearPath,{headers:{Authorization:"Bearer "+a.token}});
+  const before=(await gearRead.json()).gear;
+  const changed=await post(gearPath,{revision:before.revision,command:{kind:"equip",slot:"main_hand",itemId:"handaxe"}},a.token);
+  await waitFor("active encounter consumes saved gear",()=>actor(first,a.characterId)?.weaponId==="handaxe"&&actor(second,a.characterId)?.gearRevision===changed.gear.revision);
   const inbox=new Map();
   function listen(room){
     const queue=[];
@@ -155,8 +160,8 @@ async function trialCombat(a,b) {
   }
   const hit=await command(first,{seq:1,ability:"weapon_attack",targetId:"training_target",actorId:bId,damage:9999});
   assert.equal(hit.actorId,a.characterId);
-  assert.equal(hit.damage,7);
-  await waitFor("shared target HP",()=>enemy(first)?.hp===3&&enemy(second)?.hp===3);
+  assert.equal(hit.damage,6);
+  await waitFor("shared target HP",()=>enemy(first)?.hp===4&&enemy(second)?.hp===4);
   assert.equal((await command(first,{seq:1,ability:"weapon_attack",targetId:"training_target"})).reason,"replay");
   const blocked=await command(first,{seq:2,ability:"weapon_attack",targetId:"training_target"});
   assert.ok(["cooldown","action_recovering"].includes(blocked.reason));
@@ -172,12 +177,14 @@ async function trialCombat(a,b) {
   await waitFor("restored trial actor",()=>actor(rejoined,a.characterId)?.lastSeq===3);
   const restored=actor(rejoined,a.characterId);
   assert.equal(restored.hp,saved.hp);
+  assert.equal(restored.weaponId,"handaxe");
+  assert.equal(restored.gearRevision,changed.gear.revision);
   assert.equal(restored.secondWind,0);
   assert.deepEqual(restored.economy,saved.economy);
   assert.deepEqual(restored.cooldowns,saved.cooldowns);
   assert.equal((await command(rejoined,{seq:3,ability:"second_wind"})).reason,"replay");
   const kill=await command(second,{seq:1,ability:"weapon_attack",targetId:"training_target"});
-  assert.equal(kill.killed,true);assert.equal(kill.damage,3);
+  assert.equal(kill.killed,true);assert.equal(kill.damage,4);
   await waitFor("shared enemy death",()=>enemy(rejoined)?.hp===0&&enemy(second)?.hp===0);
   assert.equal((await command(rejoined,{seq:4,ability:"weapon_attack",targetId:"training_target"})).reason,"invalid_target");
   console.log("[PASS] trial room: authenticated ownership, shared damage, recovery, healing, replay and reconnect retention");
