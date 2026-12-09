@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { getStateCallbacks, type Room } from "colyseus.js";
 import { getTextTexture } from "./textCache";
 import {
-  GAME_CONFIG, MAPS, ITEMS, NPCS, JOBS, MONSTERS, GATHERED_RESOURCE_ITEMS, HOUSE_SLOTS,
+  GAME_CONFIG, MAPS, ITEMS, NPCS, JOBS, MONSTERS, HOUSE_SLOTS,
   plantStage,
   type NpcDef, type JobId,
   type WorldState, type Player, type Monster, type GroundItem, type PlantNode, type MapId,
@@ -127,6 +127,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   // swiveling camera back into the same held stick creates endless turns.
   const moveBasis = useRef<number|null>(null);
   const lastManualInput = useRef(false);
+  const walkProgress=useRef({x:0,z:0,at:0});
   const cameraInitialized = useRef(false);
   const tmpVec = useRef(new THREE.Vector3());
   const tmpVec2 = useRef(new THREE.Vector3());
@@ -136,7 +137,6 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   const jumpY = useRef(0);
   const lastGroundY = useRef(0);
   const flyAlt = useRef(5);   // current fly altitude when flying
-  const pickupTarget = useRef<string | null>(null);
   const lastAutoPickupAt = useRef(0);
   const [marker, setMarker] = useState<{ x: number; z: number; t: number; cancelled?: boolean } | null>(null);
 
@@ -284,7 +284,6 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       if(usingKeys&&!lastManualInput.current)moveBasis.current=cam.current.yaw;
       if(!usingKeys)moveBasis.current=null;
       lastManualInput.current=usingKeys;
-      if(usingKeys)pickupTarget.current=null;
       if (usingKeys && walkTarget.current) {
         // Keyboard overrides an in-flight click-to-walk — previously this
         // silently stopped the walk with no feedback ("why did I stop
@@ -314,7 +313,6 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
           if (d < 2.3) {
             room.send("pickup", { dropId: g.id });
             lastAutoPickupAt.current = nowMs;
-            if (pickupTarget.current === g.id) pickupTarget.current = null;
             break;
           }
         }
@@ -332,7 +330,9 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       }else if(walkTarget.current){
         const dx=walkTarget.current.x-me.pos.x,dz=walkTarget.current.z-me.pos.z;
         const dist=Math.hypot(dx,dz);
-        if(dist<.35)walkTarget.current=null;
+        const now=performance.now(),prev=walkProgress.current;
+        if(Math.hypot(me.pos.x-prev.x,me.pos.z-prev.z)>.15||prev.at===0)walkProgress.current={x:me.pos.x,z:me.pos.z,at:now};
+        if(dist<.35||now-walkProgress.current.at>750){walkTarget.current=null;walkProgress.current.at=0;}
         else{const m=Math.min(1,dist/.7);mx=dx/dist*m;mz=dz/dist*m;}
       }
       // Server owns solid collision. Ground triangles themselves are
@@ -344,7 +344,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       }
 
       seq.current += 1;
-      const rotY = (mx || mz) ? Math.atan2(mx, mz) : me.rotY;
+      const rotY = Math.hypot(mx,mz)>.05 ? Math.atan2(mx, mz) : me.rotY;
       room.send("input", { mx, mz, rotY, seq: seq.current });
     }, 50);
     return () => clearInterval(id);
@@ -516,8 +516,8 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
           if (e.button !== 0 || e.nativeEvent.pointerType === "touch") return;
           e.stopPropagation();
           const p = e.point;
+          walkProgress.current={x:0,z:0,at:0};
           walkTarget.current = { x: p.x, z: p.z };
-          pickupTarget.current = null;
           setTarget(null);
           setMarker({ x: p.x, z: p.z, t: Date.now() });
         }}
@@ -551,7 +551,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
           m={m}
           mapId={room.state.mapId}
           selected={targetId === m.id}
-          onClick={() => { setTarget(m.id); walkTarget.current = null; pickupTarget.current = null; }}
+          onClick={() => { setTarget(m.id); walkTarget.current = null; }}
           onHoverIn={() => setCursor("sword")}
           onHoverOut={() => setCursor("auto")}
           attackPulses={attackPulses.current}
@@ -627,6 +627,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
           key={n.id}
           n={n}
           onClick={() => {
+            walkProgress.current={x:0,z:0,at:0};
             walkTarget.current = { x: n.x, z: n.z };
             useStore.setState({ activeNpcId: n.id });
           }}
