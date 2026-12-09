@@ -2058,8 +2058,11 @@ export class WorldRoom extends Room<WorldState> {
     const regen = this.mpRegenAcc >= 1;
     if (regen) this.mpRegenAcc = 0;
 
+    this.collisionSvc.setMap(this.state.mapId as MapId);
+    this.collisionSvc.updateResources(this.state.monsters.values());
     for (const [sid, p] of this.state.players) {
       if (p.dead) continue;
+      const preX=p.pos.x,preZ=p.pos.z;
       const intent = this.intents.get(sid);
       const moving = !!intent && (Math.abs(intent.mx) + Math.abs(intent.mz)) > 0.01;
       // Cancel fishing if player tries to move
@@ -2076,21 +2079,7 @@ export class WorldRoom extends Room<WorldState> {
         regen,
         this.state.weather,
       );
-      // Server-side collision resolution: prevents walking through obstacles.
-      // Runs after survival (which applies movement) so it pushes the player
-      // out if they ended up inside a tree/rock/structure.
-      if (moving && !p.flying) {
-        const sp = GAME_CONFIG.PLAYER_SPEED * this.speedMultOf(p);
-        // Save pre-movement position so resolve() can compute the delta properly
-        const preX = p.pos.x - (intent!.mx * sp * dt);
-        const preZ = p.pos.z - (intent!.mz * sp * dt);
-        this.collisionSvc.resolve(
-          p,
-          preX, preZ,
-          intent!.mx, intent!.mz,
-          sp, dt,
-        );
-      }
+      if(moving&&!p.flying)this.collisionSvc.resolve(p,preX,preZ);
       // portal check
       for (const portal of mapDef.portals) {
         if (Math.hypot(p.pos.x - portal.x, p.pos.z - portal.z) < 1.5) {
