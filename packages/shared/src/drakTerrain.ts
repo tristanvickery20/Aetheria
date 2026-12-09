@@ -254,5 +254,5 @@ export const TERRAIN_CONFIG = {
 };
 
 /** Collision radii match the streamed tree/rock render registry. */
-export function chunkObstacles(cx:number,cz:number){const d=getChunkDecor(cx,cz);return [...d.trees.map(t=>({x:t.x,z:t.z,r:.5*t.scale})),...d.rocks.map(t=>({x:t.x,z:t.z,r:.6*t.scale}))];}
+export function chunkObstacles(cx:number,cz:number){const d=getChunkDecor(cx,cz);return [...d.trees.map(t=>({x:t.x,z:t.z,r:.15*t.scale+.18})),...d.rocks.map(t=>({x:t.x,z:t.z,r:.6*t.scale}))];}
 export const villageObstacles=[{x:6,z:6,r:1.65},{x:-6,z:6,r:1.65},{x:6,z:-6,r:1.65},{x:-6,z:-6,r:1.65}] as const;
