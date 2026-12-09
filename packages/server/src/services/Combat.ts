@@ -243,6 +243,7 @@ export class Combat {
     if (skill.aoeRadius) {
       for (const [, m] of this.state.monsters) {
         if (m.id === target.id || m.dead) continue;
+        if(m.kind==="wolf"&&this.callbacks.fighterContext?.(attacker))continue;
         if (Math.hypot(m.pos.x - target.pos.x, m.pos.z - target.pos.z) <= skill.aoeRadius) {
           this.dealDamageToMonster(m, attacker, Math.floor(dmg * 0.7));
           if (skill.status && (skill.status.chance ?? 1) > Math.random()) {
