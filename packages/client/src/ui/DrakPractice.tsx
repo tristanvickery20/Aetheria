@@ -21,7 +21,7 @@ function Hero({actor,hero,enemy,pulses}:{actor:ArenaActor;hero:ArenaHero;enemy?:
    else if(enemy&&actor.hp>0)g.rotation.y=Math.atan2(enemy.x-g.position.x,enemy.z-g.position.z);
    g.position.lerp(new THREE.Vector3(actor.pos.x,0,actor.pos.z),1-Math.exp(-dt*16));
  });
- return <group ref={group} position={initial.current}><SavedHeroModel appearance={appearance} bodyColor={appearance.shirt} drakGear={hero.gear} isMoving={()=>moving.current} isDead={()=>actor.hp<=0} isAttacking={()=>performance.now()-(pulses[actor.id]??-10000)<100}/></group>;
+ return <group ref={group} position={initial.current}><SavedHeroModel appearance={appearance} bodyColor={appearance.shirt} drakGear={hero.gear} isMoving={()=>moving.current} isDead={()=>actor.hp<=0} attackStamp={()=>pulses[actor.id]??0} isAttacking={()=>performance.now()-(pulses[actor.id]??-10000)<100}/></group>;
 }
 function Wolf({pos,target,dead,pulses}:{pos:ArenaPoint;target?:ArenaPoint;dead:boolean;pulses:Pulse}){
  const group=useRef<THREE.Group>(null),moving=useRef(false),initial=useRef<[number,number,number]>([pos.x,0,pos.z]);
