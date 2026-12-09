@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {nativeRigPose} from "./nativeRigPose.mjs";
 import {createHistoricalCharacter} from "../../vendor/brackenwake/models/armor/source-character.js";
 import {disposeCharacter} from "../../vendor/brackenwake/models/dispose-character.js";
 import {mountLoadout} from "../../vendor/brackenwake/models/weapons.js";
@@ -38,7 +39,7 @@ export async function buildModularActor(choice:StudioChoice){
   });
   try{
     if(!actor.rig)throw Error("Character rig missing");
-    mountLoadout(actor.rig,choice.weapon,choice.shield?"heater":choice.offhand??"none");
+    mountLoadout(actor.rig,"none","none");
     const root=new THREE.Group(),axis=new THREE.Group();
     axis.rotation.x=-Math.PI/2;axis.add(actor.group);root.add(axis);
     root.updateMatrixWorld(true);
@@ -48,7 +49,10 @@ export async function buildModularActor(choice:StudioChoice){
     const scale=1.8/height;
     root.scale.setScalar(scale);
     root.position.y=-bounds.min.y*scale;
-    const animator=new Animator(actor.rig);animator.speed=1;animator.loop=true;animator.set("idle");
+    const sourceAnimator=new Animator(actor.rig);sourceAnimator.speed=1;sourceAnimator.loop=true;
+    nativeRigPose(actor.group,()=>mountLoadout(actor.rig,choice.weapon,choice.shield?"heater":choice.offhand??"none"));
+    const animator={set:(motion:string)=>nativeRigPose(actor.group,()=>sourceAnimator.set(motion)),update:(dt:number)=>nativeRigPose(actor.group,()=>sourceAnimator.update(dt))};
+    animator.set("idle");
     return {root,animator,dispose:()=>{root.removeFromParent();disposeCharacter(actor);}};
   }catch(e){disposeCharacter(actor);throw e;}
 }
