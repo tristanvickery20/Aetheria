@@ -8,7 +8,7 @@ import { Scene } from "./scene/Scene";
 import { HUD } from "./ui/HUD";
 import "./ui/DrakHud.css";
 import { Chat } from "./ui/Chat";
-import { Inventory } from "./ui/Inventory";
+import { WorldInventory } from "./ui/WorldInventory";
 import { Hotbar } from "./ui/Hotbar";
 import { JobPicker } from "./ui/JobPicker";
 import { StatPanel } from "./ui/StatPanel";
@@ -303,7 +303,7 @@ return (
 <WaypointsPanel />
       <MarriageUI room={room} />
       <Chat room={room} />
-      <Inventory room={room} />
+      <WorldInventory room={room} />
       <div className="drak-frame drak-actions" data-no-screen-joy>
         <Hotbar room={room} />
         <ItemHotbar room={room} />
