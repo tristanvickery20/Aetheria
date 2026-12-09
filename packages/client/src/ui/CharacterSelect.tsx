@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, drakItem, type JobId } from "@game/shared";
+import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, deriveDrakArmor, drakItem, type JobId } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
 import { SavedHeroModel } from "../scene/models/SavedHeroModel";
 import { CharacterCreator } from "./CharacterCreator";
@@ -10,11 +10,13 @@ import { useT } from "../locales/useT";
 
 const MAX = 3;
 const CharacterStudio = lazy(()=>import("./DrakCharacterStudio"));
+const DrakInventory=lazy(()=>import("./DrakInventory"));
 
 export function CharacterSelect() {
   const t = useT();
   const { token, username, characters, setCharacters, selectCharacter, logout } = useStore();
   const [creating, setCreating] = useState(false);
+  const [inventory,setInventory]=useState(false);
   const [studio, setStudio] = useState<"preview"|"create"|null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export function CharacterSelect() {
 
   const list = characters ?? [];
   const selected = list.find((c) => c.id === selectedId) ?? null;
+  if(inventory&&selected?.drakGear&&selected.drakProfile&&token)return <Suspense fallback={<div className="drak-select">Loading inventory…</div>}><DrakInventory key={selected.id} character={selected} token={token} onClose={()=>setInventory(false)} onUpdate={gear=>setCharacters((useStore.getState().characters??[]).map(c=>c.id===selected.id?{...c,drakGear:gear}:c))}/></Suspense>;
 
   async function onDelete(id: string) {
     if (!confirm(t("charsel.deleteConfirm"))) return;
@@ -112,7 +115,7 @@ export function CharacterSelect() {
               <directionalLight position={[4,5,3]} intensity={1.4} color="#e2ccb1"/>
               <directionalLight position={[-3,2,-3]} intensity={0.65} color="#9eafc2"/>
               {selected && ap && <Rotating><group position={[0,-0.85,0]}>
-                <SavedHeroModel key={selected.id} bodyColor={ap.shirt} appearance={ap} isMoving={()=>false} />
+                <SavedHeroModel key={selected.id} bodyColor={ap.shirt} appearance={ap} drakGear={selected.drakGear??undefined} isMoving={()=>false} />
               </group></Rotating>}
               <Pedestal/>
             </Canvas>
@@ -132,9 +135,9 @@ export function CharacterSelect() {
                 {ABILITIES.map(k=><span key={k} className="drak-frame p-1 text-center">{k.toUpperCase()} {profile.scores[k]}</span>)}
               </div>
               <DetailRow label="Preview HP" value={String(derived.maxHp)}/>
-              <DetailRow label="Preview AC" value={String(derived.ac)}/>
+              <DetailRow label="Preview AC" value={String(selected.drakGear?deriveDrakArmor(selected.drakGear,"fighter",profile.scores).ac:derived.ac)}/>
               <DetailRow label="Proficiency" value={"+"+derived.proficiency}/>
-              <DetailRow label="Preview weapon" value={derived.weapon.name}/>
+              <DetailRow label="Preview weapon" value={selected.drakGear?(drakItem(selected.drakGear.slots.main_hand)?.name??"Unarmed"):derived.weapon.name}/>
               {selected.drakGear&&<><h3 className="mt-2 text-xs font-bold">Saved Drak loadout</h3>
                 {Object.entries(selected.drakGear.slots).map(([slot,id])=><DetailRow key={slot} label={slot.replaceAll("_"," ")} value={drakItem(id)?.name??String(id)}/>)}
                 <h3 className="mt-2 text-xs font-bold">Starter inventory</h3>
@@ -149,6 +152,7 @@ export function CharacterSelect() {
         {err && <p role="alert" className="drak-select-error">{err}</p>}
         <button type="button" className="drak-select-play" disabled={!selected||busy} onClick={onPlay}>Enter game</button>
         <div className="drak-select-secondary">
+          {selected?.drakGear&&selected.drakProfile&&<button type="button" disabled={busy} onClick={()=>setInventory(true)}>Character &amp; inventory</button>}
           <button type="button" disabled={busy} onClick={logout}>Log out</button>
           {selected && <button type="button" className="drak-select-delete" disabled={busy} onClick={()=>onDelete(selected.id)}>Delete character</button>}
         </div>
