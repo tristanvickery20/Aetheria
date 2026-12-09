@@ -51,7 +51,7 @@ export async function buildModularActor(choice:StudioChoice){
     root.position.y=-bounds.min.y*scale;
     const sourceAnimator=new Animator(actor.rig);sourceAnimator.speed=1;sourceAnimator.loop=true;
     nativeRigPose(actor.group,()=>mountLoadout(actor.rig,choice.weapon,choice.shield?"heater":choice.offhand??"none"));
-    const animator={set:(motion:string)=>nativeRigPose(actor.group,()=>sourceAnimator.set(motion)),update:(dt:number)=>nativeRigPose(actor.group,()=>sourceAnimator.update(dt))};
+    const animator={set:(motion:string,loop=true)=>nativeRigPose(actor.group,()=>{sourceAnimator.loop=loop;sourceAnimator.set(motion);}),update:(dt:number)=>nativeRigPose(actor.group,()=>sourceAnimator.update(dt)),get playing(){return sourceAnimator.playing;},get duration(){return sourceAnimator.duration;}};
     animator.set("idle");
     return {root,animator,dispose:()=>{root.removeFromParent();disposeCharacter(actor);}};
   }catch(e){disposeCharacter(actor);throw e;}
