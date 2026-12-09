@@ -3,7 +3,7 @@
  * Handles PvP attack and monster AI tick logic.
  */
 import {
-  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,
+  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,DRAK_WOLF,resolveFighterIncoming,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 import { estimateHeight, clamp } from "./MovementService.js";
 
@@ -14,6 +14,7 @@ export class CombatService {
     private callbacks: {
       broadcast: (type: string, data: any) => void;
       sendToSid?: (sid: string, type: string, data: any) => void;
+      fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
       /** Room clock so respawn timeouts pause correctly with simulationInterval. */
       clock?: { setTimeout: (cb: () => void, ms: number) => any };
     }
@@ -146,12 +147,15 @@ export class CombatService {
           m.pos.z += (dz / len) * mSpeed * dt;
         } else {
           const last = this.lastAttack.get(m.id) ?? 0;
-          if (now - last >= GAME_CONFIG.ATTACK_COOLDOWN_MS) {
+          const fighter=m.kind==="wolf"?this.callbacks.fighterContext?.(nearest):null;
+          if (now - last >= (fighter?DRAK_WOLF.recoveryMs:GAME_CONFIG.ATTACK_COOLDOWN_MS)) {
             this.lastAttack.set(m.id, now);
             const nightMult = this.state.isNight ? 1.5 : 1;
-            const dmg = Math.max(1, Math.floor((def.atk - nearest.def) * nightMult));
+            const result=fighter?resolveFighterIncoming(fighter.profile,fighter.gear,DRAK_WOLF,Math.random):null;
+            const dmg = Math.min(nearest.hp,result?result.damage:Math.max(1, Math.floor((def.atk - nearest.def) * nightMult)));
             nearest.hp = Math.max(0, nearest.hp - dmg);
-            this.callbacks.broadcast("damage", { targetId: nearest.id, amount: dmg, from: m.id });
+            this.callbacks.broadcast("damage", { targetId: nearest.id, amount: dmg, from: m.id,crit:result?.critical??false });
+            if(result)this.callbacks.sendToSid?.(nearest.id,"drakCombatFeedback",{kind:"incoming",...result,damage:dmg,targetHp:nearest.hp});
             if (nearest.hp === 0 && !nearest.dead) {
               nearest.dead = true;
               // Death recap: notify the dying player so client can show killer name.
