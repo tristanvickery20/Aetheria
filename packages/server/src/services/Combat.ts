@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS,
+  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_WOLF,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -59,6 +59,8 @@ export class Combat {
       bumpDailyChallenge: (sid: string, kind: "kills" | "harvest", amount?: number) => void;
       dropLoot: (m: Monster) => void;
       monsterSpawn: Map<string, { kind: MonsterKind; x: number; z: number }>;
+      fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
+      sendCombatFeedback?:(sid:string,data:Record<string,unknown>)=>void;
     }
   ) {}
 
@@ -119,6 +121,9 @@ export class Combat {
   handleAttack(attackerId: string, targetId: string) {
     const attacker = this.state.players.get(attackerId);
     if (!attacker || attacker.dead) return;
+    const wolf=this.state.monsters.get(targetId);
+    const fighter=this.callbacks.fighterContext?.(attacker);
+    if(fighter&&wolf?.kind==="wolf"){this.handleFighterWolfAttack(attacker,wolf,fighter);return;}
     const d = derived({ str: attacker.str, agi: attacker.agi, vit: attacker.vit, int: attacker.int, dex: attacker.dex, luk: attacker.luk }, attacker.level);
     const cooldown = GAME_CONFIG.ATTACK_COOLDOWN_MS * d.aspdMult;
     const now = Date.now();
@@ -165,10 +170,34 @@ export class Combat {
     this.dealDamageToMonster(target, attacker, dmg, isCrit);
   }
 
+  /** Real-world bridge: mutate the existing Monster once via the existing death
+   * and reward path. No copied encounter HP or duplicate loot grant. */
+  private handleFighterWolfAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1}){
+    const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
+    if(target.dead||target.hp<=0)return;
+    if(this.isStunned(attacker)){feedback({reason:"stunned"});return;}
+    if(!fighterMeleeSupported(fighter.gear)){feedback({reason:"unsupported_weapon"});return;}
+    if(Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return;}
+    const now=Date.now(),remaining=DRAK_WOLF.recoveryMs-(now-(this.lastAttack.get(attacker.id)??0));
+    if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return;}
+    const result=resolveFighterMelee(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
+    if(!result)return;
+    this.lastAttack.set(attacker.id,now);
+    // Report actual HP removed, including overkill clamping.
+    const damage=Math.min(result.damage,target.hp);
+    if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
+    else this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});
+    feedback({kind:"attack",...result,damage,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:DRAK_WOLF.recoveryMs,weapon:fighter.gear.slots.main_hand??null});
+  }
+
   handleSkill(attackerId: string, skillId: string, targetId?: string) {
     const attacker = this.state.players.get(attackerId);
     if (!attacker || attacker.dead) return;
     if (this.isStunned(attacker)) return;
+    // Legacy direct-target skills must not bypass the migrated wolf action.
+    if(targetId&&this.state.monsters.get(targetId)?.kind==="wolf"&&this.callbacks.fighterContext?.(attacker)){
+      this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"use_weapon_attack"});return;
+    }
     const job = JOBS[attacker.job as JobId];
     const skill = job.skills.find((s) => s.id === skillId);
     if (!skill) return;
@@ -225,6 +254,7 @@ export class Combat {
   }
 
   dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false) {
+    if(target.dead||target.hp<=0)return;
     target.hp = Math.max(0, target.hp - dmg);
     target.targetId = attacker.id;
     this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit });
