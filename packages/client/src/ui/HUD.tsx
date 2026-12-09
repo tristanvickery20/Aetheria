@@ -14,6 +14,17 @@ import { useT } from "../locales/useT";
 export function HUD({ room }: { room: Room<WorldState> }) {
   const t = useT();
   const [, setTick] = useState(0);
+  const [combat,setCombat]=useState<{text:string;until:number}|null>(null);
+  const [readyAt,setReadyAt]=useState(0);
+  useEffect(()=>{setCombat(null);setReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{
+    if(!v||typeof v!=="object")return;
+    const reasons:Record<string,string>={out_of_range:"Move within melee range",unsupported_weapon:"Equip a melee weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",use_weapon_attack:"Use your weapon attack against wolves"};
+    let text="";
+    if(v.kind==="attack"||v.kind==="incoming")text=(v.kind==="attack"?"You":"Wolf")+" rolled "+v.natural+" → "+v.attackTotal+" vs AC "+v.ac+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical":""):" · Miss");
+    else text=reasons[v.reason]??"";
+    if(text)setCombat({text,until:Date.now()+4500});
+    if(Number.isFinite(v.remainingMs)&&v.remainingMs>0)setReadyAt(Date.now()+v.remainingMs);
+  });},[room]);
   const [block,setBlock]=useState<{reason:string;x:number;z:number;until:number}|null>(null);
   useEffect(()=>room.onMessage("movementBlock",v=>{if(v&&typeof v.reason==="string"&&Number.isFinite(v.x)&&Number.isFinite(v.z))setBlock({...v,until:Date.now()+3000});}),[room]);
   // Mobile: shrink HUD card (still show all bars + pills — user expects to see them)
@@ -65,6 +76,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
       </div>
 
       <DrakCompass />
+      {(combat&&combat.until>Date.now()||readyAt>Date.now())&&<div className="drak-combat-feedback" role="status">{combat&&combat.until>Date.now()?combat.text:""}{readyAt>Date.now()&&<span>Action ready in {Math.ceil((readyAt-Date.now())/1000)}s</span>}</div>}
       {block&&block.until>Date.now()&&<div className="drak-movement-block" role="status">{({status:"Movement restricted by status",obstacle:"Obstacle contact",boundary:"Map boundary",unknown:"Movement stalled"} as Record<string,string>)[block.reason]??"Movement stalled"} · {block.x}, {block.z}</div>}
       {/* World status chips */}
       <div className="absolute top-[76px] left-2 pointer-events-none select-none flex flex-col items-start gap-1 drak-world-status">
