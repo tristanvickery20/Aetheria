@@ -26,7 +26,7 @@ export class CollisionService {
     const obstacles:Obstacle[]=[];
     for(const m of monsters){
       if(m.dead)continue;
-      const r=m.kind==="tree_node"?.8:m.kind==="rock_node"?.7:m.kind==="berry_bush"?.5:0;
+      const r=m.kind==="tree_node"?Math.hypot(.2,.2)+.18:m.kind==="rock_node"?.64:0;
       if(r)obstacles.push({x:m.pos.x,z:m.pos.z,r});
     }
     this.resources=obstacles;
