@@ -407,6 +407,9 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
     return res.status(400).json({error:"Choose a valid Drak race"});
   }
   const cleanAppearance = parseAppearance(JSON.stringify(appearance??{}));
+  if(appearance?.modular!==undefined && (!cleanAppearance.modular || jobId!=="fighter")) {
+    return res.status(400).json({error:"Invalid modular appearance or unsupported race/class"});
+  }
   const appearanceJson = JSON.stringify(cleanAppearance);
   // Never accept scores, gear or rules profiles from an untrusted client.
   const drakProfileJson = jobId==="fighter" && cleanAppearance.race
