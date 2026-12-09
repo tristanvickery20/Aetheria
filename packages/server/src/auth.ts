@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
+import {publishDrakGear} from "./services/DrakGearUpdates.js";
 import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
@@ -487,6 +488,7 @@ authRouter.post("/characters/:id/drak-gear", authMiddleware, async (req: any,res
     data:{drakGearJson:JSON.stringify(result.state)}
   });
   if(updated.count!==1)return res.status(409).json({error:"stale_revision"});
+  publishDrakGear(req.params.id,result.state);
   res.json({gear:result.state});
 });
 
