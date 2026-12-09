@@ -8,7 +8,7 @@ import {
   plantStage,
   type NpcDef, type JobId,
   type WorldState, type Player, type Monster, type GroundItem, type PlantNode, type MapId,
-  parseAppearance, readDrakGearJson,
+  parseAppearance, readDrakGearJson, cameraRelativeMove,
 } from "@game/shared";
 import { useStore } from "../store";
 import { useKeyboard } from "./useKeyboard";
@@ -122,11 +122,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       onReady();
     }
   });
-  const cam = useRef({ yaw: 0, orbit: Math.PI, pitch: 0.23, dist: 6.5 });
-  // Hold the movement basis for a continuous input gesture. Feeding a
-  // swiveling camera back into the same held stick creates endless turns.
-  const moveBasis = useRef<number|null>(null);
-  const lastManualInput = useRef(false);
+  const cam = useRef({ yaw: 0, pitch: 0.23, dist: 6.5 });
   const walkProgress=useRef({x:0,z:0,at:0});
   const cameraInitialized = useRef(false);
   const tmpVec = useRef(new THREE.Vector3());
@@ -191,8 +187,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const dx = e.clientX - lx;
       const dy = e.clientY - ly;
       lx = e.clientX; ly = e.clientY;
-      cam.current.orbit -= dx * 0.005;
-      if(moveBasis.current!==null)moveBasis.current-=dx*.005;
+      cam.current.yaw -= dx * 0.005;
       cam.current.pitch = Math.max(-0.04, Math.min(1.05, cam.current.pitch + dy * 0.005));
     };
     const onUp = () => { dragging = false; };
@@ -204,10 +199,11 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     const onTouchLook = (event: Event) => {
       const { dx, dy } = (event as CustomEvent<{ dx: number; dy: number }>).detail;
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      cam.current.orbit -= dx * 0.006;
-      if(moveBasis.current!==null)moveBasis.current-=dx*.006;
+      cam.current.yaw -= dx * 0.005;
       cam.current.pitch = Math.max(-0.04, Math.min(1.05, cam.current.pitch + dy * 0.006));
     };
+    const recenter=()=>{const me=room.state.players.get(sessionId);if(me)cam.current.yaw=me.rotY+Math.PI;};
+    window.addEventListener("drak-camera-recenter",recenter);
     window.addEventListener("drak-camera-drag", onTouchLook);
     el.addEventListener("mousedown", onDown);
     window.addEventListener("mousemove", onMove);
@@ -215,6 +211,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("contextmenu", onCtx);
     return () => {
+      window.removeEventListener("drak-camera-recenter",recenter);
       window.removeEventListener("drak-camera-drag", onTouchLook);
       el.removeEventListener("mousedown", onDown);
       window.removeEventListener("mousemove", onMove);
@@ -222,7 +219,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("contextmenu", onCtx);
     };
-  }, [gl]);
+  }, [gl,room,sessionId]);
 
   useEffect(() => {
     // re-render only on add/remove. Pos/hp updates happen via useFrame in each view.
@@ -281,9 +278,6 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         fwd += sy;
       }
       const usingKeys = Math.hypot(fwd,right)>.05;
-      if(usingKeys&&!lastManualInput.current)moveBasis.current=cam.current.yaw;
-      if(!usingKeys)moveBasis.current=null;
-      lastManualInput.current=usingKeys;
       if (usingKeys && walkTarget.current) {
         // Keyboard overrides an in-flight click-to-walk — previously this
         // silently stopped the walk with no feedback ("why did I stop
@@ -322,11 +316,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       // perpendicular steering or cliff check against a different heightmap.
       let mx=0,mz=0;
       if(usingKeys){
-        const yaw=moveBasis.current??cam.current.yaw;
-        const cos=Math.cos(yaw),sin=Math.sin(yaw);
-        const mag=Math.max(1,Math.hypot(right,fwd));
-        mx=(right*cos+fwd*sin)/mag;
-        mz=(-right*sin+fwd*cos)/mag;
+        ({mx,mz}=cameraRelativeMove(right,fwd,cam.current.yaw));
       }else if(walkTarget.current){
         const dx=walkTarget.current.x-me.pos.x,dz=walkTarget.current.z-me.pos.z;
         const dist=Math.hypot(dx,dz);
@@ -474,9 +464,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     const visualX = selfRef.current?.position.x ?? me.pos.x;
     const visualZ = selfRef.current?.position.z ?? me.pos.z;
     const camY=(selfRef.current?.position.y??groundHeight(room.state.mapId,visualX,visualZ))+1.3;
-    const desiredYaw=(selfRef.current?.rotation.y??me.rotY)+cam.current.orbit;
-    const yawDelta=Math.atan2(Math.sin(desiredYaw-cam.current.yaw),Math.cos(desiredYaw-cam.current.yaw));
-    cam.current.yaw=cameraInitialized.current?cam.current.yaw+yawDelta*(1-Math.exp(-dt*7)):desiredYaw;
+    if(!cameraInitialized.current)cam.current.yaw=me.rotY+Math.PI;
     const { yaw, pitch, dist } = cam.current;
     const target = tmpVec.current.set(visualX, camY, visualZ);
     const desired = tmpVec2.current.set(
@@ -486,13 +474,10 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     );
     // Keep the camera above terrain. Full wall/mesh occlusion is a later pass.
     desired.y = Math.max(desired.y, groundHeight(room.state.mapId,desired.x, desired.z) + 0.45);
-    const camAlpha = 1 - Math.exp(-dt * 10);
-    if (!cameraInitialized.current) {
-      camera.position.copy(desired);
-      cameraInitialized.current = true;
-    } else {
-      camera.position.lerp(desired, camAlpha);
-    }
+    // The visual player position already interpolates. A second positional
+    // lerp changes the actual camera bearing during lateral travel.
+    camera.position.copy(desired);
+    cameraInitialized.current=true;
     camera.position.y = Math.max(camera.position.y, groundHeight(room.state.mapId,camera.position.x, camera.position.z) + 0.35);
     camera.lookAt(target);
     drakHeading.degrees = ((-yaw * 180 / Math.PI) % 360 + 360) % 360;
