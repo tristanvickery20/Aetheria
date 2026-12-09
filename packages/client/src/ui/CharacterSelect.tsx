@@ -3,7 +3,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, type JobId } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
-import { HeroModel } from "../scene/models/HeroModel";
+import { SavedHeroModel } from "../scene/models/SavedHeroModel";
 import { CharacterCreator } from "./CharacterCreator";
 import "./DrakCharacterSelect.css";
 import { useT } from "../locales/useT";
@@ -15,7 +15,7 @@ export function CharacterSelect() {
   const t = useT();
   const { token, username, characters, setCharacters, selectCharacter, logout } = useStore();
   const [creating, setCreating] = useState(false);
-  const [studio, setStudio] = useState(false);
+  const [studio, setStudio] = useState<"preview"|"create"|null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(characters?.[0]?.id ?? null);
@@ -34,7 +34,7 @@ export function CharacterSelect() {
      
   }, [token]);
 
-  if (studio) return <Suspense fallback={<div className="drak-select"><p>Loading Character Studio…</p><button onClick={()=>setStudio(false)}>Back</button></div>}><CharacterStudio onBack={()=>setStudio(false)}/></Suspense>;
+  if (studio) return <Suspense fallback={<div className="drak-select"><p>Loading Character Studio…</p><button onClick={()=>setStudio(null)}>Back</button></div>}><CharacterStudio onBack={()=>setStudio(null)} onCreated={studio==="create"?(c)=>{setCharacters([...(characters??[]),c]);setSelectedId(c.id);setStudio(null);}:undefined}/></Suspense>;
 
   if (creating) {
     return (
@@ -101,8 +101,8 @@ export function CharacterSelect() {
             <span className="drak-select-emblem" aria-hidden="true">✦</span>
             <span><strong>{c.name}</strong><small>Level {c.level} · {jobName(c.job)}</small></span>
           </button>)}
-          {list.length<MAX && <button type="button" className="drak-select-new" disabled={busy} onClick={()=>setCreating(true)}>＋ Create hero</button>}
-          <button type="button" className="drak-select-new" disabled={busy} onClick={()=>setStudio(true)}>Character Studio (preview)</button>
+          {list.length<MAX && <><button type="button" className="drak-select-new" disabled={busy} onClick={()=>setStudio("create")}>＋ Create modular hero</button><button type="button" className="drak-select-new" disabled={busy} onClick={()=>setCreating(true)}>Create other races</button></>}
+          <button type="button" className="drak-select-new" disabled={busy} onClick={()=>setStudio("preview")}>Character Studio (preview)</button>
         </section>
         <section className="drak-select-preview" aria-label="Character preview">
           <div className="drak-select-canvas">
@@ -112,7 +112,7 @@ export function CharacterSelect() {
               <directionalLight position={[4,5,3]} intensity={1.4} color="#e2ccb1"/>
               <directionalLight position={[-3,2,-3]} intensity={0.65} color="#9eafc2"/>
               {selected && ap && <Rotating><group position={[0,-0.85,0]}>
-                <HeroModel key={selected.id} bodyColor={ap.shirt} appearance={ap} isMoving={()=>false} />
+                <SavedHeroModel key={selected.id} bodyColor={ap.shirt} appearance={ap} isMoving={()=>false} />
               </group></Rotating>}
               <Pedestal/>
             </Canvas>
