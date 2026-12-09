@@ -202,6 +202,19 @@ async function main() {
   assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).race,"variant_human");
   assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).modular.hair,"long_braid");
   console.log("[PASS] valid Fighter/race creation, modular appearance saved and replicated, invalid requests rejected");
+  const visual=(room,sid)=>{try{return JSON.parse(room.state.players.get(sid)?.drakVisualGearJson??"");}catch{return null;}};
+  await waitFor("saved Drak starter gear visible to both clients",()=>visual(first,first.sessionId)?.slots.main_hand==="longsword"&&visual(second,first.sessionId)?.slots.off_hand==="shield");
+  assert.deepEqual(visual(second,first.sessionId).bag,{});
+  const gearPath="/api/auth/characters/"+a.characterId+"/drak-gear";
+  const change=await post(gearPath,{revision:0,command:{kind:"unequip",slot:"off_hand"}},a.token);
+  assert.equal(change.gear.bag.shield,1);
+  await waitFor("unequip replicated to owner and peer",()=>visual(first,first.sessionId)?.revision===1&&visual(second,first.sessionId)?.revision===1);
+  assert.equal(visual(second,first.sessionId).slots.off_hand,undefined);
+  const restoredGear=await post(gearPath,{revision:1,command:{kind:"equip",slot:"off_hand",itemId:"shield"}},a.token);
+  assert.equal(restoredGear.gear.revision,2);
+  await waitFor("re-equipped shield visible to peer",()=>visual(second,first.sessionId)?.revision===2&&visual(second,first.sessionId)?.slots.off_hand==="shield");
+  console.log("[PASS] saved starter gear, owner/peer visual synchronization and private bag omission");
+
   await waitFor("shared monster state", () => {
     const ids = Array.from(first.state.monsters.keys());
     return ids.length > 0 && ids.some(id => second.state.monsters.has(id));
@@ -241,6 +254,7 @@ async function main() {
   assert.equal(restored.state.players.get(restored.sessionId).job,"fighter");
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"variant_human");
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).modular.face,"heart");
+  await waitFor("saved equipment after reconnect",()=>visual(restored,restored.sessionId)?.revision===2&&visual(second,restored.sessionId)?.slots.off_hand==="shield");
   console.log("[PASS] reconnect and persisted position and appearance/race/class");
   await trialCombat(a,b);
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
