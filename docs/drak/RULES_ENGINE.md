@@ -34,3 +34,7 @@ Use a separate recovery timestamp for each actor and each action category. Initi
 ### Open decisions
 
 Final rules edition, score assignment, racial traits and variant-human feats, class features and subclasses, exact real-time timings, movement/reaction windows, death/recovery, monster defenses, spell slots/rests, threat, interrupts, PvP policy and save migrations remain undecided. Do not present draft mechanics as finished.
+
+## Phase 2: versioned Fighter profile
+
+New Fighter characters receive an independent version-1 profile generated on the server. Legacy characters keep a null profile; no automatic conversion. Draft standard array: STR 15, DEX 13, CON 14, INT 10, WIS 12, CHA 8. Draft Fighter saves STR/CON, d10 hit die, longsword, chain mail and shield. No racial score bonuses or feats. Level 1 profile: HP 12, AC 18, proficiency +2, attack +4, damage modifier +2. These values are preview-only and do not grant equipment or modify existing combat. Additive nullable database column; profile creation and authentication round-trip tested by CI. Rules profile levels 1–5 are separate from legacy progression until the encounter adapter and migration design are approved.
