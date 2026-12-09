@@ -31,3 +31,8 @@ export function resolveSecondWind(level:number,hp:number,maxHp:number,rng:Random
  const targetHp=applyHpDelta(hp,maxHp,die(10,rng)+level);
  return {targetHp,healing:targetHp-hp};
 }
+
+/** Temporary normal-world wolf rules match the existing practice encounter.
+ * HP and XP are deliberately left in the legacy scale until the migration.
+ */
+export const DRAK_WOLF={ac:12,affinity:"normal" as const,bonus:3,dice:{count:1,sides:4},modifier:1,recoveryMs:6000};
