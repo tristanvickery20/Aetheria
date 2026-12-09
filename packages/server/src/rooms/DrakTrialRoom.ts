@@ -1,6 +1,6 @@
 import { Room, Client } from "@colyseus/core";
 import { Schema, type } from "@colyseus/schema";
-import { readDrakProfile,readDrakGearJson,arenaDirection,arenaMove,DRAK_ARENA_PLAYER_SPEED,DRAK_ARENA_ENEMY_SPEED,type ArenaHero,type ArenaPhase,type ArenaPoint,type GearStateV1 } from "@game/shared";
+import { readDrakProfile,readDrakGearJson,arenaDirection,arenaMove,DRAK_ARENA_PLAYER_SPEED,DRAK_ARENA_ENEMY_SPEED,DRAK_BASIC_ATTACK_MS,DRAFT_RECOVERY_MS,type ArenaHero,type ArenaPhase,type ArenaPoint,type GearStateV1 } from "@game/shared";
 import { prisma } from "../db.js";
 import { verifyToken } from "../auth.js";
 import { DrakEncounter } from "../services/DrakEncounter.js";
@@ -32,7 +32,7 @@ export class DrakTrialRoom extends Room<TrialState> {
     this.maxClients=6;
     this.setState(new TrialState());
     // Deterministic server-only test dice; NEVER derived from join options.
-    this.encounter=new DrakEncounter(Date.now,this.fixture?()=>0.5:Math.random);
+    this.encounter=new DrakEncounter(Date.now,this.fixture?()=>0.5:Math.random,this.fixture?DRAFT_RECOVERY_MS:{...DRAFT_RECOVERY_MS,action:DRAK_BASIC_ATTACK_MS});
     this.unsubscribeGear=subscribeDrakGear((id,gear)=>this.updateGear(id,gear));
     this.encounter.addEnemy("training_target",this.fixture?{x:1,z:0}:{x:0,z:5},this.fixture?10:11,12);
     if(this.fixture)this.phase="active";
