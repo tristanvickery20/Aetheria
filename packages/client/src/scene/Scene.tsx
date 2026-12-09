@@ -1999,6 +1999,7 @@ const PlayerView = React.memo(function PlayerView({ room, p, self, selfRef, atta
         armorId={p.armor}
         drakGear={visualGear}
         isMoving={() => performance.now() - lastMoveAt.current < 200}
+        attackStamp={()=>attackPulses.get(p.id)??0}
         isAttacking={() => {
           const t = attackPulses.get(p.id);
           return !!t && performance.now() - t < 60;
