@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { parseAppearance, drakRaceName, JOBS, type JobId } from "@game/shared";
+import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, type JobId } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
 import { HeroModel } from "../scene/models/HeroModel";
 import { CharacterCreator } from "./CharacterCreator";
@@ -78,6 +78,8 @@ export function CharacterSelect() {
 
   const jobName = (job:string) => JOBS[job as JobId]?.name ?? job;
   const ap = selected ? parseAppearance(selected.appearance) : null;
+  const profile = selected?.drakProfile;
+  const derived = profile ? deriveFighterProfile(profile) : null;
   return (
     <main className="drak-select">
       <header className="drak-select-header">
@@ -119,7 +121,17 @@ export function CharacterSelect() {
             <DetailRow label="Class" value={jobName(selected.job)}/>
             <DetailRow label="Level" value={String(selected.level)}/>
             <DetailRow label="Location" value={selected.mapId}/>
-            {selected.job!=="fighter" && <p className="drak-select-note">Legacy playtest character. Your existing progression is preserved.</p>}
+            {profile && derived ? <div className="drak-select-note">
+              <strong>Drak rules preview · Level {profile.level}</strong>
+              <div className="grid grid-cols-3 gap-1 mt-2">
+                {ABILITIES.map(k=><span key={k} className="drak-frame p-1 text-center">{k.toUpperCase()} {profile.scores[k]}</span>)}
+              </div>
+              <DetailRow label="Preview HP" value={String(derived.maxHp)}/>
+              <DetailRow label="Preview AC" value={String(derived.ac)}/>
+              <DetailRow label="Proficiency" value={"+"+derived.proficiency}/>
+              <DetailRow label="Preview weapon" value={derived.weapon.name}/>
+              <p>Not active in live combat. Existing HP, equipment and level remain unchanged.</p>
+            </div> : <p className="drak-select-note">Legacy playtest character. Your existing progression is preserved.</p>}
           </> : <p className="drak-select-note">No character selected.</p>}
         </section>
       </div>
