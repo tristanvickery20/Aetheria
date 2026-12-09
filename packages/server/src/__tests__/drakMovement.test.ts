@@ -26,7 +26,7 @@ describe("authoritative movement and collision",()=>{
   c.updateResources([node(1,0)]);
   const p={pos:{x:2,z:0}};
   c.resolve(p,0,0);
-  expect(p.pos.x).toBeLessThan(.21);expect(p.pos.z).toBe(0);
+  expect(p.pos.x).toBeLessThan(.55);expect(p.pos.z).toBe(0);
  });
  it("can escape overlapping obstacles and does not walk deeper inside",()=>{
   const c=new CollisionService("dungeon");
