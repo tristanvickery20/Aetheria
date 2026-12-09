@@ -1,5 +1,5 @@
 import {afterEach,describe,it,expect,vi} from "vitest";
-import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,changeDrakGear,type GearStateV1} from "@game/shared";
+import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,DRAK_BASIC_ATTACK_MS,changeDrakGear,type GearStateV1} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {CombatService} from "../services/CombatService.js";
 function setup(){
@@ -28,14 +28,16 @@ describe("normal-world Fighter wolf bridge",()=>{
   expect(feedback).toHaveBeenLastCalledWith("a",{reason:"out_of_range"});
   expect(random).not.toHaveBeenCalled();p.pos.x=0;
   combat.handleAttack("a","w");expect(wolf.hp).toBe(53);
+  expect(feedback).toHaveBeenLastCalledWith("a",expect.objectContaining({natural:11,attackTotal:15,ac:12,remainingMs:1250}));
   combat.handleAttack("a","w");expect(wolf.hp).toBe(53);
   expect(feedback).toHaveBeenLastCalledWith("a",expect.objectContaining({reason:"action_recovering"}));
-  time+=6000;random.mockReturnValueOnce(0);combat.handleAttack("a","w");
+  time+=DRAK_BASIC_ATTACK_MS-1;combat.handleAttack("a","w");expect(wolf.hp).toBe(53);
+  time+=1;random.mockReturnValueOnce(0);combat.handleAttack("a","w");
   expect(wolf.hp).toBe(53);expect(feedback).toHaveBeenLastCalledWith("a",expect.objectContaining({hit:false}));
   combat.handleAttack("a","w");expect(wolf.hp).toBe(53);
-  time+=6000;setGear(makeDrakStarterGear("fighter","fighter_greatsword")!);
+  time+=DRAK_BASIC_ATTACK_MS;setGear(makeDrakStarterGear("fighter","fighter_greatsword")!);
   combat.handleAttack("a","w");expect(wolf.hp).toBe(43);
-  time+=6000;wolf.hp=1;combat.handleAttack("a","w");
+  time+=DRAK_BASIC_ATTACK_MS;wolf.hp=1;combat.handleAttack("a","w");
   expect(wolf.dead).toBe(true);expect(wolf.hp).toBe(0);
   combat.handleAttack("a","w");
   expect(grantExp).toHaveBeenCalledTimes(1);expect(dropLoot).toHaveBeenCalledTimes(1);
