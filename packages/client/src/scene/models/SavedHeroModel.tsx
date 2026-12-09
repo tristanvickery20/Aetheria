@@ -1,15 +1,15 @@
 import {useEffect,useRef,useState} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as THREE from "three";
-import {type Appearance} from "@game/shared";
+import {type Appearance,type GearStateV1} from "@game/shared";
 import {HeroModel} from "./HeroModel";
 import type {ModularActor,StudioMotion} from "./DrakModularActor";
 
-type Props=React.ComponentProps<typeof HeroModel>&{weaponId?:string;armorId?:string};
+type Props=React.ComponentProps<typeof HeroModel>&{weaponId?:string;armorId?:string;drakGear?:GearStateV1};
 /** Legacy remains the fallback while the modular model is loading or unavailable. */
 export function SavedHeroModel(props:Props){
   const ap=props.appearance?.modular;
-  const key=ap&&props.appearance?.race==="variant_human"?JSON.stringify([ap,props.weaponId??"",props.armorId??""]):"";
+  const key=ap&&props.appearance?.race==="variant_human"?JSON.stringify([ap,props.weaponId??"",props.armorId??"",props.drakGear?.slots,props.drakGear?.grip]):"";
   const [loaded,setLoaded]=useState<{key:string;actor:ModularActor}|null>(null);
   const latest=useRef(props);latest.current=props;
   const holder=useRef<THREE.Group>(null);
@@ -19,7 +19,7 @@ export function SavedHeroModel(props:Props){
     let cancelled=false,owned:ModularActor|undefined;
     setLoaded(null);motion.current="idle";actionUntil.current=0;
     if(!key||!ap)return;
-    import("./DrakModularActor").then(m=>m.buildModularActor(m.choiceForSavedAppearance(ap,props.weaponId,props.armorId))).then(actor=>{
+    import("./DrakModularActor").then(m=>m.buildModularActor(props.drakGear?m.choiceForDrakGear(ap,props.drakGear):m.choiceForSavedAppearance(ap,props.weaponId,props.armorId))).then(actor=>{
       if(cancelled){actor.dispose();return;}
       owned=actor;setLoaded({key,actor});
     }).catch(()=>{if(!cancelled)setLoaded(null);});
