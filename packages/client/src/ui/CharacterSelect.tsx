@@ -11,12 +11,14 @@ import { useT } from "../locales/useT";
 const MAX = 3;
 const CharacterStudio = lazy(()=>import("./DrakCharacterStudio"));
 const DrakInventory=lazy(()=>import("./DrakInventory"));
+const DrakPractice=lazy(()=>import("./DrakPractice"));
 
 export function CharacterSelect() {
   const t = useT();
   const { token, username, characters, setCharacters, selectCharacter, logout } = useStore();
   const [creating, setCreating] = useState(false);
   const [inventory,setInventory]=useState(false);
+  const [practice,setPractice]=useState(false);
   const [studio, setStudio] = useState<"preview"|"create"|null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -53,6 +55,7 @@ export function CharacterSelect() {
 
   const list = characters ?? [];
   const selected = list.find((c) => c.id === selectedId) ?? null;
+  if(practice&&selected?.drakGear&&selected.drakProfile&&token)return <Suspense fallback={<div className="drak-select">Loading Fighter practice…</div>}><DrakPractice key={selected.id} character={selected} token={token} onBack={()=>setPractice(false)}/></Suspense>;
   if(inventory&&selected?.drakGear&&selected.drakProfile&&token)return <Suspense fallback={<div className="drak-select">Loading inventory…</div>}><DrakInventory key={selected.id} character={selected} token={token} onClose={()=>setInventory(false)} onUpdate={gear=>setCharacters((useStore.getState().characters??[]).map(c=>c.id===selected.id?{...c,drakGear:gear}:c))}/></Suspense>;
 
   async function onDelete(id: string) {
@@ -152,7 +155,7 @@ export function CharacterSelect() {
         {err && <p role="alert" className="drak-select-error">{err}</p>}
         <button type="button" className="drak-select-play" disabled={!selected||busy} onClick={onPlay}>Enter game</button>
         <div className="drak-select-secondary">
-          {selected?.drakGear&&selected.drakProfile&&<button type="button" disabled={busy} onClick={()=>setInventory(true)}>Character &amp; inventory</button>}
+          {selected?.drakGear&&selected.drakProfile&&<><button type="button" disabled={busy} onClick={()=>setPractice(true)}>Fighter practice</button><button type="button" disabled={busy} onClick={()=>setInventory(true)}>Character &amp; inventory</button></>}
           <button type="button" disabled={busy} onClick={logout}>Log out</button>
           {selected && <button type="button" className="drak-select-delete" disabled={busy} onClick={()=>onDelete(selected.id)}>Delete character</button>}
         </div>
