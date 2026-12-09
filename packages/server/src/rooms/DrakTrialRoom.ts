@@ -70,7 +70,7 @@ export class DrakTrialRoom extends Room<TrialState> {
     if(this.phase!=="active")return;
     const snap=this.encounter.snapshot();
     if(snap.enemies.every(e=>e.hp<=0))this.phase="victory";
-    else if(snap.actors.length&&snap.actors.every(a=>a.hp<=0))this.phase="defeat";
+    else{const connected=new Set(Array.from(this.members.values(),m=>m.actorId));const active=snap.actors.filter(a=>connected.has(a.id));if(active.length&&active.every(a=>a.hp<=0))this.phase="defeat";}
   }
   private tickArena(dt:number){
     if(this.phase!=="active")return;
