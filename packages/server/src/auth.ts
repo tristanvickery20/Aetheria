@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
-import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, type JobId } from "@game/shared";
+import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
 
@@ -157,6 +157,7 @@ function summarizeCharacter(c: any) {
     level: c.level,
     mapId: c.mapId,
     appearance: c.appearance,
+    drakProfile: readDrakProfile(c.drakProfileJson),
     createdAt: c.createdAt,
   };
 }
@@ -405,7 +406,11 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
   if (jobId==="fighter" && (!appearance || typeof appearance!=="object" || !isDrakRace(appearance.race))) {
     return res.status(400).json({error:"Choose a valid Drak race"});
   }
-  const appearanceJson = JSON.stringify(parseAppearance(JSON.stringify(appearance??{})));
+  const cleanAppearance = parseAppearance(JSON.stringify(appearance??{}));
+  const appearanceJson = JSON.stringify(cleanAppearance);
+  // Never accept scores, gear or rules profiles from an untrusted client.
+  const drakProfileJson = jobId==="fighter" && cleanAppearance.race
+    ? JSON.stringify(createFighterProfile(cleanAppearance.race)) : null;
 
 
   const count = await prisma.character.count({ where: { userId: req.user.uid } });
@@ -432,6 +437,7 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
         atk: GAME_CONFIG.PLAYER_BASE_ATK,
         ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:{}),
         appearance: appearanceJson,
+        drakProfileJson,
         inventoryJson: starterInv,
       },
     });
