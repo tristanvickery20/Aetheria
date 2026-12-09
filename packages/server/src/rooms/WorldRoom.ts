@@ -2079,7 +2079,14 @@ export class WorldRoom extends Room<WorldState> {
         regen,
         this.state.weather,
       );
+      const attempted=Math.hypot(p.pos.x-preX,p.pos.z-preZ);
       if(moving&&!p.flying)this.collisionSvc.resolve(p,preX,preZ);
+      const traveled=Math.hypot(p.pos.x-preX,p.pos.z-preZ);
+      if(moving&&Math.hypot(intent!.mx,intent!.mz)>.25&&traveled<.015&&this.checkRateLimit(sid,"movement-block",1,1200)){
+        const reason=this.combatSvc.isStunned(p)?"status":attempted>.015?"obstacle":
+          Math.abs(preX)>=world-.02||Math.abs(preZ)>=world-.02?"boundary":"unknown";
+        this.clients.find(c=>c.sessionId===sid)?.send("movementBlock",{reason,x:Math.round(preX*10)/10,z:Math.round(preZ*10)/10});
+      }
       // portal check
       for (const portal of mapDef.portals) {
         if (Math.hypot(p.pos.x - portal.x, p.pos.z - portal.z) < 1.5) {
