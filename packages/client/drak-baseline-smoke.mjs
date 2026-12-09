@@ -46,6 +46,16 @@ async function account(suffix) {
     await assert.rejects(post("/api/auth/characters",{name,job:"warlock",appearance:{race:"elf"}},registered.token),/HTTP 400/);
     await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,hair:"unknown"}}},registered.token),/HTTP 400/);
   }
+  if(isFighter){
+    await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"elf"},starterId:"wizard_staff"},registered.token),/HTTP 400/);
+    const extra=await post("/api/auth/characters",{name:name+"_g",job:"fighter",appearance:{race:"elf"},starterId:"fighter_greatsword",drakGear:{bag:{plate:999}}},registered.token);
+    assert.equal(extra.character.drakGear.slots.main_hand,"greatsword");
+    assert.equal(extra.character.drakGear.grip,"two");
+    assert.equal(extra.character.drakGear.slots.off_hand,undefined);
+    assert.equal(extra.character.drakGear.bag.plate,undefined);
+    assert.equal(extra.character.drakProfile.equipment.weapon,"greatsword");
+    await assert.rejects(post("/api/auth/characters",{name:name+"_g",job:"fighter",appearance:{race:"elf"},starterId:"fighter_greatsword"},registered.token),/HTTP 409/);
+  }
   const created = await post("/api/auth/characters", isFighter?{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,weapon:"cheat"}},drakProfile:{scores:{str:999},level:5}}:{name}, registered.token);
   if(isFighter){
     assert.equal(created.character.job,"fighter");
@@ -54,6 +64,9 @@ async function account(suffix) {
     assert.equal(created.character.drakProfile.version,1);
     assert.equal(created.character.drakProfile.scores.str,15);
     assert.equal(created.character.drakProfile.level,1);
+    assert.equal(created.character.drakGear.slots.main_hand,"longsword");
+    assert.equal(created.character.drakGear.slots.off_hand,"shield");
+    assert.equal(created.character.drakGear.bag.handaxe,2);
   }
   assert.ok(created.character?.id, "character creation failed");
   const loggedIn = await post("/api/auth/login", { username: name, password });
@@ -61,7 +74,8 @@ async function account(suffix) {
   assert.ok(loggedIn.characters?.some(c => c.id === created.character.id), "saved character missing from login");
   assert.deepEqual(loggedIn.characters.find(c=>c.id===created.character.id).drakProfile,created.character.drakProfile);
   assert.equal(loggedIn.characters.find(c=>c.id===created.character.id).appearance,created.character.appearance);
-  if(!isFighter) assert.equal(created.character.drakProfile,null);
+  assert.deepEqual(loggedIn.characters.find(c=>c.id===created.character.id).drakGear,created.character.drakGear);
+  if(!isFighter){assert.equal(created.character.drakProfile,null);assert.equal(created.character.drakGear,null);}
   let token = loggedIn.token;
   if (process.env.DRAK_PREVIEW_INVITE) {
     assert.ok(loggedIn.refreshToken, "refresh token missing");
