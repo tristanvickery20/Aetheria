@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Room } from "colyseus.js";
-import { MONSTERS, MAPS, biomeAt, type Player, type WorldState, type MapId } from "@game/shared";
+import { joystickVector, MONSTERS, MAPS, biomeAt, type Player, type WorldState, type MapId } from "@game/shared";
 import { useStore } from "../store";
 import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
@@ -145,15 +145,12 @@ function VirtualJoystick() {
     let pointer: number | null = null;
     function move(x: number, y: number) {
       const r = base.getBoundingClientRect();
-      const radius = Math.max(16, r.width * 0.33);
+      const radius = Math.max(16, Math.min(r.width,r.height)*0.36);
       let dx = x-r.left-r.width/2, dy = y-r.top-r.height/2;
       const d=Math.hypot(dx,dy);
       if(d>radius){dx*=radius/d;dy*=radius/d;}
       knob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
-      const mag=Math.hypot(dx,dy)/radius;
-      const deadzone=0.12;
-      const scale=mag>deadzone?(mag-deadzone)/(1-deadzone)/mag:0;
-      window.dispatchEvent(new CustomEvent("virtual-stick",{detail:{x:dx/radius*scale,y:dy/radius*scale}}));
+      window.dispatchEvent(new CustomEvent("virtual-stick",{detail:joystickVector(dx,dy,radius)}));
     }
     function end() {
       pointer=null;
@@ -298,6 +295,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 {/* ── Utility row: shifted up on small screens to avoid overlapping Attack ── */}
       <div className="drak-utility-toggle" data-no-screen-joy><button type="button" className="drak-frame" onClick={()=>setUtilityOpen(v=>!v)} aria-expanded={utilityOpen}>Tools {utilityOpen?"−":"+"}</button></div>
       {utilityOpen && <div className="drak-utility drak-frame absolute flex flex-wrap gap-1.5 justify-end select-none touch-none" data-no-screen-joy>
+        <ActionBtn label="↺" name="Camera" hint="Recenter camera behind character" size="sm" onClick={()=>window.dispatchEvent(new Event("drak-camera-recenter"))}/>
         <ActionBtn
           label={me?.flying ? "🪂" : "🪽"} name={me?.flying ? t('touch.flyLand') : t('touch.fly')}
           hint={me?.flying ? t('touch.flyLandHint') : t('touch.flyHint')}
