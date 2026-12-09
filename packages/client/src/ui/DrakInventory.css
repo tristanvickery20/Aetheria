@@ -26,3 +26,6 @@
 @media(min-width:1300px){.di-attributes{grid-template-columns:repeat(6,1fr)}.di-items.grid{grid-template-columns:repeat(6,minmax(0,1fr))}.di-doll{grid-template-columns:82px minmax(0,1fr) 82px}}
 @media(max-width:900px){.di-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:0 0 auto}.di-sheet{grid-column:1/-1}.di-panel{overflow:visible}.di-doll{grid-template-columns:60px minmax(0,1fr) 60px}}
 @media(max-width:600px){.di-layout{display:flex;flex-direction:column}.di-doll{height:440px;min-height:440px;grid-template-columns:65px minmax(0,1fr) 65px}.di-items.grid{grid-template-columns:repeat(5,minmax(0,1fr))}.di-nav{gap:5px}.di-nav nav button{font-size:9px}.di-nav strong{font-size:11px}.di-panel{padding:8px}}
+.drak-world-inventory{position:absolute;inset:0;z-index:100;background:#100d0e;overflow:hidden;pointer-events:auto;touch-action:pan-y}
+.drak-world-inventory .di-screen{height:100%;box-sizing:border-box}
+.di-notice button{margin-left:5px;font:11px system-ui,sans-serif}
