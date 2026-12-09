@@ -14,6 +14,8 @@ import { useT } from "../locales/useT";
 export function HUD({ room }: { room: Room<WorldState> }) {
   const t = useT();
   const [, setTick] = useState(0);
+  const [block,setBlock]=useState<{reason:string;x:number;z:number;until:number}|null>(null);
+  useEffect(()=>room.onMessage("movementBlock",v=>{if(v&&typeof v.reason==="string"&&Number.isFinite(v.x)&&Number.isFinite(v.z))setBlock({...v,until:Date.now()+3000});}),[room]);
   // Mobile: shrink HUD card (still show all bars + pills — user expects to see them)
 
 
@@ -63,6 +65,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
       </div>
 
       <DrakCompass />
+      {block&&block.until>Date.now()&&<div className="drak-movement-block" role="status">{({status:"Movement restricted by status",obstacle:"Obstacle contact",boundary:"Map boundary",unknown:"Movement stalled"} as Record<string,string>)[block.reason]??"Movement stalled"} · {block.x}, {block.z}</div>}
       {/* World status chips */}
       <div className="absolute top-[76px] left-2 pointer-events-none select-none flex flex-col items-start gap-1 drak-world-status">
         <div className="flex gap-1 flex-wrap justify-end max-w-[8rem]">
