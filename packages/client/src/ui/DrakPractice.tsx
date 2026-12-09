@@ -11,7 +11,7 @@ const WS=(location.protocol==="https:"?"wss:":"ws:")+"//"+(import.meta.env.DEV?l
 type Pulse=Record<string,number>;
 const directions:Record<string,ArenaPoint>={w:{x:0,z:1},a:{x:1,z:0},s:{x:0,z:-1},d:{x:-1,z:0},arrowup:{x:0,z:1},arrowleft:{x:1,z:0},arrowdown:{x:0,z:-1},arrowright:{x:-1,z:0}};
 function Hero({actor,hero,enemy,pulses}:{actor:ArenaActor;hero:ArenaHero;enemy?:ArenaPoint;pulses:Pulse}){
- const group=useRef<THREE.Group>(null),moving=useRef(false);
+ const group=useRef<THREE.Group>(null),moving=useRef(false),initial=useRef<[number,number,number]>([actor.pos.x,0,actor.pos.z]);
  const appearance=parseAppearance(hero.appearance);
  useFrame((_,dt)=>{
    const g=group.current;if(!g)return;
@@ -21,12 +21,12 @@ function Hero({actor,hero,enemy,pulses}:{actor:ArenaActor;hero:ArenaHero;enemy?:
    else if(enemy&&actor.hp>0)g.rotation.y=Math.atan2(enemy.x-g.position.x,enemy.z-g.position.z);
    g.position.lerp(new THREE.Vector3(actor.pos.x,0,actor.pos.z),1-Math.exp(-dt*16));
  });
- return <group ref={group} position={[actor.pos.x,0,actor.pos.z]}><SavedHeroModel appearance={appearance} bodyColor={appearance.shirt} drakGear={hero.gear} isMoving={()=>moving.current} isDead={()=>actor.hp<=0} isAttacking={()=>performance.now()-(pulses[actor.id]??-10000)<100}/></group>;
+ return <group ref={group} position={initial.current}><SavedHeroModel appearance={appearance} bodyColor={appearance.shirt} drakGear={hero.gear} isMoving={()=>moving.current} isDead={()=>actor.hp<=0} isAttacking={()=>performance.now()-(pulses[actor.id]??-10000)<100}/></group>;
 }
 function Wolf({pos,target,dead,pulses}:{pos:ArenaPoint;target?:ArenaPoint;dead:boolean;pulses:Pulse}){
- const group=useRef<THREE.Group>(null),moving=useRef(false);
+ const group=useRef<THREE.Group>(null),moving=useRef(false),initial=useRef<[number,number,number]>([pos.x,0,pos.z]);
  useFrame((_,dt)=>{const g=group.current;if(!g)return;moving.current=Math.hypot(pos.x-g.position.x,pos.z-g.position.z)>.035;if(target)g.rotation.y=Math.atan2(target.x-g.position.x,target.z-g.position.z);g.position.lerp(new THREE.Vector3(pos.x,0,pos.z),1-Math.exp(-dt*16));});
- return <group ref={group} position={[pos.x,0,pos.z]}><WolfModel isMoving={()=>moving.current} isDead={()=>dead} isAttacking={()=>performance.now()-(pulses.wolf??-10000)<150}/></group>;
+ return <group ref={group} position={initial.current}><WolfModel isMoving={()=>moving.current} isDead={()=>dead} isAttacking={()=>performance.now()-(pulses.wolf??-10000)<150}/></group>;
 }
 function Camera({pos}:{pos:ArenaPoint}){
  useFrame(({camera},dt)=>{camera.position.lerp(new THREE.Vector3(pos.x,4.2,pos.z-6.5),1-Math.exp(-dt*7));camera.lookAt(pos.x,1,pos.z+2);});
@@ -44,11 +44,12 @@ export default function DrakPractice({character,token,onBack}:{character:Charact
    const client=new Client(WS),options={token,characterId:character.id};
    const r=join?await client.joinById(code.trim(),options):await client.create("drak_practice",options);
    if(!mounted.current){void r.leave();return;}
+   if(r.name!=="drak_practice"){void r.leave();throw Error("Not a Fighter practice room");}
    roomRef.current=r;setRoomCode(r.roomId);
    function apply(){try{const s=JSON.parse(r.state?.snapshotJson??"{}") as ArenaSnapshot;if(Array.isArray(s.actors)&&Array.isArray(s.heroes)){const a=s.actors.find(a=>a.id===character.id);if(a)seq.current=Math.max(seq.current,a.lastSeq);setSnapshot(s);}}catch{}}
    r.onStateChange(apply);
    r.onMessage("combatResult",v=>{if(!v.ok)record(messages[v.reason]??String(v.reason));});
-   r.onMessage("combatEvent",v=>{if(v.ability==="weapon_attack"){pulses.current[v.actorId]=performance.now();record((v.actorId===character.id?"You":"Ally")+" rolled "+v.attackTotal+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical!":""):" · Miss"));}else record((v.actorId===character.id?"You":"Ally")+" recovered "+v.healing+" HP");});
+   r.onMessage("combatEvent",v=>{if(v.ability==="weapon_attack"){pulses.current[v.actorId]=performance.now();record((v.actorId===character.id?"You":"Ally")+" rolled "+v.natural+" → "+v.attackTotal+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical!":""):" · Miss"));}else record((v.actorId===character.id?"You":"Ally")+" recovered "+v.healing+" HP");});
    r.onMessage("enemyEvent",v=>{pulses.current.wolf=performance.now();record("Wolf rolled "+v.attackTotal+" vs AC "+v.ac+(v.hit?" · "+v.damage+" damage":" · Miss"));});
    r.onLeave(()=>{if(mounted.current&&roomRef.current===r){roomRef.current=null;setSnapshot(null);setRoomCode("");setError("Disconnected. Start or join another practice room.");}});
    apply();
