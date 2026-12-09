@@ -6,6 +6,8 @@ import type {FighterProfileV1} from "./drakCharacter.js";
  * positions, recovery and randomness; these helpers never own a second actor,
  * inventory, timer or persistent record. */
 export const DRAK_MELEE_REACH=2.5;
+// Real-time basic attacks, separate from draft tabletop-derived ability recovery.
+export const DRAK_BASIC_ATTACK_MS=1250;
 export function fighterAttackBonus(profile:FighterProfileV1,gear:GearStateV1){
  return deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand")?.attackBonus??testModifier(profile.scores.str,profile.level,true);
 }
