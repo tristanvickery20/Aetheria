@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
-import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, type JobId } from "@game/shared";
+import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
 
@@ -461,6 +461,33 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
     const friendly = String(e?.code) === "P2002" ? "name already taken" : "failed to create character";
     res.status(500).json({ error: friendly });
   }
+});
+
+// Separate Drak equipment sandbox. Legacy WorldRoom never reads or writes
+// this column. Future playable Drak rooms must coordinate mutations with
+// combat state before this API is allowed during encounters.
+authRouter.get("/characters/:id/drak-gear", authMiddleware, async (req: any,res)=>{
+  const c=await prisma.character.findFirst({where:{id:req.params.id,userId:req.user.uid},select:{drakGearJson:true}});
+  if(!c)return res.status(404).json({error:"Character not found"});
+  const gear=readDrakGearJson(c.drakGearJson);
+  if(!gear)return res.status(409).json({error:"Character has no valid Drak gear"});
+  res.json({gear});
+});
+authRouter.post("/characters/:id/drak-gear", authMiddleware, async (req: any,res)=>{
+  const c=await prisma.character.findFirst({where:{id:req.params.id,userId:req.user.uid},select:{drakGearJson:true}});
+  if(!c)return res.status(404).json({error:"Character not found"});
+  const gear=readDrakGearJson(c.drakGearJson);
+  if(!gear)return res.status(409).json({error:"Character has no valid Drak gear"});
+  const result=changeDrakGear(gear,req.body?.revision,req.body?.command);
+  if(!result.ok)return res.status(result.reason==="stale_revision"?409:400).json({error:result.reason,gear});
+  // Atomic compare-and-swap against the exact saved JSON, not merely
+  // a prior read. Two requests using the same revision cannot both win.
+  const updated=await prisma.character.updateMany({
+    where:{id:req.params.id,userId:req.user.uid,drakGearJson:c.drakGearJson},
+    data:{drakGearJson:JSON.stringify(result.state)}
+  });
+  if(updated.count!==1)return res.status(409).json({error:"stale_revision"});
+  res.json({gear:result.state});
 });
 
 // List mailbox by character name
