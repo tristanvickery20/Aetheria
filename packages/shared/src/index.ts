@@ -21,3 +21,4 @@ export * from "./drakStarterGear.js";
 export * from "./drakArena.js";
 export * as drakTerrain from "./drakTerrain.js";
 export * from "./drakControls.js";
+export * from "./drakCombat.js";
