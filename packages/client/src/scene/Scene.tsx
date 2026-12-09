@@ -28,6 +28,7 @@ import { RoundedBox } from "@react-three/drei";
 import { RoundLimb, RoundTorso, RoundHead, RoundSpike } from "./models/organicPrimitives";
 import { toonGradient } from "./materials";
 import { HeroModel } from "./models/HeroModel";
+import { SavedHeroModel } from "./models/SavedHeroModel";
 import { npcAppearance } from "./models/npcAppearance";
 import { NpcRoleProps, roleFromNpcId, appearanceForRole } from "./models/NpcRoleProps";
 import { SlimeModel } from "./models/SlimeModel";
@@ -2191,9 +2192,11 @@ const PlayerView = React.memo(function PlayerView({ p, self, selfRef, attackPuls
         getTurnRate={() => turnRate.current}
       >
       <group position={[0, p.mounted && p.petKind ? (p.petKind === "cow" ? 1.0 : p.petKind === "pig" ? 0.7 : 0.5) : 0, 0]}>
-      <HeroModel
+      <SavedHeroModel
         bodyColor={bodyColor}
         appearance={appearance}
+        weaponId={p.weapon}
+        armorId={p.armor}
         isMoving={() => performance.now() - lastMoveAt.current < 200}
         isAttacking={() => {
           const t = attackPulses.get(p.id);
@@ -2207,7 +2210,7 @@ const PlayerView = React.memo(function PlayerView({ p, self, selfRef, attackPuls
         hasWeapon={() => !!p.weapon}
         isFlying={() => p.flying}
       />
-      {!p.dead && <PlayerJobProps job={p.job} hasWeapon={!!p.weapon} />}
+      {!p.dead && !appearance.modular && <PlayerJobProps job={p.job} hasWeapon={!!p.weapon} />}
       </group>
       </FlyLift>
       <Billboard y={2.1}>
