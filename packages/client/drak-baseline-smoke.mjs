@@ -188,9 +188,10 @@ async function trialCombat(a,b) {
   await waitFor("shared enemy death",()=>enemy(rejoined)?.hp===0&&enemy(second)?.hp===0);
   assert.equal((await command(rejoined,{seq:4,ability:"weapon_attack",targetId:"training_target"})).reason,"invalid_target");
   console.log("[PASS] trial room: authenticated ownership, shared damage, recovery, healing, replay and reconnect retention");
+  return bId;
 }
 
-async function practiceCombat(a,b) {
+async function practiceCombat(a,b,bId) {
   const clientA=new Client(WS),clientB=new Client(WS);
   const first=await clientA.create("drak_practice",{token:a.token,characterId:a.characterId});
   rooms.add(first);
@@ -199,6 +200,10 @@ async function practiceCombat(a,b) {
   const enemy=room=>snap(room).enemies?.[0];
   await waitFor("practice ready",()=>snap(first).phase==="ready"&&actor(first));
   await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:a.characterId}));
+  const peer=await clientB.joinById(first.roomId,{token:b.token,characterId:bId});
+  rooms.add(peer);
+  peer.onMessage("combatEvent",()=>{});peer.onMessage("enemyEvent",()=>{});
+  await waitFor("practice peer",()=>snap(peer).actors?.length===2&&snap(first).connectedActorIds?.length===2);
   assert.equal(actor(first).hp,actor(first).maxHp);
   assert.equal(snap(first).heroes[0].gear.bag.handaxe,undefined);
   const results=[],events=[];
@@ -217,6 +222,7 @@ async function practiceCombat(a,b) {
   first.send("move",{x:0,z:0});
   await waitFor("bounded authoritative movement",()=>actor(first).pos.z>initial.z+1);
   assert.ok(actor(first).pos.z<initial.z+5);
+  await waitFor("peer sees authoritative movement",()=>actor(peer)?.pos.z>initial.z+1);
   await waitFor("wolf chases fighter",()=>enemy(first).pos.z<4);
   await waitFor("wolf melee reach",()=>Math.hypot(enemy(first).pos.x-actor(first).pos.x,enemy(first).pos.z-actor(first).pos.z)<=2.5);
   first.send("combat",{seq:2,ability:"weapon_attack",targetId:"training_target",damage:9999});
@@ -224,7 +230,9 @@ async function practiceCombat(a,b) {
   assert.equal(results[1].ok,true);
   assert.ok(results[1].natural>=1&&results[1].natural<=20);
   assert.ok(results[1].damage<=11);
+  await waitFor("peer sees same wolf HP",()=>enemy(peer)?.hp===enemy(first)?.hp);
   if(!results[1].killed)await waitFor("wolf authoritative counterattack",()=>events.length>0);
+  await peer.leave();rooms.delete(peer);
   await first.leave();rooms.delete(first);
   console.log("[PASS] hosted practice room: private authentication, input validation, movement, enemy pursuit and real dice");
 }
@@ -302,8 +310,8 @@ async function main() {
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).modular.face,"heart");
   await waitFor("saved equipment after reconnect",()=>visual(restored,restored.sessionId)?.revision===2&&visual(second,restored.sessionId)?.slots.off_hand==="shield");
   console.log("[PASS] reconnect and persisted position and appearance/race/class");
-  await trialCombat(a,b);
-  await practiceCombat(a,b);
+  const bId=await trialCombat(a,b);
+  await practiceCombat(a,b,bId);
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
 }
 
