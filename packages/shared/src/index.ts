@@ -17,3 +17,4 @@ export * from "./events.js";
 export * from "./drakRules.js";
 export * from "./drakCharacter.js";
 export * from "./drakEquipment.js";
+export * from "./drakStarterGear.js";
