@@ -1,7 +1,7 @@
 import {
   attackRoll, rollDamage, applyDamageAffinity, applyHpDelta, spendAction,
-  freshEconomy, deriveFighterProfile, readDrakProfile, die,
-  type FighterProfileV1, type EconomyState, type RandomSource, type DamageAffinity,
+  freshEconomy, readDrakProfile, die, maximumHitPoints, deriveDrakArmor, deriveDrakWeapon, drakItem, readDrakGear, abilityModifier, testModifier,
+  type FighterProfileV1, type GearStateV1, type Dice, type EconomyState, type RandomSource, type DamageAffinity,
   type ActionKind, type RecoveryConfig, DRAFT_RECOVERY_MS,
 } from "@game/shared";
 
@@ -12,15 +12,15 @@ import {
 export type DrakPosition = { x:number; z:number };
 export type FighterAbility = "weapon_attack" | "second_wind";
 type Actor = {
-  id:string; ownerId:string; profile:FighterProfileV1; pos:DrakPosition;
+  id:string; ownerId:string; profile:FighterProfileV1; gear:GearStateV1; pos:DrakPosition;
   hp:number; maxHp:number; economy:EconomyState; secondWind:number;
   cooldowns:Record<FighterAbility,number>; lastSeq:number;
 };
 type Enemy = {
-  id:string; pos:DrakPosition; hp:number; maxHp:number; ac:number; affinity:DamageAffinity;
+  id:string; pos:DrakPosition; hp:number; maxHp:number; ac:number; affinity:DamageAffinity; nextAttackAt:number;
 };
 export type CombatRequest={seq:number;ability:FighterAbility;targetId?:string};
-export type RejectReason="invalid_request"|"unauthorized"|"replay"|"dead"|"invalid_target"|"out_of_range"|"action_recovering"|"cooldown"|"no_charges"|"full_health";
+export type RejectReason="invalid_request"|"unauthorized"|"replay"|"dead"|"invalid_target"|"out_of_range"|"action_recovering"|"cooldown"|"no_charges"|"full_health"|"unsupported_weapon";
 export type CombatResult=
   | {ok:false;reason:RejectReason;remainingMs?:number}
   | {ok:true;actorId:string;ability:FighterAbility;targetId:string;hit:boolean;critical:boolean;damage:number;healing:number;targetHp:number;killed:boolean;natural?:number;attackTotal?:number};
@@ -45,18 +45,49 @@ export class DrakEncounter {
     this.lastTime=Math.max(this.lastTime,time);
     return this.lastTime;
   }
-  addFighter(id:string,ownerId:string,profile:FighterProfileV1,pos:DrakPosition){
+  addFighter(id:string,ownerId:string,profile:FighterProfileV1,gear:GearStateV1,pos:DrakPosition){
     if(!id||!ownerId||this.actors.has(id)||this.enemies.has(id)||!validPos(pos))throw new Error("invalid actor");
     const clean=readDrakProfile(JSON.stringify(profile));
     if(!clean)throw new Error("invalid profile");
-    const d=deriveFighterProfile(clean);
-    this.actors.set(id,{id,ownerId,profile:clean,pos:{...pos},hp:d.maxHp,maxHp:d.maxHp,
+    const saved=readDrakGear(gear);
+    if(!saved)throw new Error("valid saved gear required");
+    const maxHp=maximumHitPoints(clean.level,10,clean.scores.con);
+    this.actors.set(id,{id,ownerId,profile:clean,gear:saved,pos:{...pos},hp:maxHp,maxHp,
       economy:freshEconomy(),secondWind:1,cooldowns:{weapon_attack:0,second_wind:0},lastSeq:0});
   }
   addEnemy(id:string,pos:DrakPosition,hp:number,ac:number,affinity:DamageAffinity="normal"){
     if(!id||this.actors.has(id)||this.enemies.has(id)||!validPos(pos)||!validInt(hp,1,1000000)||!validInt(ac,0,100)||
       !["normal","resistant","vulnerable","immune"].includes(affinity))throw new Error("invalid enemy");
-    this.enemies.set(id,{id,pos:{...pos},hp,maxHp:hp,ac,affinity});
+    this.enemies.set(id,{id,pos:{...pos},hp,maxHp:hp,ac,affinity,nextAttackAt:0});
+  }
+  /** Only confirmed server/database snapshots may replace the current gear.
+   * No client request can inject stats or a gear object into resolve().
+   */
+  updateGear(id:string,gear:GearStateV1):boolean{
+    const a=this.actors.get(id),clean=readDrakGear(gear);
+    if(!a||!clean||clean.revision<=a.gear.revision)return false;
+    a.gear=clean;return true;
+  }
+  private armor(a:Actor){return deriveDrakArmor(a.gear,"fighter",a.profile.scores);}
+  private weapon(a:Actor){
+    return deriveDrakWeapon(a.gear,"fighter",a.profile.scores,a.profile.level,"main_hand");
+  }
+  /** Authoritative enemy AI entry point (not a client message). Range and
+   * cooldown are server-side; a miss still consumes the enemy's action.
+   * The caller supplies trusted enemy attack definitions, never client data.
+   */
+  enemyAttack(enemyId:string,targetId:string,attack:{bonus:number;dice:Dice;modifier:number;range:number;recoveryMs:number}){
+    const e=this.enemies.get(enemyId),a=this.actors.get(targetId);
+    if(!e||!a||e.hp<=0||a.hp<=0)return null;
+    if(!validInt(attack.bonus,-100,100)||!validInt(attack.modifier,-100,100)||!validInt(attack.dice.count,1,50)||!validInt(attack.dice.sides,2,100)||!Number.isFinite(attack.range)||attack.range<=0||!validInt(attack.recoveryMs,1,60000))throw new Error("invalid enemy attack definition");
+    const now=this.now();
+    if(e.nextAttackAt>now||Math.hypot(e.pos.x-a.pos.x,e.pos.z-a.pos.z)>attack.range)return null;
+    const ac=this.armor(a).ac;
+    const roll=attackRoll(attack.bonus,ac,"normal",this.rng);
+    const raw=roll.hit?rollDamage(attack.dice,attack.modifier,roll.critical,this.rng).total:0;
+    const hp=applyHpDelta(a.hp,a.maxHp,-raw),damage=a.hp-hp;
+    e.nextAttackAt=now+attack.recoveryMs;a.hp=hp;
+    return {enemyId,targetId,ac,natural:roll.natural,attackTotal:roll.total,hit:roll.hit,critical:roll.critical,damage,targetHp:hp,killed:hp===0};
   }
   /** Called only by authoritative movement/damage services, never directly by a client. */
   moveActor(id:string,pos:DrakPosition){
@@ -72,7 +103,7 @@ export class DrakEncounter {
   snapshot(){
     return {
       actors:Array.from(this.actors.values(),a=>({id:a.id,hp:a.hp,maxHp:a.maxHp,pos:{...a.pos},economy:{...a.economy},
-        cooldowns:{...a.cooldowns},secondWind:a.secondWind,lastSeq:a.lastSeq})),
+        cooldowns:{...a.cooldowns},secondWind:a.secondWind,lastSeq:a.lastSeq,gearRevision:a.gear.revision,ac:this.armor(a).ac,weaponId:this.weapon(a)?.id??null,attackBonus:this.weapon(a)?.attackBonus??testModifier(a.profile.scores.str,a.profile.level,true)})),
       enemies:Array.from(this.enemies.values(),e=>({id:e.id,hp:e.hp,maxHp:e.maxHp,pos:{...e.pos},ac:e.ac})),
     };
   }
@@ -89,14 +120,18 @@ export class DrakEncounter {
     a.lastSeq=r.seq;
     if(a.hp<=0)return deny("dead");
     const ability=r.ability, now=this.now();
-    const d=deriveFighterProfile(a.profile);
+    const weapon=this.weapon(a),item=drakItem(weapon?.id);
     const kind:ActionKind=ability==="weapon_attack"?"action":"bonus";
     let enemy:Enemy|undefined;
     if(ability==="weapon_attack"){
       if(typeof r.targetId!=="string")return deny("invalid_target");
       enemy=this.enemies.get(r.targetId);
       if(!enemy||enemy.hp<=0)return deny("invalid_target");
-      if(Math.hypot(enemy.pos.x-a.pos.x,enemy.pos.z-a.pos.z)>d.weapon.range)return deny("out_of_range");
+      // Ranged ammo and thrown attacks need an atomic inventory spend; do
+      // not pretend free ammunition is an implemented survival mechanic.
+      if(item?.kind==="weapon"&&item.mode==="ranged")return deny("unsupported_weapon");
+      const range=2.5; // provisional game-unit melee reach
+      if(Math.hypot(enemy.pos.x-a.pos.x,enemy.pos.z-a.pos.z)>range)return deny("out_of_range");
     }else{
       if(r.targetId!==undefined&&r.targetId!==a.id)return deny("invalid_target");
       if(a.secondWind<=0)return deny("no_charges");
@@ -109,8 +144,10 @@ export class DrakEncounter {
     // No async boundaries: calculate all effects before changing HP, charges
     // or recovery. A valid miss spends the action; invalid attempts do not.
     if(enemy){
-      const roll=attackRoll(d.attackBonus,enemy.ac,"normal",this.rng);
-      const raw=roll.hit?rollDamage(d.weapon.dice,d.damageModifier,roll.critical,this.rng).total:0;
+      const bonus=weapon?.attackBonus??testModifier(a.profile.scores.str,a.profile.level,true);
+      const roll=attackRoll(bonus,enemy.ac,"normal",this.rng);
+      // 2014 unarmed strikes deal flat 1 + STR, not a fictional weapon die.
+      const raw=roll.hit?(weapon?rollDamage(weapon.dice,weapon.damageModifier,roll.critical,this.rng).total:Math.max(0,1+abilityModifier(a.profile.scores.str))):0;
       const amount=applyDamageAffinity(raw,enemy.affinity);
       const hp=applyHpDelta(enemy.hp,enemy.maxHp,-amount);
       const damage=enemy.hp-hp;
