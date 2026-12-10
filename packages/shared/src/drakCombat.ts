@@ -60,3 +60,17 @@ export function drakEnemyAttack(kind:string,legacyAttack:number){
  if(legacyAttack<=25)return {bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000};
  return {bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000};
 }
+
+/** Compressed real-time rest durations for the private preview. */
+export const DRAK_SHORT_REST_MS=20000;
+export const DRAK_LONG_REST_MS=60000;
+export const DRAK_LONG_REST_INTERVAL_MS=480000;
+export type DrakRestKind="short"|"long";
+export type FighterRestResources={secondWindSpent:boolean;hitDiceSpent:number};
+export function resolveFighterRest(profile:FighterProfileV1,hp:number,maxHp:number,resources:FighterRestResources,kind:DrakRestKind,rng:RandomSource){
+ if(hp<=0)throw Error("cannot rest while dead");
+ if(kind==="long")return {hp:maxHp,secondWindSpent:false,hitDiceSpent:Math.max(0,resources.hitDiceSpent-Math.max(1,Math.floor(profile.level/2)))};
+ // Automatically spend at most one available hit die when injured.
+ const spend=hp<maxHp&&resources.hitDiceSpent<profile.level;
+ return {hp:spend?applyHpDelta(hp,maxHp,Math.max(0,die(10,rng)+abilityModifier(profile.scores.con))):hp,secondWindSpent:false,hitDiceSpent:resources.hitDiceSpent+(spend?1:0)};
+}
