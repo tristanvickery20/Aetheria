@@ -39,7 +39,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
-      if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      if (!job || me?.drakRulesLevel || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
       // Layout-independent: derive digit from e.code ("Digit1"..."Digit9")
       const codeMatch = e.code.match(/^Digit(\d)$/);
       const n = codeMatch ? parseInt(codeMatch[1], 10) : parseInt(e.key, 10);
@@ -73,7 +73,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
 
   return <div className="drak-slot-row" aria-label="Ability slots">
     {Array.from({length:12},(_,idx) => {
-      const skill = job.skills.find(s=>s.hotkey===idx+1);
+      const skill = me.drakRulesLevel?undefined:job.skills.find(s=>s.hotkey===idx+1);
       if(!skill) return <button type="button" key={idx} disabled className="drak-slot drak-empty" title="Unassigned ability slot"><span className="drak-slot-key">{idx+1}</span></button>;
       const last=lastCastRef.current.get(skill.id) ?? -Infinity;
       const remaining=Math.max(0,skill.cooldownMs-(performance.now()-last));
