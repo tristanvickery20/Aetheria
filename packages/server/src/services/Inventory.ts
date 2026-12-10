@@ -140,7 +140,17 @@ export class Inventory {
       this.callbacks.sendToClient(sid, "system", { text: "🪨 อัญเชิญกลับหมู่บ้าน" });
       this.callbacks.sendToClient(sid, "recallCooldown", { until: now + cdMs });
     }
-    if (def.hpRestore) p.hp = Math.min(p.maxHp, p.hp + def.hpRestore);
+    if (def.hpRestore) {
+      if(!p.drakRulesLevel)p.hp=Math.min(p.maxHp,p.hp+def.hpRestore);
+      else if(stack.itemId==="hp_potion"){
+        // Existing supplies remain available, but use D&D-sized healing.
+        const now=Date.now(),key="drak-potion:"+sid;
+        if(p.hp>=p.maxHp||now-(this.lastAttack.get(key)??0)<6000)return;
+        this.lastAttack.set(key,now);
+        p.hp=Math.min(p.maxHp,p.hp+2+Math.floor(Math.random()*4)+1+Math.floor(Math.random()*4)+1);
+      }
+      // Food and seasonal drinks retain nutrition, not legacy HP restoration.
+    }
     if (def.mpRestore) p.mp = Math.min(p.maxMp, p.mp + def.mpRestore);
     if (def.hungerRestore) p.hunger = Math.min(100, p.hunger + def.hungerRestore);
     if (def.thirstRestore) p.thirst = Math.min(100, p.thirst + def.thirstRestore);
