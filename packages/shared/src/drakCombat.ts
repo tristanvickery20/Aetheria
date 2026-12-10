@@ -1,4 +1,4 @@
-import {abilityModifier,attackRoll,rollDamage,applyDamageAffinity,testModifier,die,applyHpDelta,type Dice,type RandomSource,type DamageAffinity,type RollMode} from "./drakRules.js";
+import {abilityModifier,attackRoll,rollDamage,applyDamageAffinity,testModifier,die,applyHpDelta,maximumHitPoints,type Dice,type RandomSource,type DamageAffinity,type RollMode} from "./drakRules.js";
 import {deriveDrakWeapon,deriveDrakArmor,drakItem,type GearStateV1} from "./drakEquipment.js";
 import type {FighterProfileV1} from "./drakCharacter.js";
 
@@ -37,4 +37,28 @@ export function resolveSecondWind(level:number,hp:number,maxHp:number,rng:Random
 /** Temporary normal-world wolf rules match the existing practice encounter.
  * HP and XP are deliberately left in the legacy scale until the migration.
  */
-export const DRAK_WOLF={ac:12,affinity:"normal" as const,bonus:3,dice:{count:1,sides:4},modifier:1,recoveryMs:6000};
+export const DRAK_WOLF={hp:11,ac:12,affinity:"normal" as const,bonus:3,dice:{count:1,sides:4},modifier:1,recoveryMs:6000};
+
+/** V1 persists HP in the same Character.hp/maxHp fields, never a shadow HP pool.
+ * Migration preserves the fraction of health remaining, rounding living heroes
+ * up to at least 1. Zero remains zero; respawn is a separate lifecycle event.
+ */
+export const DRAK_HEALTH_VERSION=1;
+export function fighterMaxHp(profile:FighterProfileV1){return maximumHitPoints(profile.level,10,profile.scores.con);}
+export function restoreFighterHealth(profile:FighterProfileV1,saved:{hp:number;maxHp:number;version:number}){
+ const maxHp=fighterMaxHp(profile);
+ if(saved.version!==0&&saved.version!==DRAK_HEALTH_VERSION)throw Error("unsupported Fighter health version");
+ if(!Number.isFinite(saved.hp)||!Number.isFinite(saved.maxHp)||saved.maxHp<=0)throw Error("invalid saved health");
+ const hp=saved.hp<=0?0:saved.version===0?Math.min(maxHp,Math.max(1,Math.ceil(saved.hp/saved.maxHp*maxHp))):Math.min(maxHp,Math.max(1,Math.floor(saved.hp)));
+ return {hp,maxHp,version:DRAK_HEALTH_VERSION};
+}
+/** Transitional enemy damage tiers, not canonical creature stat blocks.
+ * Keep danger proportional without importing the legacy 100+ damage scale.
+ */
+export function drakEnemyAttack(kind:string,legacyAttack:number){
+ if(kind==="wolf")return DRAK_WOLF;
+ if(legacyAttack<=5)return {bonus:2,dice:{count:1,sides:4},modifier:0,recoveryMs:4000};
+ if(legacyAttack<=12)return {bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000};
+ if(legacyAttack<=25)return {bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000};
+ return {bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000};
+}
