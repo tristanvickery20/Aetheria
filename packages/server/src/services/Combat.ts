@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_BASIC_ATTACK_MS,DRAK_WOLF,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterMaxHp,fighterArmorClass,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -104,6 +104,8 @@ export class Combat {
   }
 
   recalcStats(p: Player, fullHeal = false) {
+    const fighter=this.callbacks.fighterContext?.(p);
+    if(fighter){p.maxHp=fighterMaxHp(fighter.profile);p.hp=Math.max(0,Math.min(p.maxHp,p.hp));p.drakArmorClass=fighterArmorClass(fighter.profile,fighter.gear);p.drakRulesLevel=fighter.profile.level;return;}
     const job = JOBS[p.job as JobId] ?? JOBS.novice;
     const d = derived({ str: p.str, agi: p.agi, vit: p.vit, int: p.int, dex: p.dex, luk: p.luk }, p.level);
     const baseHp = GAME_CONFIG.PLAYER_BASE_HP + job.hpPerLevel * (p.level - 1);
@@ -194,6 +196,7 @@ export class Combat {
     const attacker = this.state.players.get(attackerId);
     if (!attacker || attacker.dead) return;
     if (this.isStunned(attacker)) return;
+    if(this.callbacks.fighterContext?.(attacker)){this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"legacy_skill_unavailable"});return;}
     // Legacy direct-target skills must not bypass the migrated wolf action.
     if(targetId&&this.state.monsters.get(targetId)?.kind==="wolf"&&this.callbacks.fighterContext?.(attacker)){
       this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"use_weapon_attack"});return;
