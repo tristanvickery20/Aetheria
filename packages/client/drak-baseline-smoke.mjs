@@ -253,6 +253,9 @@ async function main() {
     first.state.players.get(second.sessionId)?.name === b.name &&
     second.state.players.get(first.sessionId)?.name === a.name);
   assert.equal(first.state.players.get(first.sessionId).job,"fighter");
+  assert.equal(first.state.players.get(first.sessionId).maxHp,12);
+  assert.equal(first.state.players.get(first.sessionId).drakRulesLevel,1);
+  assert.equal(first.state.players.get(first.sessionId).drakArmorClass,18);
   assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).race,"variant_human");
   assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).modular.hair,"long_braid");
   console.log("[PASS] valid Fighter/race creation, modular appearance saved and replicated, invalid requests rejected");
@@ -264,10 +267,12 @@ async function main() {
   assert.equal(change.gear.bag.shield,1);
   await waitFor("unequip replicated to owner and peer",()=>visual(first,first.sessionId)?.revision===1&&visual(second,first.sessionId)?.revision===1);
   assert.equal(visual(second,first.sessionId).slots.off_hand,undefined);
+  await waitFor("shield unequip updates real AC",()=>first.state.players.get(first.sessionId).drakArmorClass===16);
   const restoredGear=await post(gearPath,{revision:1,command:{kind:"equip",slot:"off_hand",itemId:"shield"}},a.token);
   assert.equal(restoredGear.gear.revision,2);
   await waitFor("re-equipped shield visible to peer",()=>visual(second,first.sessionId)?.revision===2&&visual(second,first.sessionId)?.slots.off_hand==="shield");
-  console.log("[PASS] saved starter gear, owner/peer visual synchronization and private bag omission");
+  await waitFor("shield re-equip updates real AC",()=>first.state.players.get(first.sessionId).drakArmorClass===18);
+  console.log("[PASS] saved starter gear, owner/peer visual synchronization, live AC and private bag omission");
 
   await waitFor("shared monster state", () => {
     const ids = Array.from(first.state.monsters.keys());
@@ -306,6 +311,8 @@ async function main() {
   assert.ok(distance(saved, stopped) < 1, "position did not persist on reconnect");
   await waitFor("rejoined player visible to peer", () => second.state.players.get(restored.sessionId)?.name === a.name);
   assert.equal(restored.state.players.get(restored.sessionId).job,"fighter");
+  assert.equal(restored.state.players.get(restored.sessionId).maxHp,12);
+  assert.equal(restored.state.players.get(restored.sessionId).drakArmorClass,18);
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"variant_human");
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).modular.face,"heart");
   await waitFor("saved equipment after reconnect",()=>visual(restored,restored.sessionId)?.revision===2&&visual(second,restored.sessionId)?.slots.off_hand==="shield");
