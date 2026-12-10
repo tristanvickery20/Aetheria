@@ -5,7 +5,7 @@ import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
 import {publishDrakGear} from "./services/DrakGearUpdates.js";
-import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
+import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, fighterMaxHp,DRAK_HEALTH_VERSION,readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
 
@@ -426,6 +426,7 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
     ? JSON.stringify(createFighterProfile(cleanAppearance.race,selectedStarter)) : null;
 
 
+  const profile=readDrakProfile(drakProfileJson);
   const count = await prisma.character.count({ where: { userId: req.user.uid } });
   if (count >= MAX_CHARACTERS_PER_USER) {
     return res.status(400).json({ error: `max ${MAX_CHARACTERS_PER_USER} characters` });
@@ -445,8 +446,9 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
         userId: req.user.uid,
         name,
         job: jobId,
-        hp: GAME_CONFIG.PLAYER_BASE_HP,
-        maxHp: GAME_CONFIG.PLAYER_BASE_HP,
+        hp: profile?fighterMaxHp(profile):GAME_CONFIG.PLAYER_BASE_HP,
+        maxHp: profile?fighterMaxHp(profile):GAME_CONFIG.PLAYER_BASE_HP,
+        drakHealthVersion:profile?DRAK_HEALTH_VERSION:0,
         atk: GAME_CONFIG.PLAYER_BASE_ATK,
         ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:{}),
         appearance: appearanceJson,
