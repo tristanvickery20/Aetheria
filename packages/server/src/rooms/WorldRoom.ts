@@ -1300,7 +1300,7 @@ export class WorldRoom extends Room<WorldState> {
     // Reconcile a gear commit that may have occurred while joining.
     if(drakGear)void prisma.character.findUnique({where:{id:c.id},select:{drakGearJson:true}}).then(row=>{
       const current=readDrakGearJson(row?.drakGearJson);
-      if(current)this.applyDrakVisualGear(c.id,current);
+      if(current)this.applyDrakVisualGear(characterId,current);
     }).catch(e=>console.error("[Drak gear join reconciliation]",e));
     console.log(`[room ${this.state.mapId}] ${c.name} joined`);
     auditService.log("player.join", { userId: payload.uid, characterId: c.id, metadata: { charName: c.name, mapId: this.state.mapId } });
