@@ -1183,6 +1183,7 @@ export class WorldRoom extends Room<WorldState> {
     for (const [sid, cid] of this.playerCharId) {
       if (cid === characterId && sid !== client.sessionId) {
         console.log(`[room ${this.state.mapId}] kicking old session ${sid} so ${c.name} can reconnect`);
+        const previous=this.state.players.get(sid);if(previous)this.drakRest.cancel(previous,false);
         try { await this.savePlayer(sid); } catch {}
         const oldClient = this.clients.find((cc) => cc.sessionId === sid);
         try { oldClient?.leave(1000); } catch {}
