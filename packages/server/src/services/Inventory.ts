@@ -1,5 +1,5 @@
 import {
-  Player, ItemStack, ITEMS, GroundItem, GATHERED_RESOURCE_ITEMS
+  Player, ItemStack, ITEMS, GroundItem, GATHERED_RESOURCE_ITEMS,rollDamage
 } from "@game/shared";
 import { randomHomeCoord } from "./ChatCommands.js";
 
@@ -28,6 +28,7 @@ export function removeItem(p: Player, itemId: string, qty: number): void {
 }
 
 export class Inventory {
+  private potionUsedAt=new WeakMap<Player,number>();
   constructor(
     private state: { players: Map<string, Player>; drops: Map<string, GroundItem> },
     private lastAttack: Map<string, number>,
@@ -144,10 +145,10 @@ export class Inventory {
       if(!p.drakRulesLevel)p.hp=Math.min(p.maxHp,p.hp+def.hpRestore);
       else if(stack.itemId==="hp_potion"){
         // Existing supplies remain available, but use D&D-sized healing.
-        const now=Date.now(),key="drak-potion:"+sid;
-        if(p.hp>=p.maxHp||now-(this.lastAttack.get(key)??0)<6000)return;
-        this.lastAttack.set(key,now);
-        p.hp=Math.min(p.maxHp,p.hp+2+Math.floor(Math.random()*4)+1+Math.floor(Math.random()*4)+1);
+        const now=Date.now();
+        if(p.hp>=p.maxHp||now-(this.potionUsedAt.get(p)??-Infinity)<6000)return;
+        this.potionUsedAt.set(p,now);
+        p.hp=Math.min(p.maxHp,p.hp+rollDamage({count:2,sides:4},2,false,Math.random).total);
       }
       // Food and seasonal drinks retain nutrition, not legacy HP restoration.
     }
