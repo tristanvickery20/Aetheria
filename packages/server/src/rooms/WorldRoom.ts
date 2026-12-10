@@ -35,7 +35,7 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
-import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
@@ -51,6 +51,7 @@ import { Auction } from "../services/Auction.js";
 import { Guild } from "../services/Guild.js";
 import { registerGuildHandlers } from "../services/Guild.js";
 import { Combat } from "../services/Combat.js";
+import { DrakRest } from "../services/DrakRest.js";
 import { Inventory, countItem, removeItem } from "../services/Inventory.js";
 import { Trade, registerTradeHandlers } from "../services/Trade.js";
 import { Quest } from "../services/Quest.js";
@@ -86,6 +87,8 @@ const INVENTORY_SIZE = 200;
 export class WorldRoom extends Room<WorldState> {
   private unsubscribeDrakGear?:()=>void;
   private fighterProfiles=new WeakMap<Player,FighterProfileV1>();
+  private drakRest!:DrakRest;
+  private saveQueue=new Map<string,Promise<void>>();
   private fighterContext(p:Player){
     const profile=this.fighterProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
     return p.job==="fighter"&&profile&&gear?{profile,gear}:null;
@@ -182,6 +185,14 @@ export class WorldRoom extends Room<WorldState> {
     // (p95 49ms at 50 bots, still under 200ms target at 100 stretch).
     this.maxClients = 50;
 
+    this.drakRest=new DrakRest({
+      profile:p=>this.fighterContext(p)?.profile,
+      monsters:()=>this.state.monsters.values(),mapId:()=>this.state.mapId,
+      moving:p=>{const i=this.intents.get(p.id);return !!i&&Math.hypot(i.mx,i.mz)>.01;},
+      recentAttack:(p,now)=>now-(this.lastAttack.get(p.id)??-Infinity)<6000,
+      feedback:(p,text)=>this.clients.find(c=>c.sessionId===p.id)?.send("drakRestFeedback",{text}),
+      persist:p=>{void this.savePlayer(p.id);},
+    });
     this.combatSvc = new Combat(
       this.state,
       this.lastAttack,
@@ -388,9 +399,17 @@ export class WorldRoom extends Room<WorldState> {
         }
         return;
       }
+      if(Math.hypot(v.mx,v.mz)>.01)this.drakRest.cancel(p);
       this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY });
     });
 
+    this.onMessage("drakRecovery",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-recovery",4,1000))return;
+      if(msg==="second_wind")this.drakRest.secondWind(p);
+      else if(msg==="cancel")this.drakRest.cancel(p);
+      else if(msg==="short"||msg==="long")this.drakRest.start(p,msg,Date.now());
+    });
     this.onMessage("attack", (client, msg: AttackMsg) => {
       const payload = validate(schemas.attack, msg);
       if (!payload) return;
@@ -1217,6 +1236,9 @@ export class WorldRoom extends Room<WorldState> {
       }
       this.fighterProfiles.set(p,drakProfile);
       p.hp=health.hp;p.maxHp=health.maxHp;p.drakRulesLevel=drakProfile.level;
+      p.drakSecondWindSpent=c.drakSecondWindSpent;
+      p.drakHitDiceSpent=Math.max(0,Math.min(drakProfile.level,c.drakHitDiceSpent));
+      p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
       // Existing world has temporary respawn, not permanent death. Rejoining
       // at zero HP completes the pending respawn at origin instead of leaving
       // an immobile zero-HP actor with no active timer.
@@ -1319,6 +1341,7 @@ export class WorldRoom extends Room<WorldState> {
     if (this.tradeSessions.has(sid)) this.cancelTrade(sid);
     const userId = this.playerUserId.get(sid);
     const characterId = this.playerCharId.get(sid);
+    const departing=this.state.players.get(sid);if(departing)this.drakRest.cancel(departing,false);
     await this.savePlayer(sid);
     this.partySvc.leave(sid);
     auditService.log("player.leave", { userId, characterId, metadata: { charName: this.state.players.get(sid)?.name } });
@@ -1478,7 +1501,7 @@ export class WorldRoom extends Room<WorldState> {
     const core: any = {
       job: p.job,
       hp: p.hp, maxHp: p.maxHp,
-      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION}:{}),
+      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION,drakSecondWindSpent:p.drakSecondWindSpent,drakHitDiceSpent:p.drakHitDiceSpent,drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null}:{}),
       mp: p.mp, maxMp: p.maxMp,
       atk: p.atk, def: p.def,
       level: p.level, exp: p.exp,
@@ -1507,22 +1530,28 @@ export class WorldRoom extends Room<WorldState> {
     if (newLoginDate) withExtras.lastLoginDate = newLoginDate;
     if (newLoginStreak) withExtras.loginStreak = newLoginStreak;
 
-    try {
-      await prisma.character.update({ where: { id: cid }, data: withExtras });
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      // Prisma client out of date — retry with only core fields so EXP/pos/inventory still save
-      if (msg.includes("Unknown arg") || msg.includes("Unknown argument") || msg.includes("hunger") || msg.includes("thirst")) {
-        console.warn("[save] new fields not in Prisma client (run `prisma generate`). Falling back to core save.");
-        try {
-          await prisma.character.update({ where: { id: cid }, data: core });
-        } catch (e2) {
-          console.error("[save] core save failed:", e2);
+    // Serialize snapshots from this room: an older autosave cannot overwrite a
+    // completed rest/Second Wind save or a later logout snapshot.
+    const queued=(this.saveQueue.get(cid)??Promise.resolve()).catch(()=>{}).then(async()=>{
+      try {
+        await prisma.character.update({ where: { id: cid }, data: withExtras });
+      } catch (e: any) {
+        const msg = String(e?.message ?? e);
+        // Prisma client out of date — retry with only core fields so EXP/pos/inventory still save
+        if (msg.includes("Unknown arg") || msg.includes("Unknown argument") || msg.includes("hunger") || msg.includes("thirst")) {
+          console.warn("[save] new fields not in Prisma client (run `prisma generate`). Falling back to core save.");
+          try {
+            await prisma.character.update({ where: { id: cid }, data: core });
+          } catch (e2) {
+            console.error("[save] core save failed:", e2);
+          }
+        } else {
+          console.error("[save] failed:", e);
         }
-      } else {
-        console.error("[save] failed:", e);
       }
-    }
+    });
+    this.saveQueue.set(cid,queued);
+    try{await queued;}finally{if(this.saveQueue.get(cid)===queued)this.saveQueue.delete(cid);}
   }
 
   handleQuestAccept(client: Client, questId: string) {
@@ -1578,6 +1607,7 @@ export class WorldRoom extends Room<WorldState> {
     const attacker = this.state.players.get(attackerId);
     const target = this.state.players.get(targetId);
     if (attacker && target) return;
+    if(attacker)this.drakRest.cancel(attacker);
     this.combatSvc.handleAttack(attackerId, targetId);
   }
 
@@ -1776,7 +1806,10 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handleUseItem(sid: string, invIndex: number) {
+    const p=this.state.players.get(sid);if(p)this.drakRest.cancel(p);
+    const before=p?.hp;
     this.inventorySvc.handleUseItem(sid, invIndex);
+    if(p?.drakRulesLevel&&p.hp!==before){void this.savePlayer(sid);this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Healing potion: +"+(p.hp-(before??p.hp))+" HP"});}
   }
 
   handleDrop(sid: string, invIndex: number, qty?: number) {
@@ -2151,12 +2184,14 @@ export class WorldRoom extends Room<WorldState> {
       (e) => this.isStunned(e),
       (e) => this.speedMultOf(e)
     );
+    for(const p of this.state.players.values())if(p.drakRestKind)this.drakRest.tick(p,now);
   }
 
   async movePlayerToMap(sid: string, to: MapId, tx: number, tz: number) {
     const client = this.clients.find((c) => c.sessionId === sid);
     const p = this.state.players.get(sid);
     if (!client || !p) return;
+    this.drakRest.cancel(p);
     p.pos.x = tx; p.pos.z = tz;
     await this.savePlayer(sid);
     client.send("warp", { mapId: to });
