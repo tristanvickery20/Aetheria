@@ -114,3 +114,6 @@
 .drak-movement-block{position:absolute;left:50%;top:38%;transform:translateX(-50%);max-width:85%;z-index:26;pointer-events:none;background:#171414cf;color:#e7d0a2;border:1px solid #746452;padding:4px 8px;font:11px system-ui,sans-serif;text-align:center;border-radius:3px}
 
 .drak-combat-feedback{position:absolute;left:50%;top:30%;transform:translateX(-50%);z-index:25;max-width:80%;background:#161414df;border:1px solid #746452;color:#e7d0a2;font:12px system-ui,sans-serif;padding:5px 9px;text-align:center;pointer-events:none;border-radius:3px}.drak-combat-feedback span{display:block;font-size:10px;color:#c6b79c}
+
+.drak-recovery-slot {font-size:clamp(8px,1.45vw,13px);font-weight:bold;}
+.drak-rest-feedback {position:absolute;left:50%;top:21%;transform:translateX(-50%);z-index:25;max-width:80%;padding:5px 9px;background:#161414df;border:1px solid #746452;color:#e7d0a2;font:12px system-ui,sans-serif;text-align:center;pointer-events:none;border-radius:3px;}
