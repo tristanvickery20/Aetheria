@@ -35,7 +35,7 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
-import {readDrakGearJson,readDrakProfile,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
@@ -96,7 +96,7 @@ export class WorldRoom extends Room<WorldState> {
       const p=this.state.players.get(sid);
       if(!p)continue;
       const current=readDrakGearJson(p.drakVisualGearJson);
-      if(!current||gear.revision>current.revision)p.drakVisualGearJson=publicDrakGear(gear);
+      if(!current||gear.revision>current.revision){p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);}
     }
   }
   onDispose(){this.unsubscribeDrakGear?.();}
@@ -910,7 +910,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("advanceJob", async (client, msg: any) => {
       const me = this.state.players.get(client.sessionId);
       const charId = this.sessionToCharId.get(client.sessionId);
-      if (!me || !charId) return;
+      if (!me || !charId || me.drakRulesLevel) return;
       if (me.level < 30) return client.send("system", { text: "ต้องถึงเลเวล 30 ก่อนเปลี่ยนอาชีพ" });
       const newJob = String(msg?.job ?? "").trim();
       const options = (JOB_ADVANCEMENT as any)[me.job] as string[] | undefined;
@@ -952,6 +952,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("togglePvp", (client) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Fighter PvP is not available yet."});return;}
       p.pvpFlag = !p.pvpFlag;
       client.send("system", { text: p.pvpFlag ? "⚔ เปิด PvP — ผู้เล่นอื่นที่เปิด PvP ตีเราได้" : "🕊 ปิด PvP — ปลอดภัยจากผู้เล่นอื่น" });
     });
@@ -959,10 +960,10 @@ export class WorldRoom extends Room<WorldState> {
     // PvP attack — only succeeds if BOTH attacker and target have pvpFlag.
     this.onMessage("pvpAttack", (client, msg: any) => {
       const attacker = this.state.players.get(client.sessionId);
-      if (!attacker || attacker.dead || !attacker.pvpFlag) return;
+      if (!attacker || attacker.dead || attacker.drakRulesLevel || !attacker.pvpFlag) return;
       const targetSid = String(msg?.targetSid ?? "");
       const target = this.state.players.get(targetSid);
-      if (!target || target.dead || !target.pvpFlag) {
+      if (!target || target.dead || target.drakRulesLevel || !target.pvpFlag) {
         return client.send("system", { text: target ? "เป้าหมายไม่เปิด PvP" : "ไม่พบเป้าหมาย" });
       }
       const result = this.combatService.handlePvpAttack(attacker, target, Date.now());
@@ -1155,7 +1156,7 @@ export class WorldRoom extends Room<WorldState> {
     if (!characterId) throw new Error("missing characterId");
     const payload = verifyToken(token);
     if (!payload) throw new Error("invalid token");
-    const c = await prisma.character.findUnique({ where: { id: characterId } });
+    let c = await prisma.character.findUnique({ where: { id: characterId } });
     if (!c) throw new Error("no character");
     if (c.userId !== payload.uid) throw new Error("unauthorized character");
     // If the same character is still in this room (lingering reconnect / second tab),
@@ -1172,6 +1173,9 @@ export class WorldRoom extends Room<WorldState> {
         this.playerUserId.delete(sid);
         this.playerCharId.delete(sid);
         this.playerQuests.delete(sid);
+        // Do not restore the stale pre-kick database snapshot.
+        c=await prisma.character.findUnique({where:{id:characterId}});
+        if(!c||c.userId!==payload.uid)throw Error("character unavailable");
         break;
       }
     }
@@ -1204,9 +1208,22 @@ export class WorldRoom extends Room<WorldState> {
     const drakGear=readDrakGearJson(c.drakGearJson);
     if(drakGear)p.drakVisualGearJson=publicDrakGear(drakGear);
     const drakProfile=readDrakProfile(c.drakProfileJson);
-    if(drakProfile&&drakGear&&p.job==="fighter")this.fighterProfiles.set(p,drakProfile);
+    if(drakProfile&&drakGear&&p.job==="fighter"){
+      const health=restoreFighterHealth(drakProfile,{hp:c.hp,maxHp:c.maxHp,version:c.drakHealthVersion});
+      // Atomic, conditional version transition; do not mark a stale snapshot migrated.
+      if(c.drakHealthVersion===0){
+        const converted=await prisma.character.updateMany({where:{id:c.id,userId:payload.uid,drakHealthVersion:0,hp:c.hp,maxHp:c.maxHp},data:{hp:health.hp,maxHp:health.maxHp,drakHealthVersion:health.version}});
+        if(converted.count!==1)throw Error("character health changed; reconnect");
+      }
+      this.fighterProfiles.set(p,drakProfile);
+      p.hp=health.hp;p.maxHp=health.maxHp;p.drakRulesLevel=drakProfile.level;
+      // Existing world has temporary respawn, not permanent death. Rejoining
+      // at zero HP completes the pending respawn at origin instead of leaving
+      // an immobile zero-HP actor with no active timer.
+      if(p.hp===0){p.hp=p.maxHp;p.pos.x=0;p.pos.z=0;}
+    }
     p.achievementsJson = (c as any).achievementsJson ?? "{}";
-    p.pvpFlag = !!(c as any).pvpFlag;
+    p.pvpFlag = !p.drakRulesLevel&&!!(c as any).pvpFlag;
     // Restore daily challenge state (service handles stale-date + corrupt-JSON cases)
     this.daily.restore(client.sessionId, (c as any).dailyJson);
     p.title = (c as any).title ?? "";
@@ -1461,6 +1478,7 @@ export class WorldRoom extends Room<WorldState> {
     const core: any = {
       job: p.job,
       hp: p.hp, maxHp: p.maxHp,
+      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION}:{}),
       mp: p.mp, maxMp: p.maxMp,
       atk: p.atk, def: p.def,
       level: p.level, exp: p.exp,
@@ -1523,7 +1541,7 @@ export class WorldRoom extends Room<WorldState> {
 
   handleAllocStat(sid: string, stat: StatKey) {
     const p = this.state.players.get(sid);
-    if (!p || p.statPoints <= 0) return;
+    if (!p || p.drakRulesLevel || p.statPoints <= 0) return;
     // Explicit allowlist — prevents prototype pollution via crafted message
     // (e.g., stat="__proto__" or stat="constructor")
     const ALLOWED: ReadonlyArray<StatKey> = ["str", "agi", "vit", "int", "dex", "luk"];
@@ -1621,7 +1639,7 @@ export class WorldRoom extends Room<WorldState> {
     }
     const target = this.state.monsters.get(targetId);
     if (!target || target.dead) return;
-    if(target.kind==="wolf"&&this.fighterContext(p)){client.send("drakCombatFeedback",{reason:"use_weapon_attack"});return;}
+    if(p.drakRulesLevel){client.send("drakCombatFeedback",{reason:"legacy_skill_unavailable"});return;}
     if (Math.hypot(target.pos.x - p.pos.x, target.pos.z - p.pos.z) > 6) {
       client.send("system", { text: "เป้าหมายอยู่ไกลเกินไป" });
       return;
@@ -1748,10 +1766,12 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handleEquip(sid: string, invIndex: number) {
+    if(this.state.players.get(sid)?.drakRulesLevel)return;
     this.inventorySvc.handleEquip(sid, invIndex);
   }
 
   handleUnequip(sid: string, slot: "weapon" | "armor") {
+    if(this.state.players.get(sid)?.drakRulesLevel)return;
     this.inventorySvc.handleUnequip(sid, slot);
   }
 
@@ -1765,7 +1785,7 @@ export class WorldRoom extends Room<WorldState> {
 
   handleChangeJob(sid: string, job: any) {
     const p = this.state.players.get(sid);
-    if (!p) return;
+    if (!p || p.drakRulesLevel) return;
     if (!JOBS[job as JobId]) return;
     const targetJob = JOBS[job as JobId];
     // First class change at Lv5 from novice
@@ -1810,7 +1830,9 @@ export class WorldRoom extends Room<WorldState> {
     const share = Math.ceil(amount / recipients.length);
     for (const r of recipients) {
       r.exp += share;
-      while (r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
+      // Preserve earned legacy XP but do not advance a separate legacy class
+      // or refill health. Fighter level progression is a later migration.
+      while (!r.drakRulesLevel && r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
         r.exp -= GAME_CONFIG.EXP_PER_LEVEL(r.level);
         r.level += 1;
         r.statPoints += STAT_POINTS_PER_LEVEL;
