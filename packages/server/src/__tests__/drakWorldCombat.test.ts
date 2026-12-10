@@ -2,6 +2,7 @@ import {afterEach,describe,it,expect,vi} from "vitest";
 import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,DRAK_BASIC_ATTACK_MS,changeDrakGear,type GearStateV1} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {CombatService} from "../services/CombatService.js";
+import {SurvivalService} from "../services/SurvivalService.js";
 function setup(){
  const p=new Player();p.id="a";p.job="fighter";p.hp=105;p.maxHp=105;
  const wolf=new Monster();wolf.id="w";wolf.kind="wolf";wolf.hp=60;wolf.maxHp=60;wolf.pos.x=1;
@@ -20,6 +21,19 @@ function setup(){
 }
 afterEach(()=>vi.restoreAllMocks());
 describe("normal-world Fighter wolf bridge",()=>{
+ it("keeps current HP across recalculation and suppresses free passive regeneration",()=>{
+  const {p,combat,setGear}=setup();
+  p.hp=6;p.maxHp=12;p.hunger=100;p.thirst=100;
+  combat.recalcStats(p,true);
+  expect(p.hp).toBe(6);expect(p.maxHp).toBe(12);expect(p.drakArmorClass).toBe(18);
+  setGear(makeDrakStarterGear("fighter","fighter_greatsword")!);
+  combat.recalcStats(p);
+  expect(p.hp).toBe(6);expect(p.drakArmorClass).toBe(16);
+  const survival=new SurvivalService({players:new Map([[p.id,p]]),weather:"clear",mapId:"field"},()=>false,()=>1,()=>{});
+  survival.tickSurvival(p.id,p,1,0,0,0,100,true,"clear");
+  expect(p.hp).toBe(6);
+ });
+
  it("rolls from current gear, spends action on miss, refuses out-of-range, and grants existing death effects once",()=>{
   let time=10000;vi.spyOn(Date,"now").mockImplementation(()=>time);
   const random=vi.spyOn(Math,"random").mockReturnValue(.5);
