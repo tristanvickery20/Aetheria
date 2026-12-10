@@ -17,6 +17,8 @@ export function HUD({ room }: { room: Room<WorldState> }) {
   const [combat,setCombat]=useState<{text:string;until:number}|null>(null);
   const [incoming,setIncoming]=useState<{text:string;until:number}|null>(null);
   const [readyAt,setReadyAt]=useState(0);
+  const [restFeedback,setRestFeedback]=useState<{text:string;until:number}|null>(null);
+  useEffect(()=>{setRestFeedback(null);return room.onMessage("drakRestFeedback",v=>{if(typeof v?.text==="string")setRestFeedback({text:v.text,until:Date.now()+4500});});},[room]);
   useEffect(()=>{setCombat(null);setIncoming(null);setReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{
     if(!v||typeof v!=="object")return;
     const reasons:Record<string,string>={out_of_range:"Move within melee range",unsupported_weapon:"Equip a melee weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",use_weapon_attack:"Use your weapon attack against wolves",legacy_skill_unavailable:"Legacy abilities unavailable for Fighters"};
@@ -83,6 +85,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
       </div>
 
       <DrakCompass />
+      {(me.drakRestKind||restFeedback&&restFeedback.until>Date.now())&&<div className="drak-rest-feedback" role="status">{me.drakRestKind?(me.drakRestKind==="short"?"Short rest":"Long rest")+" · "+Math.max(0,Math.ceil((me.drakRestUntil-Date.now())/1000))+"s · tap rest again to cancel":restFeedback?.text}</div>}
       {(combat&&combat.until>Date.now()||incoming&&incoming.until>Date.now()||readyAt>Date.now())&&<div className="drak-combat-feedback" role="status">{combat&&combat.until>Date.now()?combat.text:""}{incoming&&incoming.until>Date.now()&&<span>{incoming.text}</span>}{readyAt>Date.now()&&<span>Attack ready in {((readyAt-Date.now())/1000).toFixed(1)}s</span>}</div>}
       {block&&block.until>Date.now()&&<div className="drak-movement-block" role="status">{({status:"Movement restricted by status",obstacle:"Obstacle contact",boundary:"Map boundary",unknown:"Movement stalled"} as Record<string,string>)[block.reason]??"Movement stalled"} · {block.x}, {block.z}</div>}
       {/* World status chips */}
