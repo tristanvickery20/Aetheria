@@ -197,10 +197,6 @@ export class Combat {
     if (!attacker || attacker.dead) return;
     if (this.isStunned(attacker)) return;
     if(this.callbacks.fighterContext?.(attacker)){this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"legacy_skill_unavailable"});return;}
-    // Legacy direct-target skills must not bypass the migrated wolf action.
-    if(targetId&&this.state.monsters.get(targetId)?.kind==="wolf"&&this.callbacks.fighterContext?.(attacker)){
-      this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"use_weapon_attack"});return;
-    }
     const job = JOBS[attacker.job as JobId];
     const skill = job.skills.find((s) => s.id === skillId);
     if (!skill) return;
