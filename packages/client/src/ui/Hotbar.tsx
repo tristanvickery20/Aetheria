@@ -39,7 +39,8 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
-      if (!job || me?.drakRulesLevel || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      if(me?.drakRulesLevel){const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
       // Layout-independent: derive digit from e.code ("Digit1"..."Digit9")
       const codeMatch = e.code.match(/^Digit(\d)$/);
       const n = codeMatch ? parseInt(codeMatch[1], 10) : parseInt(e.key, 10);
@@ -73,6 +74,13 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
 
   return <div className="drak-slot-row" aria-label="Ability slots">
     {Array.from({length:12},(_,idx) => {
+      if(me.drakRulesLevel&&idx<3){
+        const kinds=["second_wind","short","long"] as const,kind=kinds[idx];
+        const name=["Second Wind","Short Rest","Long Rest"][idx];
+        const active=me.drakRestKind===kind;
+        const blocked=me.dead||(!active&&!!me.drakRestKind)||(idx===0&&(me.drakSecondWindSpent||me.hp>=me.maxHp))||(idx===2&&!active&&me.drakLongRestReadyAt>Date.now());
+        return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={blocked} title={active?"Cancel "+name:name} aria-label={active?"Cancel "+name:name} onClick={()=>room.send("drakRecovery",active?"cancel":kind)}><span className="drak-slot-key">{idx+1}</span><span>{active?"Stop":["Wind","Short","Long"][idx]}</span><span className="drak-slot-count">{idx===0?(me.drakSecondWindSpent?0:1):idx===1?Math.max(0,me.drakRulesLevel-me.drakHitDiceSpent):me.drakLongRestReadyAt>Date.now()?Math.ceil((me.drakLongRestReadyAt-Date.now())/60000)+"m":""}</span></button>;
+      }
       const skill = me.drakRulesLevel?undefined:job.skills.find(s=>s.hotkey===idx+1);
       if(!skill) return <button type="button" key={idx} disabled className="drak-slot drak-empty" title="Unassigned ability slot"><span className="drak-slot-key">{idx+1}</span></button>;
       const last=lastCastRef.current.get(skill.id) ?? -Infinity;
