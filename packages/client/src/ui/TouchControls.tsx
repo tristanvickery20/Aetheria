@@ -238,7 +238,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 
   // Detect biome spell availability
   let biomeSpellIcon: string | null = null;
-  if (me && targetId) {
+  if (me && !me.drakRulesLevel && targetId) {
     const mapDef = MAPS[room.state.mapId as MapId];
     const biome = biomeAt(me.pos.x, me.pos.z, mapDef.size / 2);
     const map: Record<string, string> = {
@@ -303,14 +303,14 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
           onClick={() => room.send("toggleFly", {})}
         />
         <ActionBtn label="🤚" name={t('touch.pickup')} hint={t('touch.pickupHint')} size="sm" onClick={() => send("pickup")} />
-        <ActionBtn
+        {me?.drakRulesLevel?<ActionBtn label="🧪" name="Potion" hint="Drink healing potion" size="sm" onClick={()=>send("potion")}/>:<ActionBtn
           label={loadAutoPotion().enabled ? "🧪" : "🚫"}
           name="auto-pot"
           hint={t('touch.autoPotionHint')}
           size="sm"
           variant={loadAutoPotion().enabled ? "bot-on" : undefined}
           onClick={potionDialog.open}
-        />
+        />}
 
         {me?.petKind && (
           <ActionBtn
