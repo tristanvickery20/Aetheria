@@ -57,7 +57,7 @@ export class Combat {
       onMonsterKilled: (sid: string, kind: string) => void;
       bumpAchievement: (sid: string, counter: string, amount?: number) => void;
       bumpDailyChallenge: (sid: string, kind: "kills" | "harvest", amount?: number) => void;
-      dropLoot: (m: Monster) => void;
+      dropLoot: (m: Monster, killer?: Player) => void;
       monsterSpawn: Map<string, { kind: MonsterKind; x: number; z: number }>;
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
       sendCombatFeedback?:(sid:string,data:Record<string,unknown>)=>void;
@@ -284,7 +284,7 @@ export class Combat {
           this.callbacks.bumpAchievement(sid, CAVE_COUNTER[cid]);
         }
       }
-      this.callbacks.dropLoot(target);
+      this.callbacks.dropLoot(target,attacker);
       const spawn = this.callbacks.monsterSpawn.get(target.id);
       const isBoss = spawn ? BOSS_KINDS.has(spawn.kind) : false;
       const delay = isBoss ? GAME_CONFIG.BOSS_RESPAWN_MS : GAME_CONFIG.RESPAWN_MS;
@@ -379,7 +379,7 @@ export class Combat {
               this.callbacks.grantExp(killer, mdef.exp);
               this.callbacks.onMonsterKilled(killer.id, m.kind);
             }
-            this.callbacks.dropLoot(m);
+            this.callbacks.dropLoot(m,killer);
             const spawn = this.callbacks.monsterSpawn.get(m.id);
             const monsterId2 = m.id;
             const t2 = this.clock.setTimeout(() => {
