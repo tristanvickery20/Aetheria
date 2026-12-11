@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {Canvas} from "@react-three/fiber";
 import {OrbitControls} from "@react-three/drei";
 import {ABILITIES,abilityModifier,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
@@ -22,6 +22,7 @@ function ItemArt({id}:{id?:DrakItemId}){
 }
 export default function DrakInventory({character,token,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
  const [gear,setGear]=useState<GearStateV1>(character.drakGear!);
+ const revision=useRef(gear.revision);
  const [selected,setSelected]=useState<DrakItemId|null>(null);
  const [slot,setSlot]=useState<DrakEquipmentSlot|null>(null);
  const [query,setQuery]=useState("");
@@ -34,8 +35,9 @@ export default function DrakInventory({character,token,onClose,onUpdate,onLegacy
  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
  const profile=character.drakProfile!;
  const ap=parseAppearance(character.appearance);
- function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");setGear(state);onUpdate(state);}
+ function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
+ useEffect(()=>{const current=character.drakGear;if(current&&current.revision>revision.current){revision.current=current.revision;setGear(current);}},[character.drakGear]);
  useEffect(()=>{const close=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!busy)onClose();};window.addEventListener("keydown",close);return()=>window.removeEventListener("keydown",close);},[busy,onClose]);
  async function command(c:GearCommand){
   if(busy)return;setBusy(true);setError("");
@@ -59,7 +61,7 @@ export default function DrakInventory({character,token,onClose,onUpdate,onLegacy
  function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
  return <main className="di-screen">
   <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
-  <p className="di-notice">Saved Drak equipment · Fighter health and wolf combat use Drak rules; other mechanics are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
+  <p className="di-notice">Saved Drak equipment and wolf loot · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
   <div className="di-layout">
    <section className="di-panel di-sheet">
     <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · Fighter</p><p>Level {profile.level} · Draft rules</p>
