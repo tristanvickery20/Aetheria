@@ -96,6 +96,7 @@ export class Monster extends Schema {
 
 export class GroundItem extends Schema {
   @type("string") id = "";
+  @type("string") drakOwnerSid = ""; // only this session may claim persistent Drak loot
   @type("string") itemId = "";
   @type("number") qty = 1;
   @type(Vec3) pos = new Vec3();
