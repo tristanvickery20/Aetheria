@@ -47,6 +47,9 @@ export const DRAK_ITEM_CATALOG={
   bolts:{kind:"supply",name:"Crossbow bolts",slots:[]},
   explorer_pack:{kind:"supply",name:"Explorer's pack",slots:[]},
   component_pouch:{kind:"supply",name:"Component pouch",slots:[]},
+  wolf_pelt:{kind:"supply",name:"Wolf pelt",slots:[]},
+  wolf_fang:{kind:"supply",name:"Wolf fang",slots:[]},
+  wolf_meat:{kind:"supply",name:"Raw wolf meat",slots:[]},
 } as const satisfies Record<string,DrakItemDef>;
 export type DrakItemId=keyof typeof DRAK_ITEM_CATALOG;
 export function drakItem(id:unknown):DrakItemDef|undefined{
@@ -156,4 +159,18 @@ export function deriveDrakWeapon(s:GearStateV1,classId:DrakClassId,scores:Abilit
  const trained=weaponTrained(classId,id);
  return {id,ability,trained,attackBonus:testModifier(scores[ability],level,trained),damageModifier:options.bonusAttack&&!options.twoWeaponStyle?Math.min(0,mod):mod,
  dice:hand==="main_hand"&&s.grip==="two"&&item.versatileDice?item.versatileDice:item.dice,damageType:item.damageType,properties:item.properties};
+}
+
+/** Trusted reward path only. Never expose this as a client gear command. */
+export function addDrakReward(current:GearStateV1,itemId:unknown,qty:number):GearStateV1|null{
+ const s=readDrakGear(current);
+ if(!s||!drakItem(itemId)||!Number.isSafeInteger(qty)||qty<1||s.revision>=Number.MAX_SAFE_INTEGER)return null;
+ const id=itemId as DrakItemId,n=(s.bag[id]??0)+qty;
+ if(n>1000000)return null;
+ s.bag[id]=n;s.revision++;return s;
+}
+export function rollDrakWolfLoot(rng:()=>number):{itemId:DrakItemId;qty:number}[]{
+ const drops:{itemId:DrakItemId;qty:number}[]=[{itemId:"wolf_pelt",qty:1},{itemId:"wolf_meat",qty:1}];
+ if(rng()<.7)drops.push({itemId:"wolf_fang",qty:1});
+ return drops;
 }
