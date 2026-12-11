@@ -1,6 +1,6 @@
 import {lazy,Suspense,useEffect,useState} from "react";
 import type {Room} from "colyseus.js";
-import type {WorldState} from "@game/shared";
+import {readDrakGear,type WorldState} from "@game/shared";
 import {useStore} from "../store";
 import {Inventory} from "./Inventory";
 import {useExclusiveModal} from "../hooks/useExclusiveModal";
@@ -13,6 +13,11 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
  const token=useStore(s=>s.token);
  const character=useStore(s=>s.characters?.find(c=>c.id===s.characterId));
  const [legacy,setLegacy]=useState(false);
+ useEffect(()=>room.onMessage("drakPrivateGear",v=>{
+   const gear=readDrakGear(v?.gear),state=useStore.getState();
+   if(!gear||v?.characterId!==state.characterId)return;
+   state.setCharacters((state.characters??[]).map(c=>c.id===v.characterId&&(!c.drakGear||gear.revision>c.drakGear.revision)?{...c,drakGear:gear}:c));
+ }),[room]);
  const useDrak=!!(character?.drakGear&&character.drakProfile&&token)&&!legacy;
  useEffect(()=>{if(!open)setLegacy(false);},[open]);
  useExclusiveModal("inventory",open&&useDrak,()=>{if(useStore.getState().inventoryOpen)toggle();});
@@ -30,7 +35,7 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
  return <div className="drak-world-inventory" role="dialog" aria-modal="true" data-no-screen-joy onPointerDown={e=>e.stopPropagation()}>
   <Suspense fallback={<div className="drak-frame p-4">Opening character &amp; inventory… <button onClick={toggle}>Close</button></div>}>
    <DrakInventory key={character.id} character={character} token={token} onClose={toggle} onLegacy={()=>setLegacy(true)}
-     onUpdate={gear=>{const state=useStore.getState();state.setCharacters((state.characters??[]).map(c=>c.id===character.id?{...c,drakGear:gear}:c));}}/>
+     onUpdate={gear=>{const state=useStore.getState();state.setCharacters((state.characters??[]).map(c=>c.id===character.id&&(!c.drakGear||gear.revision>=c.drakGear.revision)?{...c,drakGear:gear}:c));}}/>
   </Suspense>
  </div>;
 }
