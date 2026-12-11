@@ -272,6 +272,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
       let nearestId: string | null = null;
       let nearestD = Infinity;
       for (const [, g] of room.state.drops) {
+        if(g.drakOwnerSid&&g.drakOwnerSid!==sessionId)continue;
         const d = Math.hypot(g.pos.x - me.pos.x, g.pos.z - me.pos.z);
         if (d < nearestD && d < 2.5) { nearestD = d; nearestId = g.id; }
       }
