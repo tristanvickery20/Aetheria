@@ -8,7 +8,7 @@ import {
   plantStage,
   type NpcDef, type JobId,
   type WorldState, type Player, type Monster, type GroundItem, type PlantNode, type MapId,
-  parseAppearance, readDrakGearJson, cameraRelativeMove,
+  parseAppearance, readDrakGearJson, cameraRelativeMove, drakItem,
 } from "@game/shared";
 import { useStore } from "../store";
 import { useKeyboard } from "./useKeyboard";
@@ -303,6 +303,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const nowMs = performance.now();
       if (!me.dead && nowMs - lastAutoPickupAt.current > 250) {
         for (const [, g] of room.state.drops) {
+          if(g.id.startsWith("dl_"))continue; // deliberate claim of personal loot
           const d = Math.hypot(g.pos.x - me.pos.x, g.pos.z - me.pos.z);
           if (d < 2.3) {
             room.send("pickup", { dropId: g.id });
@@ -371,6 +372,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         let nearestId: string | null = null;
         let nearestD = Infinity;
         for (const [, g] of room.state.drops) {
+          if(g.drakOwnerSid&&g.drakOwnerSid!==sessionId)continue;
           const d = Math.hypot(g.pos.x - me.pos.x, g.pos.z - me.pos.z);
           if (d < nearestD && d < 2.5) { nearestD = d; nearestId = g.id; }
         }
@@ -543,7 +545,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         />
       ))}
 
-      {drops.map((g) => (
+      {drops.filter(g=>!g.drakOwnerSid||g.drakOwnerSid===sessionId).map((g) => (
         <DropView
           key={g.id}
           g={g}
@@ -2389,6 +2391,7 @@ function DropView({ g,mapId, onClick, onHoverIn, onHoverOut }: { g: GroundItem;m
     ref.current.rotation.y = clock.getElapsedTime();
   });
   const def = ITEMS[g.itemId];
+  const personal=g.id.startsWith("dl_")?drakItem(g.itemId):undefined;
   const color = def?.color ?? "#fbbf24";
   const baseY = groundHeight(mapId,g.pos.x,g.pos.z);
   return (
@@ -2408,7 +2411,7 @@ function DropView({ g,mapId, onClick, onHoverIn, onHoverOut }: { g: GroundItem;m
         <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.8} />
       </mesh>
       <Billboard y={0.9}>
-        <SpriteText text={`${def?.icon ?? "?"} ${def?.name ?? g.itemId}${g.qty > 1 ? ` x${g.qty}` : ""}`} />
+        <SpriteText text={`${personal?"◇":def?.icon??"?"} ${personal?.name??def?.name??g.itemId}${g.qty > 1 ? ` x${g.qty}` : ""}`} />
       </Billboard>
     </group>
   );
