@@ -120,6 +120,7 @@ model Character {
   drakSecondWindSpent Boolean @default(false)
   drakHitDiceSpent Int @default(0)
   drakLongRestAt DateTime?
+  drakLootDrops DrakLootDrop[]
   hunger    Float  @default(100)
   thirst    Float  @default(100)
   stamina   Float  @default(100)
@@ -169,4 +170,16 @@ model LeaderboardEntry {
 
   @@unique([weekStart, name])
   @@index([weekStart, score])
+}
+model DrakLootDrop {
+  id String @id
+  characterId String
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  mapId String
+  itemId String
+  qty Int
+  x Float
+  z Float
+  createdAt DateTime @default(now())
+  @@index([characterId, mapId])
 }
