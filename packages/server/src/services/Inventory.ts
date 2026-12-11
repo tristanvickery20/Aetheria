@@ -61,7 +61,11 @@ export class Inventory {
 
   addToInventory(p: Player, itemId: string, qty: number, quality?: string): boolean {
     const def = ITEMS[itemId];
-    if (!def) return false;
+    if (!def||!Number.isSafeInteger(qty)||qty<1) return false;
+    // Preflight the whole quantity: a failed pickup must not partially fill a stack.
+    const maxStack=def.stack??1;
+    const capacity=Math.max(0,INVENTORY_SIZE-p.inventory.length)*maxStack+Array.from(p.inventory.values()).filter(s=>s.itemId===itemId).reduce((n,s)=>n+Math.max(0,maxStack-s.qty),0);
+    if(qty>capacity)return false;
     const stackable = (def.stack ?? 1) > 1;
     if (stackable) {
       for (const s of p.inventory.values()) {
@@ -200,7 +204,7 @@ export class Inventory {
   handlePickup(sid: string, dropId: string) {
     const p = this.state.players.get(sid);
     const g = this.state.drops.get(dropId);
-    if (!p || !g) return;
+    if (!p || p.dead || !g || g.id.startsWith("dl_")) return;
     if (Math.hypot(p.pos.x - g.pos.x, p.pos.z - g.pos.z) > 2.5) return;
     // Zeny is currency, not an inventory item — credit it directly.
     if (g.itemId === "zeny") {
@@ -232,7 +236,7 @@ export class Inventory {
       if (p.dead || !p.petKind || p.mounted) continue;
       const toDelete: string[] = [];
       for (const [id, g] of this.state.drops) {
-        if (GATHERED_RESOURCE_ITEMS.has(g.itemId)) continue;
+        if (g.id.startsWith("dl_")||GATHERED_RESOURCE_ITEMS.has(g.itemId)) continue;
         const d = Math.hypot(p.pos.x - g.pos.x, p.pos.z - g.pos.z);
         if (d > PET_PICKUP_RADIUS) continue;
         if (g.itemId === "zeny") {
