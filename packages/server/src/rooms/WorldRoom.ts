@@ -37,6 +37,8 @@ import {
 import { prisma } from "../db.js";
 import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
+import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
+import {drakItem} from "@game/shared";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
 import { SpatialHash } from "../services/SpatialHash.js";
@@ -89,6 +91,7 @@ export class WorldRoom extends Room<WorldState> {
   private fighterProfiles=new WeakMap<Player,FighterProfileV1>();
   private drakRest!:DrakRest;
   private saveQueue=new Map<string,Promise<void>>();
+  private claimingLoot=new Set<string>();
   private fighterContext(p:Player){
     const profile=this.fighterProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
     return p.job==="fighter"&&profile&&gear?{profile,gear}:null;
@@ -99,7 +102,7 @@ export class WorldRoom extends Room<WorldState> {
       const p=this.state.players.get(sid);
       if(!p)continue;
       const current=readDrakGearJson(p.drakVisualGearJson);
-      if(!current||gear.revision>current.revision){p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);}
+      if(!current||gear.revision>current.revision){p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
     }
   }
   onDispose(){this.unsubscribeDrakGear?.();}
@@ -206,7 +209,7 @@ export class WorldRoom extends Room<WorldState> {
         onMonsterKilled: (sid, kind) => this.questSvc.onMonsterKilled(sid, kind),
         bumpAchievement: (sid, counter, amount) => this.bumpAchievement(sid, counter, amount),
         bumpDailyChallenge: (sid, kind, amount) => this.bumpDailyChallenge(sid, kind, amount),
-        dropLoot: (m) => this.dropLoot(m),
+        dropLoot: (m,killer) => this.dropLoot(m,killer),
         monsterSpawn: this.monsterSpawn,
         fighterContext:p=>this.fighterContext(p),
         sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data)
@@ -1187,6 +1190,7 @@ export class WorldRoom extends Room<WorldState> {
         try { await this.savePlayer(sid); } catch {}
         const oldClient = this.clients.find((cc) => cc.sessionId === sid);
         try { oldClient?.leave(1000); } catch {}
+        this.clearLootProjection(sid);
         this.state.players.delete(sid);
         this.intents.delete(sid);
         this.lastAttack.delete(sid);
@@ -1320,6 +1324,7 @@ export class WorldRoom extends Room<WorldState> {
     this.sessionToCharId.set(client.sessionId, c.id);
     this.playerUserId.set(client.sessionId, payload.uid);
     this.playerCharId.set(client.sessionId, c.id);
+    if(p.drakRulesLevel)void this.restoreLoot(client.sessionId,c.id);
     // Reconcile a gear commit that may have occurred while joining.
     if(drakGear)void prisma.character.findUnique({where:{id:c.id},select:{drakGearJson:true}}).then(row=>{
       const current=readDrakGearJson(row?.drakGearJson);
@@ -1353,6 +1358,7 @@ export class WorldRoom extends Room<WorldState> {
         if (c.ownerId === leavingPlayer.id) this.state.companions.delete(cid);
       }
     }
+    this.clearLootProjection(sid);
     this.state.players.delete(sid);
     this.intents.delete(sid);
     this.lastAttack.delete(sid);
@@ -1641,7 +1647,27 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   // ---------- drops / inventory ----------
-  dropLoot(monster: Monster) {
+  private clearLootProjection(sid:string){
+    for(const [id,g] of this.state.drops)if(g.drakOwnerSid===sid)this.state.drops.delete(id);
+  }
+  private async restoreLoot(sid:string,characterId:string){
+    try{
+      const rows=await listDrakLoot(characterId,this.state.mapId);
+      if(this.playerCharId.get(sid)!==characterId)return;
+      for(const row of rows)this.state.drops.set(row.id,lootProjection(row,sid));
+    }catch(e){console.error("[Drak restore loot]",e);}
+  }
+  dropLoot(monster: Monster,killer?:Player) {
+    const characterId=killer&&this.fighterContext(killer)?this.playerCharId.get(killer.id):undefined;
+    if(monster.kind==="wolf"&&characterId){
+      void createWolfLoot(characterId,this.state.mapId,monster.pos.x,monster.pos.z).then(rows=>{
+        for(const [sid,cid] of this.playerCharId)if(cid===characterId&&this.state.players.has(sid)){
+          for(const row of rows)this.state.drops.set(row.id,lootProjection(row,sid));
+          this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Wolf loot: pick up your pelt and meat."});
+        }
+      }).catch(e=>{console.error("[Drak create loot]",e);this.clients.find(c=>c.sessionId===killer?.id)?.send("drakRestFeedback",{text:"Loot save failed."});});
+      return;
+    }
     const table = MONSTER_DROPS[monster.kind as string] ?? [];
     for (const entry of table) {
       if (Math.random() < entry.chance) {
@@ -1752,7 +1778,16 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handlePickup(sid: string, dropId: string) {
-    this.inventorySvc.handlePickup(sid, dropId);
+    if(!dropId.startsWith("dl_")){this.inventorySvc.handlePickup(sid,dropId);return;}
+    const p=this.state.players.get(sid),g=this.state.drops.get(dropId),cid=this.playerCharId.get(sid);
+    if(!p||p.dead||!p.drakRulesLevel||!cid||!g||g.drakOwnerSid!==sid||this.claimingLoot.has(dropId)||Math.hypot(p.pos.x-g.pos.x,p.pos.z-g.pos.z)>2.5)return;
+    this.drakRest.cancel(p);
+    this.claimingLoot.add(dropId);
+    void claimDrakLoot(cid,this.state.mapId,dropId,p.pos.x,p.pos.z).then(result=>{
+      if(result.ok||result.reason==="missing")this.state.drops.delete(dropId);
+      if(result.ok)this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Picked up "+(drakItem(result.itemId)?.name??result.itemId)+" ×"+result.qty});
+      else if(result.reason==="capacity")this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Inventory capacity reached."});
+    }).catch(e=>console.error("[Drak claim loot]",e)).finally(()=>this.claimingLoot.delete(dropId));
   }
 
   handleOpenChest(sid: string, chestId: string) {
@@ -2193,6 +2228,7 @@ export class WorldRoom extends Room<WorldState> {
     const p = this.state.players.get(sid);
     if (!client || !p) return;
     this.drakRest.cancel(p);
+    this.clearLootProjection(sid);
     p.pos.x = tx; p.pos.z = tz;
     await this.savePlayer(sid);
     client.send("warp", { mapId: to });
