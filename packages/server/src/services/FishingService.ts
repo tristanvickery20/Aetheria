@@ -79,6 +79,6 @@ export class FishingService {
   }
 
   cancelFishingForSid(sid: string) {
-    this.fishingState.delete(sid);
+    return this.fishingState.delete(sid);
   }
 }
