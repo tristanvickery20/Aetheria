@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
 import FocusTrap from "focus-trap-react";
-import { ITEMS, NPCS, QUESTS, QUESTS_BY_GIVER, HOUSE_COST, type Player, type WorldState } from "@game/shared";
+import { ITEMS, NPCS, QUESTS, QUESTS_BY_GIVER, HOUSE_COST, DRAK_MERCHANT_BUY,DRAK_MERCHANT_SELL,drakItem,readDrakGear,type DrakItemId,type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 import { useQuests } from "../hooks/useQuests";
 import { useT } from "../locales/useT";
@@ -10,6 +10,8 @@ import { useDraggable } from "../hooks/useDraggable";
 export function NpcDialog({ room }: { room: Room<WorldState> }) {
   const t = useT();
   const npcId = useStore((s) => s.activeNpcId);
+  const character=useStore(s=>s.characters?.find(c=>c.id===s.characterId));
+  const [receipt,setReceipt]=useState("");
   const close = () => useStore.setState({ activeNpcId: null });
   const [tab, setTab] = useState<"buy" | "sell" | "quests">("buy");
   const [err, setErr] = useState<string | null>(null);
@@ -24,16 +26,35 @@ const [buying, setBuying] = useState<string | null>(null);
   useEffect(() => {
     if (!npcId) return;
     setBuying(null); setTurningIn(null); setBuilding(false);
-    setErr(null);
+    setErr(null);setReceipt("");
     setBranchReply(null);
     // Pick first applicable tab so non-shop NPCs don't render an empty buy view.
     const n = NPCS.find((x) => x.id === npcId);
     const giverQuests = n ? (QUESTS_BY_GIVER[n.id] ?? []) : [];
     setTab(n?.kind === "shop" ? "buy" : giverQuests.length > 0 ? "quests" : "buy");
-    const off = room.onMessage("shopError", (m: any) => setErr(m.reason));
+    const off = room.onMessage("shopError", (m: any) => {setErr(m.reason);setBuying(null);});
+    let active=true;
+    async function refreshMerchantGear(){
+      const state=useStore.getState(),id=state.characterId,token=state.token;
+      if(!id||!token||!room.state.players.get(room.sessionId)?.drakRulesLevel)return;
+      try{
+        const res=await fetch("/api/auth/characters/"+encodeURIComponent(id)+"/drak-gear",{headers:{Authorization:"Bearer "+token}});
+        if(!res.ok||!active)return;
+        const gear=readDrakGear((await res.json()).gear),latest=useStore.getState();
+        if(active&&gear&&latest.characterId===id)latest.setCharacters((latest.characters??[]).map(c=>c.id===id&&(!c.drakGear||gear.revision>c.drakGear.revision)?{...c,drakGear:gear}:c));
+      }catch{ /* existing state remains usable; stale revisions fail safely */ }
+    }
+    if(npcId==="merchant_field")void refreshMerchantGear();
+    const offDrak=room.onMessage("drakMerchantResult",(m:any)=>{
+      setBuying(null);
+      if(!m?.ok){const reasons:Record<string,string>={stale:"Inventory changed. Try again.",funds:"Not enough gold.",not_owned:"Not enough items.",range:"Move closer to Mira.",busy:"Transaction in progress.",capacity:"Inventory or gold limit reached."};setErr(reasons[m?.reason]??"Transaction unavailable. Try again.");if(m?.reason==="stale")void refreshMerchantGear();return;}
+      const gear=readDrakGear(m.gear),state=useStore.getState();
+      if(gear)state.setCharacters((state.characters??[]).map(c=>c.id===state.characterId&&(!c.drakGear||gear.revision>c.drakGear.revision)?{...c,drakGear:gear}:c));
+      setErr(null);setReceipt((m.change>0?"+":"")+m.change+" gold · Transaction complete");
+    });
     const offBuyOk = room.onMessage("shopBuyOk" as any, () => { setBuying(null); setErr(null); });
     const offQuestOk = room.onMessage("questReward" as any, () => { setTurningIn(null); });
-    return () => { off?.(); offBuyOk?.(); offQuestOk?.(); };
+    return () => { active=false;off?.(); offBuyOk?.(); offQuestOk?.(); offDrak?.(); };
   }, [npcId, room]);
 
   useEffect(() => {
@@ -59,6 +80,34 @@ const [buying, setBuying] = useState<string | null>(null);
   const me: Player | undefined = room.state.players.get(room.sessionId);
   const tooFar = me && Math.hypot(me.pos.x - npc.x, me.pos.z - npc.z) > 4;
   const npcQuestIds = QUESTS_BY_GIVER[npc.id] ?? [];
+
+  if(me?.drakRulesLevel&&npc.id==="merchant_field"){
+    const gear=character?.drakGear;
+    const near=!tooFar&&room.state.mapId===npc.mapId&&!me.dead;
+    const send=(kind:"buy"|"sell",itemId:string,qty:number)=>{
+      if(!gear||buying||!near)return;
+      setErr(null);setReceipt("");setBuying(itemId);
+      room.send("drakMerchant",{npcId:npc.id,kind,itemId,qty,revision:gear.revision});
+    };
+    const offers=Object.entries(tab==="sell"?DRAK_MERCHANT_SELL:DRAK_MERCHANT_BUY);
+    return <FocusTrap focusTrapOptions={{allowOutsideClick:true}}><div data-no-screen-joy className="panel absolute inset-x-0 bottom-16 mx-auto w-[min(94vw,28rem)] space-y-2 z-30 max-h-[75dvh] overflow-y-auto" style={draggable.style} ref={draggable.elRef}>
+      <div className="panel-title" {...draggable.titleProps}><span>Merchant Mira</span><span className="flex gap-2 items-center"><span className="text-yellow-200">{me.zeny.toLocaleString()} gold</span><button onClick={close} aria-label="Close merchant">×</button></span></div>
+      <p className="text-xs text-slate-300">Trade wolf materials for gold. Purchase equipment for your journey.</p>
+      {!near?<p className="text-rose-400">Walk closer to Mira to trade.</p>:<>
+        <div className="flex gap-2"><button onClick={()=>setTab("buy")} className={tab!=="sell"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Buy</button><button onClick={()=>setTab("sell")} className={tab==="sell"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Sell loot</button></div>
+        {err&&<p role="alert" className="text-rose-400 text-xs">{err}</p>}{receipt&&<p role="status" className="text-emerald-300 text-xs">{receipt}</p>}
+        <div className="space-y-1 max-h-[42dvh] overflow-y-auto">
+          {offers.map(([id,price])=>{
+            const qty=gear?.bag[id as DrakItemId]??0;
+            if(tab==="sell"&&!qty)return null;
+            return <div key={id} className="flex items-center gap-2 p-2 bg-slate-800 rounded text-sm"><div className="flex-1">{drakItem(id)?.name}<div className="text-xs text-slate-400">{tab==="sell"?"Owned: "+qty:"In bag: "+qty}</div></div><span className="text-yellow-200">{price}g</span><button className="bg-emerald-700 disabled:opacity-40 px-2 py-1 rounded" disabled={!gear||!!buying||(tab!=="sell"&&me.zeny<price)} onClick={()=>send(tab==="sell"?"sell":"buy",id,1)}>{tab==="sell"?"Sell 1":"Buy"}</button>{tab==="sell"&&qty>1&&<button disabled={!!buying} className="bg-amber-700 px-2 py-1 rounded" onClick={()=>send("sell",id,Math.min(99,qty))}>Sell {Math.min(99,qty)}</button>}</div>;
+          })}
+          {tab==="sell"&&!offers.some(([id])=>(gear?.bag[id as DrakItemId]??0)>0)&&<p className="text-slate-400 text-xs">No wolf materials to sell.</p>}
+          {tab!=="sell"&&<div className="flex items-center gap-2 p-2 bg-slate-800 rounded text-sm"><div className="flex-1">Healing potion<div className="text-xs text-slate-400">2d4 + 2 HP · Legacy supplies</div></div><span className="text-yellow-200">50g</span><button disabled={!!buying||me.zeny<50} className="bg-emerald-700 disabled:opacity-40 px-2 py-1 rounded" onClick={()=>{setBuying("hp_potion");setErr(null);setReceipt("");room.send("shopBuy",{npcId:npc.id,itemId:"hp_potion",qty:1});}}>Buy</button></div>}
+        </div>
+      </>}
+    </div></FocusTrap>;
+  }
 
 return (
     <FocusTrap focusTrapOptions={{ allowOutsideClick: true }}>

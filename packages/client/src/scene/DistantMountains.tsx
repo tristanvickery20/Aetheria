@@ -39,7 +39,7 @@ const PEAKS = (() => {
   const rand = mulberry32(4242);
   return Array.from({ length: PEAK_COUNT }, (_, i) => {
     const a = (i / PEAK_COUNT) * Math.PI * 2 + rand() * 0.15;
-    const h = 3 + rand() * 4;
+    const h = 5 + rand() * 8;
     const w = 12 + rand() * 8;
     return { a, h, w, snowy: rand() < 0.4, jitter: (rand() - 0.5) * 18 };
   });
@@ -71,7 +71,7 @@ export function DistantMountains({ room }: { room: Room<WorldState> }) {
         return (
           <mesh key={i} position={[cx, p.h / 2, cz]} rotation={[0, p.a, 0]}>
             <coneGeometry args={[p.w, p.h, 8, 1]} />
-            <meshBasicMaterial color={p.snowy ? "#eef3f8" : "#948c7f"} fog />
+            <meshBasicMaterial color={p.snowy ? "#aeb9bb" : "#666e6a"} fog />
           </mesh>
         );
       })}

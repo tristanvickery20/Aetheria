@@ -36,6 +36,14 @@ export class Player extends Schema {
   @type("string") armor = "";
   @type([ItemStack]) inventory = new ArraySchema<ItemStack>();
   @type("string") appearance = "{}"; // JSON-encoded Appearance (see shared/appearance.ts)
+  @type("number") drakRulesLevel = 0; // zero = legacy character
+  @type("number") drakArmorClass = 0;
+  @type("boolean") drakSecondWindSpent = false;
+  @type("number") drakHitDiceSpent = 0;
+  @type("number") drakLongRestReadyAt = 0;
+  @type("string") drakRestKind = "";
+  @type("number") drakRestUntil = 0;
+  @type("string") drakVisualGearJson = ""; // Equipped slots/grip only, never the private bag
   // survival stats (0-100)
   @type("number") hunger = 100;
   @type("number") thirst = 100;
@@ -88,6 +96,7 @@ export class Monster extends Schema {
 
 export class GroundItem extends Schema {
   @type("string") id = "";
+  @type("string") drakOwnerSid = ""; // only this session may claim persistent Drak loot
   @type("string") itemId = "";
   @type("number") qty = 1;
   @type(Vec3) pos = new Vec3();

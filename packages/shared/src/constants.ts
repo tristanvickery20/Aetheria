@@ -24,7 +24,7 @@ export const MONSTERS: Record<string, {
   speed: number; aggroRange: number; boss?: boolean; def?: number;
 }> = {
   slime: { name: "Slime", hp: 30, atk: 4, exp: 10, speed: 2, aggroRange: 6 },
-  wolf: { name: "Wolf", hp: 60, atk: 8, exp: 25, speed: 3.5, aggroRange: 8 },
+  wolf: { name: "Wolf", hp: 11, atk: 8, exp: 5, speed: 3.5, aggroRange: 8 },
   orc: { name: "Orc Warrior", hp: 140, atk: 14, exp: 80, speed: 2.5, aggroRange: 7 },
   darklord: { name: "Dark Lord", hp: 400, atk: 18, exp: 800, speed: 1.8, aggroRange: 7 },
   scorpion: { name: "Scorpion",  hp: 80,  atk: 11, exp: 35, speed: 3.0, aggroRange: 6 },

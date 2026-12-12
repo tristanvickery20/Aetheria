@@ -1,6 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { prepareCharacterSource } from "./prepare-drak-character-source.mjs";
+
+prepareCharacterSource();
 
 export default defineConfig({
   plugins: [
@@ -9,10 +12,10 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.ico", "robots.txt"],
       manifest: {
-        name: "Aetheria",
-        short_name: "Aetheria",
-        description: "Web-based MMORPG — Ragnarok-inspired, fully procedural",
-        theme_color: "#22d3ee",
+        name: "Tales of Drak",
+        short_name: "Tales of Drak",
+        description: "Private cooperative dark-fantasy RPG playtest",
+        theme_color: "#181414",
         background_color: "#0f172a",
         display: "fullscreen",
         orientation: "landscape",

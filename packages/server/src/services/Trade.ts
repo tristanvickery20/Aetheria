@@ -41,6 +41,7 @@ export class Trade {
     if (!a) return;
     const b = this.state.players.get(targetSid);
     if (!b || a === b) return;
+    if(a.drakRulesLevel||b.drakRulesLevel)return this.callbacks.sendToClient(sid,"system",{text:"Drak player trading is not available yet."});
     if (a.mapId !== b.mapId) return; // can't trade across maps
     if (this.sessions.has(sid) || this.pendingInvites.has(sid)) {
       return this.callbacks.sendToClient(sid, "system", { text: "ฝั่งใดฝั่งหนึ่งกำลังเทรดอยู่" });
@@ -54,7 +55,7 @@ export class Trade {
     const b = this.state.players.get(sid);
     if (!b) return;
     const a = this.state.players.get(fromSid);
-    if (!a) return;
+    if (!a||a.drakRulesLevel||b.drakRulesLevel) return;
     // Must have a pending invite from fromSid targeting sid
     if (this.pendingInvites.get(fromSid) !== sid) return;
 
@@ -110,7 +111,7 @@ export class Trade {
     if (sess.confirmed && partner.confirmed) {
       const a = this.state.players.get(sid);
       const b = this.state.players.get(sess.partnerSid);
-      if (!a || !b) { this.cancelTrade(sid); return; }
+      if (!a || !b || a.drakRulesLevel || b.drakRulesLevel) { this.cancelTrade(sid); return; }
 
       if (a.zeny < sess.zeny || b.zeny < partner.zeny) { this.cancelTrade(sid); return; }
 

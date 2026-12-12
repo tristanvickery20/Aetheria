@@ -14,3 +14,13 @@ export * from "./companions.js";
 export * from "./recipes.js";
 export * from "./achievements.js";
 export * from "./events.js";
+export * from "./drakRules.js";
+export * from "./drakCharacter.js";
+export * from "./drakEquipment.js";
+export * from "./drakStarterGear.js";
+export * from "./drakArena.js";
+export * as drakTerrain from "./drakTerrain.js";
+export * from "./drakControls.js";
+export * from "./drakCombat.js";
+
+export * from "./drakEconomy.js";

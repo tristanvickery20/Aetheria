@@ -37,14 +37,77 @@ async function post(path, body, token) {
 
 async function account(suffix) {
   const name = "ci_" + tag + suffix;
-  const registered = await post("/api/auth/register", { username: name, password });
+  const registered = await post("/api/auth/register", { username: name, password, inviteCode: process.env.DRAK_PREVIEW_INVITE });
   assert.ok(registered.token, "registration token missing");
-  const created = await post("/api/auth/characters", { name }, registered.token);
+  const isFighter=suffix==="a";
+  const modular={version:1,body:"female",face:"heart",hair:"long_braid",skin:"warm-tan",hairColor:"silver"};
+  if(isFighter){
+    await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"invalid"}},registered.token),/HTTP 400/);
+    await assert.rejects(post("/api/auth/characters",{name,job:"warlock",appearance:{race:"elf"}},registered.token),/HTTP 400/);
+    await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,hair:"unknown"}}},registered.token),/HTTP 400/);
+  }
+  if(isFighter){
+    await assert.rejects(post("/api/auth/characters",{name,job:"fighter",appearance:{race:"elf"},starterId:"wizard_staff"},registered.token),/HTTP 400/);
+    const extra=await post("/api/auth/characters",{name:name+"_g",job:"fighter",appearance:{race:"elf"},starterId:"fighter_greatsword",drakGear:{bag:{plate:999}}},registered.token);
+    assert.equal(extra.character.drakGear.slots.main_hand,"greatsword");
+    assert.equal(extra.character.drakGear.grip,"two");
+    assert.equal(extra.character.drakGear.slots.off_hand,undefined);
+    assert.equal(extra.character.drakGear.bag.plate,undefined);
+    assert.equal(extra.character.drakProfile.equipment.weapon,"greatsword");
+    const gearPath="/api/auth/characters/"+extra.character.id+"/drak-gear";
+    const command=(revision,command)=>post(gearPath,{revision,command},registered.token);
+    await assert.rejects(command(0,{kind:"equip",slot:"off_hand",itemId:"handaxe"}),/HTTP 400/);
+    await assert.rejects(command(0,{kind:"equip",slot:"main_hand",itemId:"plate"}),/HTTP 400/);
+    const outcomes=await Promise.allSettled([command(0,{kind:"unequip",slot:"main_hand"}),command(0,{kind:"unequip",slot:"main_hand"})]);
+    assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1);
+    assert.equal(outcomes.filter(x=>x.status==="rejected").length,1);
+    assert.match(String(outcomes.find(x=>x.status==="rejected").reason),/HTTP 409/);
+    const read=await fetch(HTTP+gearPath,{headers:{Authorization:"Bearer "+registered.token}});
+    assert.equal(read.status,200);
+    const after=(await read.json()).gear;
+    assert.equal(after.revision,1);assert.equal(after.bag.greatsword,1);assert.equal(after.slots.main_hand,undefined);
+    const one=await command(1,{kind:"equip",slot:"main_hand",itemId:"handaxe"});
+    const two=await command(one.gear.revision,{kind:"equip",slot:"off_hand",itemId:"handaxe"});
+    assert.equal(two.gear.bag.handaxe,undefined);assert.equal(two.gear.slots.main_hand,"handaxe");assert.equal(two.gear.slots.off_hand,"handaxe");
+    await assert.rejects(command(two.gear.revision,{kind:"equip",slot:"main_hand",itemId:"greatsword"}),/HTTP 400/);
+    const other=await post("/api/auth/register",{username:name+"_other",password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
+    await assert.rejects(post(gearPath,{revision:two.gear.revision,command:{kind:"unequip",slot:"main_hand"}},other.token),/HTTP 404/);
+    const loginGear=await fetch(HTTP+"/api/auth/characters",{headers:{Authorization:"Bearer "+registered.token}});
+    const listed=(await loginGear.json()).characters.find(c=>c.id===extra.character.id);
+    assert.deepEqual(listed.drakGear,two.gear);
+    console.log("[PASS] gear persistence, atomic concurrent requests, ownership and dual wielding");
+
+    await assert.rejects(post("/api/auth/characters",{name:name+"_g",job:"fighter",appearance:{race:"elf"},starterId:"fighter_greatsword"},registered.token),/HTTP 409/);
+  }
+  const created = await post("/api/auth/characters", isFighter?{name,job:"fighter",appearance:{race:"variant_human",modular:{...modular,weapon:"cheat"}},drakProfile:{scores:{str:999},level:5}}:{name}, registered.token);
+  if(isFighter){
+    assert.equal(created.character.job,"fighter");
+    assert.equal(JSON.parse(created.character.appearance).race,"variant_human");
+    assert.deepEqual(JSON.parse(created.character.appearance).modular,modular);
+    assert.equal(created.character.drakProfile.version,1);
+    assert.equal(created.character.drakProfile.scores.str,15);
+    assert.equal(created.character.drakProfile.level,1);
+    assert.equal(created.character.drakGear.slots.main_hand,"longsword");
+    assert.equal(created.character.drakGear.slots.off_hand,"shield");
+    assert.equal(created.character.drakGear.bag.handaxe,2);
+  }
   assert.ok(created.character?.id, "character creation failed");
   const loggedIn = await post("/api/auth/login", { username: name, password });
   assert.ok(loggedIn.token, "login token missing");
   assert.ok(loggedIn.characters?.some(c => c.id === created.character.id), "saved character missing from login");
-  return { name, token: loggedIn.token, characterId: created.character.id };
+  assert.deepEqual(loggedIn.characters.find(c=>c.id===created.character.id).drakProfile,created.character.drakProfile);
+  assert.equal(loggedIn.characters.find(c=>c.id===created.character.id).appearance,created.character.appearance);
+  assert.deepEqual(loggedIn.characters.find(c=>c.id===created.character.id).drakGear,created.character.drakGear);
+  if(!isFighter){assert.equal(created.character.drakProfile,null);assert.equal(created.character.drakGear,null);}
+  let token = loggedIn.token;
+  if (process.env.DRAK_PREVIEW_INVITE) {
+    assert.ok(loggedIn.refreshToken, "refresh token missing");
+    const renewed = await post("/api/auth/refresh", { refreshToken: loggedIn.refreshToken });
+    assert.ok(renewed.token && renewed.refreshToken, "refresh rotation failed");
+    await assert.rejects(post("/api/auth/refresh", { refreshToken: loggedIn.refreshToken }), /HTTP 401/);
+    token = renewed.token;
+  }
+  return { name, token, characterId: created.character.id };
 }
 async function connect(account, roomId) {
   const client = new Client(WS);
@@ -60,8 +123,126 @@ function position(room, sid = room.sessionId) {
 }
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+async function trialCombat(a,b) {
+  const created=await post("/api/auth/characters",{name:b.name+"_f",job:"fighter",appearance:{race:"dwarf"}},b.token);
+  const bId=created.character.id;
+  const clientA=new Client(WS),clientB=new Client(WS);
+  const first=await clientA.create("drak_trial",{token:a.token,characterId:a.characterId});
+  rooms.add(first);
+  await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:a.characterId}));
+  await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:b.characterId}));
+  const second=await clientB.joinById(first.roomId,{token:b.token,characterId:bId});
+  rooms.add(second);
+  const snap=room=>{try{return JSON.parse(room.state.snapshotJson);}catch{return {};}};
+  const actor=(room,id)=>snap(room).actors?.find(x=>x.id===id);
+  const enemy=room=>snap(room).enemies?.find(x=>x.id==="training_target");
+  await waitFor("trial actors replicated",()=>actor(first,bId)&&actor(second,a.characterId));
+  await waitFor("trial initial health",()=>actor(second,a.characterId)?.hp===8);
+  const gearPath="/api/auth/characters/"+a.characterId+"/drak-gear";
+  const gearRead=await fetch(HTTP+gearPath,{headers:{Authorization:"Bearer "+a.token}});
+  const before=(await gearRead.json()).gear;
+  const changed=await post(gearPath,{revision:before.revision,command:{kind:"equip",slot:"main_hand",itemId:"handaxe"}},a.token);
+  await waitFor("active encounter consumes saved gear",()=>actor(first,a.characterId)?.weaponId==="handaxe"&&actor(second,a.characterId)?.gearRevision===changed.gear.revision);
+  const inbox=new Map();
+  function listen(room){
+    const queue=[];
+    inbox.set(room,queue);
+    room.onMessage("combatResult",result=>queue.push(result));
+    room.onMessage("combatEvent",()=>{});
+  }
+  listen(first);listen(second);
+  async function command(room,request){
+    const queue=inbox.get(room);
+    const count=queue.length;
+    await sleep(100);
+    room.send("combat",request);
+    return waitFor("combat result",()=>queue[count]);
+  }
+  const hit=await command(first,{seq:1,ability:"weapon_attack",targetId:"training_target",actorId:bId,damage:9999});
+  assert.equal(hit.actorId,a.characterId);
+  assert.equal(hit.damage,6);
+  await waitFor("shared target HP",()=>enemy(first)?.hp===4&&enemy(second)?.hp===4);
+  assert.equal((await command(first,{seq:1,ability:"weapon_attack",targetId:"training_target"})).reason,"replay");
+  const blocked=await command(first,{seq:2,ability:"weapon_attack",targetId:"training_target"});
+  assert.ok(["cooldown","action_recovering"].includes(blocked.reason));
+  const heal=await command(first,{seq:3,ability:"second_wind"});
+  assert.equal(heal.healing,4);
+  await waitFor("healing replicated",()=>actor(second,a.characterId)?.hp===12&&actor(second,a.characterId)?.secondWind===0);
+  const saved=actor(second,a.characterId);
+  const trialId=first.roomId;
+  await first.leave();rooms.delete(first);
+  await waitFor("trial disconnect",()=>!snap(second).connectedActorIds?.includes(a.characterId));
+  const rejoined=await clientA.joinById(trialId,{token:a.token,characterId:a.characterId});
+  rooms.add(rejoined);listen(rejoined);
+  await waitFor("restored trial actor",()=>actor(rejoined,a.characterId)?.lastSeq===3);
+  const restored=actor(rejoined,a.characterId);
+  assert.equal(restored.hp,saved.hp);
+  assert.equal(restored.weaponId,"handaxe");
+  assert.equal(restored.gearRevision,changed.gear.revision);
+  assert.equal(restored.secondWind,0);
+  assert.deepEqual(restored.economy,saved.economy);
+  assert.deepEqual(restored.cooldowns,saved.cooldowns);
+  assert.equal((await command(rejoined,{seq:3,ability:"second_wind"})).reason,"replay");
+  const kill=await command(second,{seq:1,ability:"weapon_attack",targetId:"training_target"});
+  assert.equal(kill.killed,true);assert.equal(kill.damage,4);
+  await waitFor("shared enemy death",()=>enemy(rejoined)?.hp===0&&enemy(second)?.hp===0);
+  assert.equal((await command(rejoined,{seq:4,ability:"weapon_attack",targetId:"training_target"})).reason,"invalid_target");
+  console.log("[PASS] trial room: authenticated ownership, shared damage, recovery, healing, replay and reconnect retention");
+  return bId;
+}
+
+async function practiceCombat(a,b,bId) {
+  const clientA=new Client(WS),clientB=new Client(WS);
+  const first=await clientA.create("drak_practice",{token:a.token,characterId:a.characterId});
+  rooms.add(first);
+  const snap=room=>{try{return JSON.parse(room.state.snapshotJson);}catch{return {};}};
+  const actor=room=>snap(room).actors?.find(x=>x.id===a.characterId);
+  const enemy=room=>snap(room).enemies?.[0];
+  await waitFor("practice ready",()=>snap(first).phase==="ready"&&actor(first));
+  await assert.rejects(clientB.joinById(first.roomId,{token:b.token,characterId:a.characterId}));
+  const peer=await clientB.joinById(first.roomId,{token:b.token,characterId:bId});
+  rooms.add(peer);
+  peer.onMessage("combatEvent",()=>{});peer.onMessage("enemyEvent",()=>{});
+  await waitFor("practice peer",()=>snap(peer).actors?.length===2&&snap(first).connectedActorIds?.length===2);
+  assert.equal(actor(first).hp,actor(first).maxHp);
+  assert.equal(snap(first).heroes[0].gear.bag.handaxe,undefined);
+  const results=[],events=[];
+  first.onMessage("combatResult",v=>results.push(v));
+  first.onMessage("combatEvent",()=>{});
+  first.onMessage("enemyEvent",v=>events.push(v));
+  first.send("combat",{seq:1,ability:"weapon_attack",targetId:"training_target"});
+  await waitFor("practice inactive rejects combat",()=>results[0]?.reason==="encounter_inactive");
+  const initial=actor(first).pos;
+  first.send("begin");
+  await waitFor("practice active",()=>snap(first).phase==="active");
+  first.send("move",{x:100,z:100});
+  await sleep(250);
+  assert.deepEqual(actor(first).pos,initial);
+  for(let i=0;i<12;i++){first.send("move",{x:0,z:1});await sleep(100);}
+  first.send("move",{x:0,z:0});
+  await waitFor("bounded authoritative movement",()=>actor(first).pos.z>initial.z+1);
+  assert.ok(actor(first).pos.z<initial.z+5);
+  await waitFor("peer sees authoritative movement",()=>actor(peer)?.pos.z>initial.z+1);
+  await waitFor("wolf chases fighter",()=>enemy(first).pos.z<4);
+  await waitFor("wolf melee reach",()=>Math.hypot(enemy(first).pos.x-actor(first).pos.x,enemy(first).pos.z-actor(first).pos.z)<=2.5);
+  first.send("combat",{seq:2,ability:"weapon_attack",targetId:"training_target",damage:9999});
+  await waitFor("practice real attack",()=>results[1]);
+  assert.equal(results[1].ok,true);
+  assert.ok(results[1].natural>=1&&results[1].natural<=20);
+  assert.ok(results[1].damage<=11);
+  await waitFor("peer sees same wolf HP",()=>enemy(peer)?.hp===enemy(first)?.hp);
+  if(!results[1].killed)await waitFor("wolf authoritative counterattack",()=>events.length>0);
+  await peer.leave();rooms.delete(peer);
+  await first.leave();rooms.delete(first);
+  console.log("[PASS] hosted practice room: private authentication, input validation, movement, enemy pursuit and real dice");
+}
+
 async function main() {
   assert.equal(process.env.DRAK_CI_SMOKE, "1", "Requires disposable CI environment");
+  if (process.env.DRAK_PREVIEW_INVITE) {
+    await assert.rejects(post("/api/auth/register", { username: "ci_" + tag + "denied", password, inviteCode: "invalid" }), /HTTP 403/);
+    console.log("[PASS] private registration rejects invalid invite");
+  }
   const a = await account("a");
   const b = await account("b");
   console.log("[PASS] two registrations, character creation and login");
@@ -71,12 +252,43 @@ async function main() {
   await waitFor("mutual player visibility", () =>
     first.state.players.get(second.sessionId)?.name === b.name &&
     second.state.players.get(first.sessionId)?.name === a.name);
+  assert.equal(first.state.players.get(first.sessionId).job,"fighter");
+  assert.equal(first.state.players.get(first.sessionId).maxHp,12);
+  assert.equal(first.state.players.get(first.sessionId).drakRulesLevel,1);
+  assert.equal(first.state.players.get(first.sessionId).drakArmorClass,18);
+  assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).race,"variant_human");
+  assert.equal(JSON.parse(second.state.players.get(first.sessionId).appearance).modular.hair,"long_braid");
+  console.log("[PASS] valid Fighter/race creation, modular appearance saved and replicated, invalid requests rejected");
+  const visual=(room,sid)=>{try{return JSON.parse(room.state.players.get(sid)?.drakVisualGearJson??"");}catch{return null;}};
+  await waitFor("saved Drak starter gear visible to both clients",()=>visual(first,first.sessionId)?.slots.main_hand==="longsword"&&visual(second,first.sessionId)?.slots.off_hand==="shield");
+  assert.deepEqual(visual(second,first.sessionId).bag,{});
+  const gearPath="/api/auth/characters/"+a.characterId+"/drak-gear";
+  const change=await post(gearPath,{revision:0,command:{kind:"unequip",slot:"off_hand"}},a.token);
+  assert.equal(change.gear.bag.shield,1);
+  await waitFor("unequip replicated to owner and peer",()=>visual(first,first.sessionId)?.revision===1&&visual(second,first.sessionId)?.revision===1);
+  assert.equal(visual(second,first.sessionId).slots.off_hand,undefined);
+  await waitFor("shield unequip updates real AC",()=>first.state.players.get(first.sessionId).drakArmorClass===16);
+  const restoredGear=await post(gearPath,{revision:1,command:{kind:"equip",slot:"off_hand",itemId:"shield"}},a.token);
+  assert.equal(restoredGear.gear.revision,2);
+  await waitFor("re-equipped shield visible to peer",()=>visual(second,first.sessionId)?.revision===2&&visual(second,first.sessionId)?.slots.off_hand==="shield");
+  await waitFor("shield re-equip updates real AC",()=>first.state.players.get(first.sessionId).drakArmorClass===18);
+  console.log("[PASS] saved starter gear, owner/peer visual synchronization, live AC and private bag omission");
+
   await waitFor("shared monster state", () => {
     const ids = Array.from(first.state.monsters.keys());
     return ids.length > 0 && ids.some(id => second.state.monsters.has(id));
   });
   console.log("[PASS] two independent clients in same room with shared players and monsters");
 
+  const fishingMessages=[];
+  first.onMessage("fishing",m=>fishingMessages.push(m));
+  let perfReply;
+  first.onMessage("drakPerfReply",m=>{perfReply=m;});
+  first.send("drakPerfProbe",1);
+  await waitFor("performance probe",()=>perfReply);
+  assert.equal(perfReply.seq,1);
+  assert.ok(Number.isFinite(perfReply.tick.p95)&&Number.isFinite(perfReply.gap.max));
+  assert.ok(perfReply.players>=2);
   const start = await waitFor("initial position", () => position(first));
   let seq = 0;
   let moved = false;
@@ -91,6 +303,7 @@ async function main() {
     if (p && distance(p, start) > 0.75) { moved = true; break; }
   }
   assert.ok(moved, "server-authoritative movement not observed");
+  assert.equal(fishingMessages.length,0,"walking must not emit fishing cancellations without active fishing");
   const stopped = position(first);
   await waitFor("remote movement replication", () => {
     const observed = position(second, first.sessionId);
@@ -107,8 +320,52 @@ async function main() {
   const saved = await waitFor("restored position", () => position(restored));
   assert.ok(distance(saved, stopped) < 1, "position did not persist on reconnect");
   await waitFor("rejoined player visible to peer", () => second.state.players.get(restored.sessionId)?.name === a.name);
-  console.log("[PASS] reconnect and persisted position");
-  console.log("[DONE] baseline smoke passed; combat, abilities, browser rendering and touch are NOT tested by this script");
+  assert.equal(restored.state.players.get(restored.sessionId).job,"fighter");
+  assert.equal(restored.state.players.get(restored.sessionId).maxHp,12);
+  assert.equal(restored.state.players.get(restored.sessionId).drakArmorClass,18);
+  assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).race,"variant_human");
+  assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).modular.face,"heart");
+  await waitFor("saved equipment after reconnect",()=>visual(restored,restored.sessionId)?.revision===2&&visual(second,restored.sessionId)?.slots.off_hand==="shield");
+  console.log("[PASS] reconnect and persisted position and appearance/race/class");
+  // Real merchant command via the ordinary world connection, not a fixture
+  // grant. Move into Mira's interaction range and buy a catalog item.
+  const mira={x:-5,z:-2};
+  let merchantSeq=0;
+  for(let i=0;i<80&&distance(position(restored),mira)>3.5;i++){
+    const pos=position(restored),d=distance(pos,mira);
+    restored.send("input",{mx:(mira.x-pos.x)/d,mz:(mira.z-pos.z)/d,rotY:0,seq:++merchantSeq});
+    await sleep(100);
+  }
+  restored.send("input",{mx:0,mz:0,rotY:0,seq:++merchantSeq});
+  await sleep(300);
+  assert.ok(distance(position(restored),mira)<=4,"Mira unreachable");
+  const merchantMessages=[];
+  restored.onMessage("drakMerchantResult",m=>merchantMessages.push(m));
+  const goldBefore=restored.state.players.get(restored.sessionId).zeny;
+  assert.ok(goldBefore>=20);
+  const request={npcId:"merchant_field",kind:"buy",itemId:"dagger",qty:1,revision:2};
+  restored.send("drakMerchant",request);
+  const receipt=await waitFor("merchant purchase response",()=>merchantMessages[0]);
+  assert.equal(receipt.ok,true);assert.equal(receipt.gold,goldBefore-20);
+  assert.equal(receipt.gear.revision,3);assert.ok(receipt.gear.bag.dagger>=1);
+  await waitFor("purchase wallet replicated",()=>restored.state.players.get(restored.sessionId).zeny===receipt.gold);
+  await waitFor("merchant revision replicated without bag",()=>visual(second,restored.sessionId)?.revision===3);
+  assert.deepEqual(visual(second,restored.sessionId).bag,{});
+  restored.send("drakMerchant",request);
+  const replay=await waitFor("duplicate purchase rejected",()=>merchantMessages[1]);
+  assert.equal(replay.ok,false);
+  const savedPurchase=await fetch(HTTP+gearPath,{headers:{Authorization:"Bearer "+a.token}});
+  assert.deepEqual((await savedPurchase.json()).gear,receipt.gear);
+  const merchantSid=restored.sessionId;
+  await restored.leave();rooms.delete(restored);
+  await waitFor("merchant session saved",()=>!second.state.players.has(merchantSid));
+  const boughtBack=await connect(a,roomId);
+  assert.equal(boughtBack.state.players.get(boughtBack.sessionId).zeny,receipt.gold);
+  await waitFor("merchant gear persisted",()=>visual(boughtBack,boughtBack.sessionId)?.revision===3);
+  console.log("[PASS] real merchant purchase, rejected replay, owner/peer synchronization and saved gold");
+  const bId=await trialCombat(a,b);
+  await practiceCombat(a,b,bId);
+  console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
 }
 
 try {

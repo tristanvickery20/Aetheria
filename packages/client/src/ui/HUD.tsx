@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
-import { type Player, type WorldState, type MapId } from "@game/shared";
+import { parseAppearance, drakRaceName, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
-import { Minimap } from "./Minimap";
-import { ViewModeToggle } from "./ViewModeToggle";
+import { drakHeading } from "../scene/drakHeading";
+
 import { useT } from "../locales/useT";
 
 /**
@@ -14,10 +14,30 @@ import { useT } from "../locales/useT";
 export function HUD({ room }: { room: Room<WorldState> }) {
   const t = useT();
   const [, setTick] = useState(0);
+  const [combat,setCombat]=useState<{text:string;until:number}|null>(null);
+  const [incoming,setIncoming]=useState<{text:string;until:number}|null>(null);
+  const [readyAt,setReadyAt]=useState(0);
+  const [restFeedback,setRestFeedback]=useState<{text:string;until:number}|null>(null);
+  useEffect(()=>{setRestFeedback(null);return room.onMessage("drakRestFeedback",v=>{if(typeof v?.text==="string")setRestFeedback({text:v.text,until:Date.now()+4500});});},[room]);
+  useEffect(()=>{setCombat(null);setIncoming(null);setReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{
+    if(!v||typeof v!=="object")return;
+    const reasons:Record<string,string>={out_of_range:"Move within melee range",unsupported_weapon:"Equip a melee weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",use_weapon_attack:"Use your weapon attack against wolves",legacy_skill_unavailable:"Legacy abilities unavailable for Fighters"};
+    let text="";
+    if(v.kind==="attack"||v.kind==="incoming"){
+      const modifier=v.attackTotal-v.natural;
+      text=(v.kind==="attack"?"You":String(v.enemy??"Wolf"))+" · d20: "+v.natural+(modifier>=0?" + ":" − ")+Math.abs(modifier)+" = "+v.attackTotal+" vs AC "+v.ac+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical":""):" · Miss");
+      (v.kind==="incoming"?setIncoming:setCombat)({text,until:Date.now()+4500});
+    }else{
+      text=reasons[v.reason]??"";
+      // Repeated presses during recovery should not erase the previous roll.
+      if(text&&v.reason!=="action_recovering")setCombat({text,until:Date.now()+3000});
+    }
+    if(Number.isFinite(v.remainingMs)&&v.remainingMs>0)setReadyAt(Date.now()+v.remainingMs);
+  });},[room]);
+  const [block,setBlock]=useState<{reason:string;x:number;z:number;until:number}|null>(null);
+  useEffect(()=>room.onMessage("movementBlock",v=>{if(v&&typeof v.reason==="string"&&Number.isFinite(v.x)&&Number.isFinite(v.z))setBlock({...v,until:Date.now()+3000});}),[room]);
   // Mobile: shrink HUD card (still show all bars + pills — user expects to see them)
-  const isMobile = true; // mobile sizing used on all screens
-  const hudWidth = "clamp(8rem, 25vw, 15rem)";
-  const hudPad = "clamp(4px, 1vw, 8px)";
+
 
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 300);
@@ -33,20 +53,14 @@ export function HUD({ room }: { room: Room<WorldState> }) {
   return (
     <>
 {/* ── TOP-LEFT: HP / SP card ── */}
-      <div className="absolute top-2 left-2 pointer-events-none select-none" style={{ width: hudWidth, maxWidth: "44vw" }}>
-        <div
-          className="bg-black/55 backdrop-blur-md border border-cyan-400/30 rounded shadow-[0_4px_20px_rgba(0,0,0,0.5)]"
-          style={{ padding: hudPad }}
-        >
-          <div className="space-y-1">
-            <div className="flex items-baseline justify-between" style={{ fontSize: isMobile ? 10 : 11 }}>
-              <span className="text-white font-bold truncate">{me.name}</span>
-              <span className="text-cyan-100" style={{ fontSize: isMobile ? 9 : 10 }}>
-                Lv{me.level} · <span className="text-amber-300">{me.job}</span>
-              </span>
-            </div>
-            <Bar icon="❤" value={me.hp} max={me.maxHp} color="#ef4444" />
-            <Bar icon="✦" value={me.mp} max={me.maxMp} color="#0ea5e9" />
+      <div className="drak-player pointer-events-none select-none">
+        <div className="drak-frame drak-identity">
+          <div className="drak-medallion" aria-hidden="true">♜</div>
+          <div className="drak-identity-main">
+            <div className="drak-name">{me.name}</div>
+            <div className="drak-detail">Level {me.drakRulesLevel||me.level} · {me.job}{parseAppearance(me.appearance).race ? " · "+drakRaceName(parseAppearance(me.appearance).race):""}</div>
+            <Bar icon="HP" value={me.hp} max={me.maxHp} color="#a3282b" />
+            {me.drakRulesLevel?<div className="drak-detail">AC {me.drakArmorClass} · Fighter</div>:<Bar icon="MP" value={me.mp} max={me.maxMp} color="#235a87" />}
           </div>
         </div>
         <div className="mt-1 flex gap-1">
@@ -67,13 +81,15 @@ export function HUD({ room }: { room: Room<WorldState> }) {
         </div>
         {/* Build mode toggle */}
         <BuildModeButton />
-        {/* View mode toggle (2D/3D) */}
-        <ViewModeToggle />
+
       </div>
 
-      {/* ── TOP-RIGHT: Minimap + icon-only status chips (tooltip on hover) ── */}
-      <div className="absolute top-2 right-2 pointer-events-auto select-none flex flex-col items-end gap-1">
-        <Minimap room={room} mapId={room.state.mapId as MapId} />
+      <DrakCompass />
+      {(me.drakRestKind||restFeedback&&restFeedback.until>Date.now())&&<div className="drak-rest-feedback" role="status">{me.drakRestKind?(me.drakRestKind==="short"?"Short rest":"Long rest")+" · "+Math.max(0,Math.ceil((me.drakRestUntil-Date.now())/1000))+"s · tap rest again to cancel":restFeedback?.text}</div>}
+      {(combat&&combat.until>Date.now()||incoming&&incoming.until>Date.now()||readyAt>Date.now())&&<div className="drak-combat-feedback" role="status">{combat&&combat.until>Date.now()?combat.text:""}{incoming&&incoming.until>Date.now()&&<span>{incoming.text}</span>}{readyAt>Date.now()&&<span>Attack ready in {((readyAt-Date.now())/1000).toFixed(1)}s</span>}</div>}
+      {block&&block.until>Date.now()&&<div className="drak-movement-block" role="status">{({status:"Movement restricted by status",obstacle:"Obstacle contact",boundary:"Map boundary",unknown:"Movement stalled"} as Record<string,string>)[block.reason]??"Movement stalled"} · {block.x}, {block.z}</div>}
+      {/* World status chips */}
+      <div className="absolute top-[76px] left-2 pointer-events-none select-none flex flex-col items-start gap-1 drak-world-status">
         <div className="flex gap-1 flex-wrap justify-end max-w-[8rem]">
 {room.state.isNight && (
             <StatusChip icon="🌙" color="#a855f7" title={t('hud.night')} pulse />
@@ -110,23 +126,27 @@ function StatusChip({ icon, color, title, pulse }: { icon: string; color: string
   );
 }
 
-function Bar({ icon, value, max, color }: { icon: string; value: number; max: number; color: string }) {
-  const pct = Math.max(0, Math.min(1, value / max)) * 100;
-  // Compact full-width bar: 9px tall, 7px text overlaid.
-  return (
-    <div className="relative w-full h-[9px] bg-black/65 rounded-sm overflow-hidden border border-black">
-      <div
-        className="absolute inset-y-0 left-0 transition-all"
-        style={{ width: `${pct}%`, background: color, boxShadow: `0 0 6px ${color}99` }}
-      />
-      <div className="absolute inset-0 flex items-center justify-between px-1 pointer-events-none leading-none">
-        <span style={{ fontSize: 7 }} className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">{icon}</span>
-        <span style={{ fontSize: 7 }} className="font-bold text-white tabular-nums drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
-          {Math.floor(value)}/{max}
-        </span>
-      </div>
+function DrakCompass() {
+  const bearing = drakHeading.degrees;
+  const points = ["N","NE","E","SE","S","SW","W","NW"];
+  return <div className="drak-frame drak-compass" aria-label={`Compass ${Math.round(bearing)} degrees`}>
+    <div className="drak-compass-track">
+      {points.map((label,i) => {
+        const delta = ((i*45-bearing+540)%360)-180;
+        if(Math.abs(delta)>95) return null;
+        return <div key={label} className="drak-compass-mark" style={{left:`${50+delta/1.9}%`}}>{label}<small>◆</small></div>;
+      })}
+      <div className="drak-compass-center">▼</div>
     </div>
-  );
+  </div>;
+}
+
+function Bar({ icon, value, max, color }: { icon: string; value: number; max: number; color: string }) {
+  const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) * 100 : 0;
+  return <div className="drak-vital" aria-label={`${icon} ${Math.floor(value)} of ${max}`}>
+    <i style={{width:`${pct}%`,background:`linear-gradient(180deg,${color} 0%,${color} 55%,#181018)`}}/>
+    <span>{Math.floor(value)} / {max}</span>
+  </div>;
 }
 
 function Pill({ icon, value, max = 100, color, warn, warnColor }: { icon: string; value: number; max?: number; color: string; warn?: boolean; warnColor?: string }) {
@@ -155,7 +175,7 @@ function BuildModeButton() {
   const setSelectedStructItem = useStore((s) => s.setSelectedStructItem);
 
   return (
-    <div className="mt-1 flex flex-col gap-1">
+    <div className={`drak-build-toggle mt-1 flex flex-col gap-1 pointer-events-auto ${buildMode?"drak-build-active":""}`}>
       {/* Toggle build mode on/off */}
 <button
         onClick={toggleBuildMode}

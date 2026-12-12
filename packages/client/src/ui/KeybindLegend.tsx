@@ -8,6 +8,8 @@ import { useT } from "../locales/useT";
 const ROWS: Array<{ key: string; textKey: string }> = [
   { key: "WASD", textKey: "keybinds.move" },
   { key: "Space", textKey: "keybinds.jump" },
+  { key: "1–4", textKey: "keybinds.drakAbilities" },
+  { key: "Shift+1–5", textKey: "keybinds.drakItems" },
   { key: "I", textKey: "keybinds.inventory" },
   { key: "K", textKey: "keybinds.crafting" },
   { key: "Q", textKey: "keybinds.quests" },
@@ -55,7 +57,7 @@ export function KeybindLegend({ onClose }: { onClose: () => void }) {
                 className="shrink-0 min-w-[3rem] text-center px-1.5 py-0.5 rounded-md font-mono font-bold text-cyan-100"
                 style={{ background: "rgba(34,211,238,0.14)", border: "1px solid rgba(34,211,238,0.35)" }}
               >{r.key}</span>
-              <span className="text-white/80">{t(r.textKey)}</span>
+              <span className="text-white/80">{r.textKey === "keybinds.drakAbilities" ? "Use ability" : r.textKey === "keybinds.drakItems" ? "Use assigned item" : t(r.textKey)}</span>
             </div>
           ))}
         </div>

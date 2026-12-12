@@ -42,3 +42,5 @@ packages/server/prisma/dev.db-journal
 # Load test bot credentials (regenerate via `pnpm seed:load-bots`)
 tools/.load-bots.json
 
+# Pinned build-time character source
+packages/client/src/vendor/brackenwake/

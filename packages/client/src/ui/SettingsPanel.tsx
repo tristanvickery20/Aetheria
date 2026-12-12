@@ -11,9 +11,10 @@ type Settings = {
   shadows: boolean;
   particles: boolean;
   highQuality: boolean;
+  performanceOverlay: boolean;
 };
 
-const DEFAULTS: Settings = { ambient: true, shadows: true, particles: true, highQuality: true };
+const DEFAULTS: Settings = { ambient: true, shadows: true, particles: true, highQuality: true, performanceOverlay: false };
 
 function load(): Settings {
   try {
@@ -63,7 +64,7 @@ export function SettingsPanel() {
 
   return (
     <div data-no-screen-joy role="dialog" aria-modal="true" className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm py-16 px-4" onClick={() => setOpen(false)}>
-      <div className="w-[18rem] sm:w-[20rem] md:w-[22rem] max-w-[94vw]" onClick={(e) => e.stopPropagation()}>
+      <div className="w-[18rem] sm:w-[20rem] md:w-[22rem] max-w-[94vw] max-h-[88dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
 <GameFrame title={t("settings.title")}>
           <button onClick={() => setOpen(false)} className="absolute -top-3 -right-3 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-rose-700 hover:bg-rose-600 border-2 border-rose-300 text-white font-bold z-10 flex items-center justify-center">✕</button>
 
@@ -84,6 +85,7 @@ export function SettingsPanel() {
             <Toggle icon="✨" label={t("settings.particles")} value={settings.particles} onChange={(v) => update({ particles: v })} desc={t("settings.particlesDesc")} />
             <Toggle icon="🖼" label={t("settings.highQuality")} value={settings.highQuality} onChange={(v) => update({ highQuality: v })} desc={t("settings.highQualityDesc")} />
 
+            <Toggle icon="📊" label="Performance monitor" value={settings.performanceOverlay} onChange={v=>update({performanceOverlay:v})} desc="Show FPS, frame stalls and server timing in 3D mode." />
             <Section icon="🌐" label={t("settings.language")}>
               <div className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-xl border border-cyan-400/20">
                 <span className="text-lg">🌐</span>

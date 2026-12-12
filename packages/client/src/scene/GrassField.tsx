@@ -31,8 +31,8 @@ function grassBladeGeometry(): THREE.BufferGeometry {
   if (_grassGeo) return _grassGeo;
   const w = 0.34, h = 0.9;
   const positions = new Float32Array([-w / 2, 0, 0, w / 2, 0, 0, 0, h, 0]);
-  const base = new THREE.Color("#2f6b35");
-  const tip = new THREE.Color("#9be36a");
+  const base = new THREE.Color("#435037");
+  const tip = new THREE.Color("#82906a");
   const colors = new Float32Array([
     base.r, base.g, base.b,
     base.r, base.g, base.b,

@@ -46,12 +46,16 @@ export function MenuBar() {
   // ── Mobile: burger stays at SAME anchor (right:8rem top:0.5rem) for both
   //    collapsed (☰) AND expanded (✕). Map (110px) sits to its right.
   //    Open: grid uses direction:rtl so ✕ lands at TOP-RIGHT (same spot as ☰).
-  const ANCHOR = { top: "0.5rem", right: "8rem" };
+
 if (collapsed) {
     if (!open) {
       return (
-        <div className="absolute select-none touch-none z-30" style={ANCHOR} data-no-screen-joy data-tutorial-target="menu-open">
-          <IconBtn label="☰" title={t("menu.open")} onClick={() => setOpen(true)} ariaLabel={t("menu.open")} />
+        <div className="drak-frame drak-rail select-none touch-none" data-no-screen-joy data-tutorial-target="menu-open">
+          <button title="Menu" aria-label="Menu" onClick={()=>setOpen(true)}>☰</button>
+          <button title="Inventory" aria-label="Inventory" onClick={toggleInv}>♟</button>
+          <button title="Quest journal" aria-label="Quest journal" onClick={()=>window.dispatchEvent(new Event("toggle-quest"))}>▤</button>
+          <button title="Chat" aria-label="Chat" onClick={()=>window.dispatchEvent(new Event("toggle-chat"))}>◈</button>
+          <button title="World map" aria-label="World map" onClick={()=>window.dispatchEvent(new Event("toggle-world-map"))}>✥</button>
         </div>
       );
     }

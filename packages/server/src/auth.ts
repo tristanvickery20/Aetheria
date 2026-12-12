@@ -1,9 +1,11 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { randomBytes } from "crypto";
+import { randomBytes, createHash, timingSafeEqual } from "crypto";
+import { Redis } from "ioredis";
 import { prisma } from "./db.js";
-import { GAME_CONFIG, JOBS, type JobId } from "@game/shared";
+import {publishDrakGear} from "./services/DrakGearUpdates.js";
+import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, fighterMaxHp,DRAK_HEALTH_VERSION,readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
 
@@ -50,11 +52,19 @@ const DUMMY_HASH = "$2a$10$abcdefghijklmnopqrstuv1234567890abcdefghijklmnopqrstu
 // In prod (NODE_ENV=production) Redis is REQUIRED for refresh-token storage
 // and revocation. Without it, /refresh would accept any token forever and
 // logout/password-reset could not invalidate sessions.
-async function getRedis() {
+let productionRedis: Redis | null = null;
+async function getRedis(): Promise<Redis | null> {
   if (!process.env.REDIS_URL) return null;
+  if (process.env.NODE_ENV === "production") {
+    if (!productionRedis) {
+      productionRedis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 2 });
+      productionRedis.on("error", () => logger.error("auth.redis.connectionError"));
+    }
+    return productionRedis;
+  }
   try {
-    const { default: Redis } = await import("ioredis-mock");
-    return new Redis(process.env.REDIS_URL);
+    const { default: MockRedis } = await import("ioredis-mock");
+    return new MockRedis(process.env.REDIS_URL) as unknown as Redis;
   } catch { return null; }
 }
 
@@ -63,7 +73,7 @@ if (IS_PROD && !process.env.REDIS_URL) {
   console.error("[FATAL] REDIS_URL is required in production for refresh-token storage and revocation");
   process.exit(1);
 }
-if (IS_PROD && !process.env.CAPTCHA_SECRET) {
+if (IS_PROD && !process.env.CAPTCHA_SECRET && !process.env.DRAK_PREVIEW_INVITE) {
   // Don't crash — let operators run a closed-registration prod if they want.
   // But log loudly so they don't deploy by accident with captcha bypassed.
   console.error("[WARN] CAPTCHA_SECRET unset in production — /register will fail-closed");
@@ -148,8 +158,17 @@ function summarizeCharacter(c: any) {
     level: c.level,
     mapId: c.mapId,
     appearance: c.appearance,
+    drakProfile: readDrakProfile(c.drakProfileJson),
+    drakGear: readDrakGearJson(c.drakGearJson),
     createdAt: c.createdAt,
   };
+}
+
+// A server-side invite is an explicit alternative to public CAPTCHA registration.
+function validPreviewInvite(candidate: unknown, configured: string): boolean {
+  if (configured.length < 16 || typeof candidate !== "string" || candidate.length > 256) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(candidate), digest(configured));
 }
 
 async function verifyCaptcha(token: string | undefined, ip: string): Promise<boolean> {
@@ -172,12 +191,17 @@ async function verifyCaptcha(token: string | undefined, ip: string): Promise<boo
 }
 
 authRouter.post("/register", async (req, res) => {
-  const { username, password, securityQuestion1, securityAnswer1, securityQuestion2, securityAnswer2, captchaToken } = req.body ?? {};
+  const { username, password, securityQuestion1, securityAnswer1, securityQuestion2, securityAnswer2, captchaToken, inviteCode } = req.body ?? {};
   if (typeof username !== "string" || typeof password !== "string" || username.length < 3) {
     return res.status(400).json({ error: "invalid username/password" });
   }
   // Captcha verify — no-op if CAPTCHA_SECRET env not set.
-  if (!(await verifyCaptcha(captchaToken, req.ip ?? ""))) {
+  const previewInvite = process.env.DRAK_PREVIEW_INVITE;
+  if (previewInvite !== undefined) {
+    if (!validPreviewInvite(inviteCode, previewInvite)) {
+      return res.status(403).json({ error: "A valid private preview invitation is required." });
+    }
+  } else if (!(await verifyCaptcha(captchaToken, req.ip ?? ""))) {
     return res.status(400).json({ error: "captcha failed — please re-verify" });
   }
   const passwordError = validatePassword(password);
@@ -368,22 +392,41 @@ authRouter.get("/characters", authMiddleware, async (req: any, res) => {
 });
 
 authRouter.post("/characters", authMiddleware, async (req: any, res) => {
-  const { name, job, appearance } = req.body ?? {};
+  const { name, job, appearance, starterId } = req.body ?? {};
   if (typeof name !== "string" || name.length < 2 || name.length > 16) {
     return res.status(400).json({ error: "name must be 2-16 chars" });
   }
   if (!/^[a-zA-Z0-9_฀-๿]+$/.test(name)) {
     return res.status(400).json({ error: "name has invalid characters" });
   }
-  const jobId = typeof job === "string" && JOBS[job as JobId] ? (job as JobId) : "novice";
-  // only novice is allowed for new characters (job change happens at Lv5 in-game)
-  if (jobId !== "novice") {
-    return res.status(400).json({ error: "new characters must start as novice" });
+  // Legacy API clients may still make novice characters. Drak creation uses
+  // Fighter explicitly; never silently grant a locked or legacy advanced job.
+  if (job !== undefined && job !== "novice" && job !== "fighter") {
+    return res.status(400).json({error:"Class is not available in this playtest"});
   }
-  const appearanceJson = typeof appearance === "object" && appearance !== null
-    ? JSON.stringify(appearance).slice(0, 500)
-    : "{}";
+  const jobId: JobId = job === "fighter" ? "fighter" : "novice";
+  if (jobId==="fighter" && (!appearance || typeof appearance!=="object" || !isDrakRace(appearance.race))) {
+    return res.status(400).json({error:"Choose a valid Drak race"});
+  }
+  const cleanAppearance = parseAppearance(JSON.stringify(appearance??{}));
+  if(appearance?.modular!==undefined && (!cleanAppearance.modular || jobId!=="fighter")) {
+    return res.status(400).json({error:"Invalid modular appearance or unsupported race/class"});
+  }
+  const appearanceJson = JSON.stringify(cleanAppearance);
+  // A package ID is a request, not a client-authored item grant.
+  const selectedStarter=starterId===undefined?DEFAULT_FIGHTER_STARTER:starterId;
+  const starterGear=jobId==="fighter"?makeDrakStarterGear("fighter",selectedStarter):null;
+  if((jobId==="fighter"&&!starterGear)||(jobId!=="fighter"&&starterId!==undefined)){
+    return res.status(400).json({error:"Choose a valid starter package for your class"});
+  }
+  // Saved together in the same character creation operation. Old gear/profile
+  // fields are not migrated and live legacy inventory remains independent.
+  const drakGearJson=starterGear?JSON.stringify(starterGear):null;
+  const drakProfileJson = jobId==="fighter" && cleanAppearance.race
+    ? JSON.stringify(createFighterProfile(cleanAppearance.race,selectedStarter)) : null;
 
+
+  const profile=readDrakProfile(drakProfileJson);
   const count = await prisma.character.count({ where: { userId: req.user.uid } });
   if (count >= MAX_CHARACTERS_PER_USER) {
     return res.status(400).json({ error: `max ${MAX_CHARACTERS_PER_USER} characters` });
@@ -403,10 +446,14 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
         userId: req.user.uid,
         name,
         job: jobId,
-        hp: GAME_CONFIG.PLAYER_BASE_HP,
-        maxHp: GAME_CONFIG.PLAYER_BASE_HP,
+        hp: profile?fighterMaxHp(profile):GAME_CONFIG.PLAYER_BASE_HP,
+        maxHp: profile?fighterMaxHp(profile):GAME_CONFIG.PLAYER_BASE_HP,
+        drakHealthVersion:profile?DRAK_HEALTH_VERSION:0,
         atk: GAME_CONFIG.PLAYER_BASE_ATK,
+        ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:{}),
         appearance: appearanceJson,
+        drakProfileJson,
+        drakGearJson,
         inventoryJson: starterInv,
       },
     });
@@ -417,6 +464,34 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
     const friendly = String(e?.code) === "P2002" ? "name already taken" : "failed to create character";
     res.status(500).json({ error: friendly });
   }
+});
+
+// Separate Drak equipment sandbox. Legacy WorldRoom never reads or writes
+// this column. Future playable Drak rooms must coordinate mutations with
+// combat state before this API is allowed during encounters.
+authRouter.get("/characters/:id/drak-gear", authMiddleware, async (req: any,res)=>{
+  const c=await prisma.character.findFirst({where:{id:req.params.id,userId:req.user.uid},select:{drakGearJson:true}});
+  if(!c)return res.status(404).json({error:"Character not found"});
+  const gear=readDrakGearJson(c.drakGearJson);
+  if(!gear)return res.status(409).json({error:"Character has no valid Drak gear"});
+  res.json({gear});
+});
+authRouter.post("/characters/:id/drak-gear", authMiddleware, async (req: any,res)=>{
+  const c=await prisma.character.findFirst({where:{id:req.params.id,userId:req.user.uid},select:{drakGearJson:true}});
+  if(!c)return res.status(404).json({error:"Character not found"});
+  const gear=readDrakGearJson(c.drakGearJson);
+  if(!gear)return res.status(409).json({error:"Character has no valid Drak gear"});
+  const result=changeDrakGear(gear,req.body?.revision,req.body?.command);
+  if(!result.ok)return res.status(result.reason==="stale_revision"?409:400).json({error:result.reason,gear});
+  // Atomic compare-and-swap against the exact saved JSON, not merely
+  // a prior read. Two requests using the same revision cannot both win.
+  const updated=await prisma.character.updateMany({
+    where:{id:req.params.id,userId:req.user.uid,drakGearJson:c.drakGearJson},
+    data:{drakGearJson:JSON.stringify(result.state)}
+  });
+  if(updated.count!==1)return res.status(409).json({error:"stale_revision"});
+  publishDrakGear(req.params.id,result.state);
+  res.json({gear:result.state});
 });
 
 // List mailbox by character name

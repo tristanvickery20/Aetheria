@@ -1,0 +1,76 @@
+import {abilityModifier,attackRoll,rollDamage,applyDamageAffinity,testModifier,die,applyHpDelta,maximumHitPoints,type Dice,type RandomSource,type DamageAffinity,type RollMode} from "./drakRules.js";
+import {deriveDrakWeapon,deriveDrakArmor,drakItem,type GearStateV1} from "./drakEquipment.js";
+import type {FighterProfileV1} from "./drakCharacter.js";
+
+/** Stateless combat rules. The owning room supplies validated gear, live HP,
+ * positions, recovery and randomness; these helpers never own a second actor,
+ * inventory, timer or persistent record. */
+export const DRAK_MELEE_REACH=2.5;
+// Real-time basic attacks, separate from draft tabletop-derived ability recovery.
+export const DRAK_BASIC_ATTACK_MS=1250;
+export function fighterAttackBonus(profile:FighterProfileV1,gear:GearStateV1){
+ return deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand")?.attackBonus??testModifier(profile.scores.str,profile.level,true);
+}
+export function fighterArmorClass(profile:FighterProfileV1,gear:GearStateV1){
+ return deriveDrakArmor(gear,"fighter",profile.scores).ac;
+}
+export function fighterMeleeSupported(gear:GearStateV1){
+ const item=drakItem(gear.slots.main_hand);
+ return item?.kind!=="weapon"||item.mode!=="ranged";
+}
+export function resolveFighterMelee(profile:FighterProfileV1,gear:GearStateV1,target:{ac:number;affinity:DamageAffinity},rng:RandomSource,mode:RollMode="normal"){
+ if(!fighterMeleeSupported(gear))return null;
+ const weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
+ const roll=attackRoll(fighterAttackBonus(profile,gear),target.ac,mode,rng);
+ const raw=roll.hit?(weapon?rollDamage(weapon.dice,weapon.damageModifier,roll.critical,rng).total:Math.max(0,1+abilityModifier(profile.scores.str))):0;
+ return {natural:roll.natural,attackTotal:roll.total,hit:roll.hit,critical:roll.critical,damage:applyDamageAffinity(raw,target.affinity)};
+}
+export function resolveFighterIncoming(profile:FighterProfileV1,gear:GearStateV1,attack:{bonus:number;dice:Dice;modifier:number},rng:RandomSource,mode:RollMode="normal"){
+ const ac=fighterArmorClass(profile,gear),roll=attackRoll(attack.bonus,ac,mode,rng);
+ return {ac,natural:roll.natural,attackTotal:roll.total,hit:roll.hit,critical:roll.critical,damage:roll.hit?rollDamage(attack.dice,attack.modifier,roll.critical,rng).total:0};
+}
+export function resolveSecondWind(level:number,hp:number,maxHp:number,rng:RandomSource){
+ const targetHp=applyHpDelta(hp,maxHp,die(10,rng)+level);
+ return {targetHp,healing:targetHp-hp};
+}
+
+/** Temporary wolf attack definition shared by the normal-world bridge. */
+export const DRAK_WOLF={ac:12,affinity:"normal" as const,bonus:3,dice:{count:1,sides:4},modifier:1,recoveryMs:6000};
+
+/** V1 persists HP in the same Character.hp/maxHp fields, never a shadow HP pool.
+ * Migration preserves the fraction of health remaining, rounding living heroes
+ * up to at least 1. Zero remains zero; respawn is a separate lifecycle event.
+ */
+export const DRAK_HEALTH_VERSION=1;
+export function fighterMaxHp(profile:FighterProfileV1){return maximumHitPoints(profile.level,10,profile.scores.con);}
+export function restoreFighterHealth(profile:FighterProfileV1,saved:{hp:number;maxHp:number;version:number}){
+ const maxHp=fighterMaxHp(profile);
+ if(saved.version!==0&&saved.version!==DRAK_HEALTH_VERSION)throw Error("unsupported Fighter health version");
+ if(!Number.isFinite(saved.hp)||!Number.isFinite(saved.maxHp)||saved.maxHp<=0)throw Error("invalid saved health");
+ const hp=saved.hp<=0?0:saved.version===0?Math.min(maxHp,Math.max(1,Math.ceil(saved.hp/saved.maxHp*maxHp))):Math.min(maxHp,Math.max(1,Math.floor(saved.hp)));
+ return {hp,maxHp,version:DRAK_HEALTH_VERSION};
+}
+/** Transitional enemy damage tiers, not canonical creature stat blocks.
+ * Keep danger proportional without importing the legacy 100+ damage scale.
+ */
+export function drakEnemyAttack(kind:string,legacyAttack:number){
+ if(kind==="wolf")return DRAK_WOLF;
+ if(legacyAttack<=5)return {bonus:2,dice:{count:1,sides:4},modifier:0,recoveryMs:4000};
+ if(legacyAttack<=12)return {bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000};
+ if(legacyAttack<=25)return {bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000};
+ return {bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000};
+}
+
+/** Compressed real-time rest durations for the private preview. */
+export const DRAK_SHORT_REST_MS=20000;
+export const DRAK_LONG_REST_MS=60000;
+export const DRAK_LONG_REST_INTERVAL_MS=480000;
+export type DrakRestKind="short"|"long";
+export type FighterRestResources={secondWindSpent:boolean;hitDiceSpent:number};
+export function resolveFighterRest(profile:FighterProfileV1,hp:number,maxHp:number,resources:FighterRestResources,kind:DrakRestKind,rng:RandomSource){
+ if(hp<=0)throw Error("cannot rest while dead");
+ if(kind==="long")return {hp:maxHp,secondWindSpent:false,hitDiceSpent:Math.max(0,resources.hitDiceSpent-Math.max(1,Math.floor(profile.level/2)))};
+ // Automatically spend at most one available hit die when injured.
+ const spend=hp<maxHp&&resources.hitDiceSpent<profile.level;
+ return {hp:spend?applyHpDelta(hp,maxHp,Math.max(0,die(10,rng)+abilityModifier(profile.scores.con))):hp,secondWindSpent:false,hitDiceSpent:resources.hitDiceSpent+(spend?1:0)};
+}

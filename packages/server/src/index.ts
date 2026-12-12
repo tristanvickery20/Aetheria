@@ -13,6 +13,7 @@ import { authRouter, verifyToken, isAdmin } from "./auth.js";
 import { logger } from "./logger.js";
 import { getTop } from "./leaderboard.js";
 import { WorldRoom } from "./rooms/WorldRoom.js";
+import { DrakTrialRoom,DrakPracticeRoom } from "./rooms/DrakTrialRoom.js";
 import { prisma } from "./db.js";
 import { auditService } from "./services/AuditService.js";
 import * as Sentry from "@sentry/node";
@@ -40,6 +41,10 @@ app.use(express.json({ limit: "256kb" }));
 const LAN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",").map((s) => s.trim()).filter(Boolean);
+// Render supplies the exact HTTPS origin of the co-hosted browser client.
+if (process.env.RENDER === "true" && process.env.RENDER_EXTERNAL_URL) {
+  ALLOWED_ORIGINS.push(process.env.RENDER_EXTERNAL_URL);
+}
 app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);        // server-to-server / native clients
@@ -165,6 +170,8 @@ const gameServer = new Server(serverOpts);
 
 // one WorldRoom handles all mapIds; warp within same room via state.mapId changes
 gameServer.define("world", WorldRoom);
+gameServer.define("drak_practice",DrakPracticeRoom);
+if (process.env.DRAK_CI_SMOKE === "1") gameServer.define("drak_trial", DrakTrialRoom);
 
 // GET /health — server health + active player/room counts + tick metrics
 app.get("/health", (_req, res) => {

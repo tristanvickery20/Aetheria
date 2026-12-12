@@ -33,6 +33,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
       NODE_ENV: test
@@ -72,14 +81,19 @@ jobs:
         run: pnpm --filter @game/server build
       - name: Build client
         run: pnpm --filter @game/client exec vite build
-      - name: Two-client runtime baseline
+      - name: Production-mode two-client runtime baseline
         env:
           DRAK_CI_SMOKE: "1"
+          NODE_ENV: production
+          ENFORCE_HTTPS: "false"
+          REDIS_URL: redis://127.0.0.1:6379
           DEV_BOTS: "0"
           PORT: "2567"
         run: |
           set -euo pipefail
-          pnpm --filter @game/server exec tsx src/index.ts > "$RUNNER_TEMP/drak-server.log" 2>&1 &
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          node packages/server/dist/index.js > "$RUNNER_TEMP/drak-server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           ready=0

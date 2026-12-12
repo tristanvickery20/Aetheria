@@ -6,43 +6,46 @@
  *
  * Obstacle: { x, z, r } where r = collision radius in world units.
  */
-import { type MapId, MAPS } from "@game/shared";
+import { type MapId, drakTerrain } from "@game/shared";
 
 export type Obstacle = { x: number; z: number; r: number };
 
 export class CollisionService {
-  /** All solid obstacles. Updated via rebuild() and updatePlayerStructures(). */
-  private obstacles: Obstacle[] = [];
-
-  /** Seed static map obstacles once per mapId. */
-  constructor(mapId: MapId) {
-    this.buildMapObstacles(mapId);
+  private obstacles:Obstacle[]=[];
+  private resources:Obstacle[]|null=null;
+  private chunks=new Map<string,Obstacle[]>();
+  constructor(private mapId:MapId){this.setMap(mapId);}
+  setMap(mapId:MapId){
+    if(this.mapId===mapId&&this.resources!==null)return;
+    this.mapId=mapId;this.chunks.clear();this.resources=null;
+    // Coordinates in MAPS are already world coordinates (Spawn.spawnMonster
+    // passes them through unchanged); scaling them creates invisible walls.
+    this.obstacles=mapId==="field"?drakTerrain.villageObstacles.map(o=>({...o})):[];
   }
-
-  // ── Obstacle registry ───────────────────────────────────────────────────────
-
-  /** Build static obstacles from MAPS spawn definitions (trees/rocks/bushes). */
-  private buildMapObstacles(mapId: MapId) {
-    const def = MAPS[mapId as MapId];
-    if (!def) return;
-
-    const scaleX = def.size / 100;
-    const scaleZ = def.size / 100;
-    const list: Obstacle[] = [];
-
-    for (const spawn of def.spawns ?? []) {
-      const kind = spawn.kind;
-      // Resource nodes are solid obstacles
-      if (kind === "tree_node") {
-        list.push({ x: spawn.x * scaleX, z: spawn.z * scaleZ, r: 0.8 });
-      } else if (kind === "rock_node") {
-        list.push({ x: spawn.x * scaleX, z: spawn.z * scaleZ, r: 0.7 });
-      } else if (kind === "berry_bush") {
-        list.push({ x: spawn.x * scaleX, z: spawn.z * scaleZ, r: 0.5 });
-      }
+  updateResources(monsters:Iterable<{kind:string;dead:boolean;pos:{x:number;z:number}}>) {
+    const obstacles:Obstacle[]=[];
+    for(const m of monsters){
+      if(m.dead)continue;
+      const r=m.kind==="tree_node"?Math.hypot(.2,.2)+.18:m.kind==="rock_node"?.64:0;
+      if(r)obstacles.push({x:m.pos.x,z:m.pos.z,r});
     }
-
-    this.obstacles = list;
+    this.resources=obstacles;
+  }
+  private nearby(x:number,z:number):Obstacle[]{
+    const out=[...this.obstacles,...(this.resources??[])];
+    if(this.mapId!=="field")return out;
+    const {cx,cz}=drakTerrain.worldToChunk(x,z);
+    for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+      const key=drakTerrain.chunkKey(cx+dx,cz+dz);
+      let list=this.chunks.get(key);
+      if(!list){
+        list=drakTerrain.chunkObstacles(cx+dx,cz+dz);
+        if(this.chunks.size>=128)this.chunks.delete(this.chunks.keys().next().value!);
+        this.chunks.set(key,list);
+      }
+      out.push(...list);
+    }
+    return out;
   }
 
   /** Update obstacles with a player's placed structures. */
@@ -66,7 +69,7 @@ export class CollisionService {
 
   /** True if (x, z) is inside any solid obstacle. */
   isBlocked(x: number, z: number): boolean {
-    for (const o of this.obstacles) {
+    for (const o of this.nearby(x,z)) {
       const dx = x - o.x;
       const dz = z - o.z;
       if (dx * dx + dz * dz < o.r * o.r) return true;
@@ -91,37 +94,35 @@ export class CollisionService {
    * @param speed      Current speed in units/second
    * @param dt         Delta time in seconds
    */
-  resolve(p: { pos: { x: number; z: number } }, preX: number, preZ: number, mx: number, mz: number, speed: number, dt: number): void {
-    if ((Math.abs(mx) + Math.abs(mz)) < 0.01) return;
-
-    const stepSize = speed * dt;
-
-    // Target position after this tick's movement
-    const nx = preX + mx * stepSize;
-    const nz = preZ + mz * stepSize;
-
-    // Try full movement first
-    if (!this.isBlocked(nx, nz)) {
-      p.pos.x = nx;
-      p.pos.z = nz;
-      return;
+  resolve(p:{pos:{x:number;z:number}},preX:number,preZ:number,_mx?:number,_mz?:number,_speed?:number,_dt?:number):void{
+    // Use the actual survival-adjusted, clamped destination. Never reconstruct
+    // the previous position from a different speed or bypass a stun.
+    const dx=p.pos.x-preX,dz=p.pos.z-preZ;
+    const len=Math.hypot(dx,dz);
+    if(len<1e-6)return;
+    const obstacles=this.nearby(preX,preZ);
+    // Allow escape from an already-overlapping obstacle, but not deeper entry.
+    const allowed=(x:number,z:number,fromX:number,fromZ:number)=>obstacles.every(o=>{
+      const d=(x-o.x)**2+(z-o.z)**2,old=(fromX-o.x)**2+(fromZ-o.z)**2;
+      return d>=o.r*o.r||d>old+1e-8;
+    });
+    const steps=Math.max(1,Math.ceil(len/.15));
+    let x=preX,z=preZ;
+    const sx=dx/steps,sz=dz/steps;
+    for(let i=0;i<steps;i++){
+      if(allowed(x+sx,z+sz,x,z)){x+=sx;z+=sz;continue;}
+      // Slide only along requested axes, never steer in the opposite direction.
+      if(Math.abs(sx)>=Math.abs(sz)){
+        if(sx&&allowed(x+sx,z,x,z))x+=sx;
+        else if(sz&&allowed(x,z+sz,x,z))z+=sz;
+        else break;
+      }else{
+        if(sz&&allowed(x,z+sz,x,z))z+=sz;
+        else if(sx&&allowed(x+sx,z,x,z))x+=sx;
+        else break;
+      }
     }
-
-    // Slide along X axis only
-    if (mz !== 0 && !this.isBlocked(preX + mx * stepSize, preZ)) {
-      p.pos.x = preX + mx * stepSize;
-      return;
-    }
-
-    // Slide along Z axis only
-    if (mx !== 0 && !this.isBlocked(preX, preZ + mz * stepSize)) {
-      p.pos.z = preZ + mz * stepSize;
-      return;
-    }
-
-    // Full stop — keep at pre-movement position (stuck against obstacle)
-    p.pos.x = preX;
-    p.pos.z = preZ;
+    p.pos.x=x;p.pos.z=z;
   }
 
   /**

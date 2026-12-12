@@ -35,6 +35,11 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
+import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
+import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
+import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
+import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
 import { SpatialHash } from "../services/SpatialHash.js";
@@ -49,6 +54,7 @@ import { Auction } from "../services/Auction.js";
 import { Guild } from "../services/Guild.js";
 import { registerGuildHandlers } from "../services/Guild.js";
 import { Combat } from "../services/Combat.js";
+import { DrakRest } from "../services/DrakRest.js";
 import { Inventory, countItem, removeItem } from "../services/Inventory.js";
 import { Trade, registerTradeHandlers } from "../services/Trade.js";
 import { Quest } from "../services/Quest.js";
@@ -82,6 +88,33 @@ type CharRow = {
 const INVENTORY_SIZE = 200;
 
 export class WorldRoom extends Room<WorldState> {
+  private unsubscribeDrakGear?:()=>void;
+  private fighterProfiles=new WeakMap<Player,FighterProfileV1>();
+  private drakRest!:DrakRest;
+  private saveQueue=new Map<string,Promise<void>>();
+  private walletBaseline=new WeakMap<Player,number>();
+  private merchantBusy=new Set<string>();
+  private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){
+    const queued=(this.saveQueue.get(cid)??Promise.resolve()).catch(()=>{}).then(action);
+    this.saveQueue.set(cid,queued);
+    return queued.finally(()=>{if(this.saveQueue.get(cid)===queued)this.saveQueue.delete(cid);});
+  }
+  private claimingLoot=new Set<string>();
+  private fighterContext(p:Player){
+    const profile=this.fighterProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
+    return p.job==="fighter"&&profile&&gear?{profile,gear}:null;
+  }
+  private applyDrakVisualGear(characterId:string,gear:GearStateV1){
+    for(const [sid,id] of this.playerCharId){
+      if(id!==characterId)continue;
+      const p=this.state.players.get(sid);
+      if(!p)continue;
+      const current=readDrakGearJson(p.drakVisualGearJson);
+      if(!current||gear.revision>current.revision){p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
+    }
+  }
+  onDispose(){this.unsubscribeDrakGear?.();}
+
   intents = new Map<string, Intent>();
   lastAttack = new Map<string, number>();
   lastSkill = new Map<string, number>(); // key = sid+":"+skillId
@@ -156,12 +189,21 @@ export class WorldRoom extends Room<WorldState> {
     const mapId: MapId = (opts?.mapId ?? "field") as MapId;
     const state = new WorldState();
     this.setState(state);
+    this.unsubscribeDrakGear=subscribeDrakGear((id,gear)=>this.applyDrakVisualGear(id,gear));
     this.state.mapId = mapId;
     // Single shared room — no per-world player cap. 50 matches the
     // load-tested/validated safe target in docs/SERVER_SIZING_50_PLAYERS.md
     // (p95 49ms at 50 bots, still under 200ms target at 100 stretch).
     this.maxClients = 50;
 
+    this.drakRest=new DrakRest({
+      profile:p=>this.fighterContext(p)?.profile,
+      monsters:()=>this.state.monsters.values(),mapId:()=>this.state.mapId,
+      moving:p=>{const i=this.intents.get(p.id);return !!i&&Math.hypot(i.mx,i.mz)>.01;},
+      recentAttack:(p,now)=>now-(this.lastAttack.get(p.id)??-Infinity)<6000,
+      feedback:(p,text)=>this.clients.find(c=>c.sessionId===p.id)?.send("drakRestFeedback",{text}),
+      persist:p=>{void this.savePlayer(p.id);},
+    });
     this.combatSvc = new Combat(
       this.state,
       this.lastAttack,
@@ -175,8 +217,10 @@ export class WorldRoom extends Room<WorldState> {
         onMonsterKilled: (sid, kind) => this.questSvc.onMonsterKilled(sid, kind),
         bumpAchievement: (sid, counter, amount) => this.bumpAchievement(sid, counter, amount),
         bumpDailyChallenge: (sid, kind, amount) => this.bumpDailyChallenge(sid, kind, amount),
-        dropLoot: (m) => this.dropLoot(m),
-        monsterSpawn: this.monsterSpawn
+        dropLoot: (m,killer) => this.dropLoot(m,killer),
+        monsterSpawn: this.monsterSpawn,
+        fighterContext:p=>this.fighterContext(p),
+        sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data)
       }
     );
 
@@ -190,6 +234,7 @@ export class WorldRoom extends Room<WorldState> {
           c?.send(type as any, data);
         },
         clock: this.clock,
+        fighterContext:p=>this.fighterContext(p),
       }
     );
 
@@ -365,9 +410,21 @@ export class WorldRoom extends Room<WorldState> {
         }
         return;
       }
+      if(Math.hypot(v.mx,v.mz)>.01)this.drakRest.cancel(p);
       this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY });
     });
 
+    this.onMessage("drakPerfProbe",(client,msg:unknown)=>{
+      if(!this.state.players.has(client.sessionId)||!this.checkRateLimit(client.sessionId,"drak-perf",1,1000)||typeof msg!=="number"||!Number.isSafeInteger(msg)||msg<0)return;
+      client.send("drakPerfReply",{seq:msg,tick:this.getTickStats(),gap:this.summarizeTimings(this.tickGaps),players:this.state.players.size,monsters:this.state.monsters.size});
+    });
+    this.onMessage("drakRecovery",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-recovery",4,1000))return;
+      if(msg==="second_wind")this.drakRest.secondWind(p);
+      else if(msg==="cancel")this.drakRest.cancel(p);
+      else if(msg==="short"||msg==="long")this.drakRest.start(p,msg,Date.now());
+    });
     this.onMessage("attack", (client, msg: AttackMsg) => {
       const payload = validate(schemas.attack, msg);
       if (!payload) return;
@@ -398,9 +455,18 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("openChest", (client, msg: any) => this.handleOpenChest(client.sessionId, String(msg?.chestId ?? "")));
     this.onMessage("changeJob", (client, msg: ChangeJobMsg) => this.handleChangeJob(client.sessionId, msg.job));
     this.onMessage("allocStat", (client, msg: AllocStatMsg) => this.handleAllocStat(client.sessionId, msg.stat));
-    this.onMessage("shopBuy", (client, msg: ShopBuyMsg) => this.npcSvc.handleShopBuy(this.state, client, msg, this.addToInventory.bind(this)));
-    this.onMessage("shopSell", (client, msg: ShopSellMsg) => this.npcSvc.handleShopSell(this.state, client, msg));
-    this.onMessage("shopSellMany", (client, msg: any) => this.npcSvc.handleShopSellMany(this.state, client, msg));
+    this.onMessage("drakMerchant",(client,msg:unknown)=>{void this.handleDrakMerchant(client,msg);});
+    this.onMessage("shopBuy", (client, msg: ShopBuyMsg) => {
+      const p=this.state.players.get(client.sessionId);
+      if(p?.drakRulesLevel){
+        if(p.dead||msg?.itemId!=="hp_potion"||!drakMerchantNearby(msg?.npcId,this.state.mapId,p.pos.x,p.pos.z)){client.send("shopError",{reason:"Use Mira's Drak merchant for equipment."});return;}
+        if(this.merchantBusy.has(client.sessionId)){client.send("shopError",{reason:"Transaction in progress."});return;}
+      }
+      this.npcSvc.handleShopBuy(this.state, client, msg, this.addToInventory.bind(this));
+      if(p?.drakRulesLevel)void this.savePlayer(client.sessionId);
+    });
+    this.onMessage("shopSell", (client, msg: ShopSellMsg) => {if(this.state.players.get(client.sessionId)?.drakRulesLevel)return;this.npcSvc.handleShopSell(this.state, client, msg);});
+    this.onMessage("shopSellMany", (client, msg: any) => {if(this.state.players.get(client.sessionId)?.drakRulesLevel)return;this.npcSvc.handleShopSellMany(this.state, client, msg);});
     this.onMessage("questAccept", (client, msg: QuestAcceptMsg) => this.handleQuestAccept(client, msg.questId));
     this.onMessage("questTurnIn", (client, msg: QuestTurnInMsg) => this.handleQuestTurnIn(client, msg.questId));
     // ── Party system (standalone function) ───────────────────────────────────
@@ -526,6 +592,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("sendMail", async (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel&&(Number(msg?.zeny)>0||typeof msg?.itemInvIdx==="number")){client.send("system",{text:"Drak mail attachments are not available yet."});return;}
       const toName = String(msg?.to ?? "").trim();
       // Reject self-mail. The trade and inventory systems exist for self-managed
       // transfers; allowing self-mail enables a deduction-then-claim window where
@@ -574,6 +641,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("claimMail", async (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Mail rewards are retained until Drak attachment support is ready."});return;}
       const reward = await this.mailboxSvc.claim(String(msg?.id ?? ""), p.name);
       if (!reward) return; // race lost or invalid
       if (reward.zeny > 0) p.zeny += reward.zeny;
@@ -887,7 +955,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("advanceJob", async (client, msg: any) => {
       const me = this.state.players.get(client.sessionId);
       const charId = this.sessionToCharId.get(client.sessionId);
-      if (!me || !charId) return;
+      if (!me || !charId || me.drakRulesLevel) return;
       if (me.level < 30) return client.send("system", { text: "ต้องถึงเลเวล 30 ก่อนเปลี่ยนอาชีพ" });
       const newJob = String(msg?.job ?? "").trim();
       const options = (JOB_ADVANCEMENT as any)[me.job] as string[] | undefined;
@@ -917,7 +985,7 @@ export class WorldRoom extends Room<WorldState> {
       (action, opts) => (auditService as any).log(action, opts),
     );
     for (const [type, handler] of Object.entries(auctionHandlers)) {
-      this.onMessage(type, handler as any);
+      this.onMessage(type,(client,msg)=>{if(this.state.players.get(client.sessionId)?.drakRulesLevel){client.send("system",{text:"Drak auction trading is not available yet."});return;}(handler as any)(client,msg);});
     }
 
     // ── P2P Trading (standalone function) ────────────────────────────────────
@@ -929,6 +997,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("togglePvp", (client) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Fighter PvP is not available yet."});return;}
       p.pvpFlag = !p.pvpFlag;
       client.send("system", { text: p.pvpFlag ? "⚔ เปิด PvP — ผู้เล่นอื่นที่เปิด PvP ตีเราได้" : "🕊 ปิด PvP — ปลอดภัยจากผู้เล่นอื่น" });
     });
@@ -936,10 +1005,10 @@ export class WorldRoom extends Room<WorldState> {
     // PvP attack — only succeeds if BOTH attacker and target have pvpFlag.
     this.onMessage("pvpAttack", (client, msg: any) => {
       const attacker = this.state.players.get(client.sessionId);
-      if (!attacker || attacker.dead || !attacker.pvpFlag) return;
+      if (!attacker || attacker.dead || attacker.drakRulesLevel || !attacker.pvpFlag) return;
       const targetSid = String(msg?.targetSid ?? "");
       const target = this.state.players.get(targetSid);
-      if (!target || target.dead || !target.pvpFlag) {
+      if (!target || target.dead || target.drakRulesLevel || !target.pvpFlag) {
         return client.send("system", { text: target ? "เป้าหมายไม่เปิด PvP" : "ไม่พบเป้าหมาย" });
       }
       const result = this.combatService.handlePvpAttack(attacker, target, Date.now());
@@ -1132,7 +1201,7 @@ export class WorldRoom extends Room<WorldState> {
     if (!characterId) throw new Error("missing characterId");
     const payload = verifyToken(token);
     if (!payload) throw new Error("invalid token");
-    const c = await prisma.character.findUnique({ where: { id: characterId } });
+    let c = await prisma.character.findUnique({ where: { id: characterId } });
     if (!c) throw new Error("no character");
     if (c.userId !== payload.uid) throw new Error("unauthorized character");
     // If the same character is still in this room (lingering reconnect / second tab),
@@ -1140,15 +1209,20 @@ export class WorldRoom extends Room<WorldState> {
     for (const [sid, cid] of this.playerCharId) {
       if (cid === characterId && sid !== client.sessionId) {
         console.log(`[room ${this.state.mapId}] kicking old session ${sid} so ${c.name} can reconnect`);
+        const previous=this.state.players.get(sid);if(previous)this.drakRest.cancel(previous,false);
         try { await this.savePlayer(sid); } catch {}
         const oldClient = this.clients.find((cc) => cc.sessionId === sid);
         try { oldClient?.leave(1000); } catch {}
+        this.clearLootProjection(sid);
         this.state.players.delete(sid);
         this.intents.delete(sid);
         this.lastAttack.delete(sid);
         this.playerUserId.delete(sid);
         this.playerCharId.delete(sid);
         this.playerQuests.delete(sid);
+        // Do not restore the stale pre-kick database snapshot.
+        c=await prisma.character.findUnique({where:{id:characterId}});
+        if(!c||c.userId!==payload.uid)throw Error("character unavailable");
         break;
       }
     }
@@ -1178,8 +1252,29 @@ export class WorldRoom extends Room<WorldState> {
     p.statPoints = (c as any).statPoints ?? 0;
     p.zeny = (c as any).zeny ?? 0;
     p.appearance = (c as any).appearance ?? "{}";
+    const drakGear=readDrakGearJson(c.drakGearJson);
+    if(drakGear)p.drakVisualGearJson=publicDrakGear(drakGear);
+    const drakProfile=readDrakProfile(c.drakProfileJson);
+    if(drakProfile&&drakGear&&p.job==="fighter"){
+      const health=restoreFighterHealth(drakProfile,{hp:c.hp,maxHp:c.maxHp,version:c.drakHealthVersion});
+      // Atomic, conditional version transition; do not mark a stale snapshot migrated.
+      if(c.drakHealthVersion===0){
+        const converted=await prisma.character.updateMany({where:{id:c.id,userId:payload.uid,drakHealthVersion:0,hp:c.hp,maxHp:c.maxHp},data:{hp:health.hp,maxHp:health.maxHp,drakHealthVersion:health.version}});
+        if(converted.count!==1)throw Error("character health changed; reconnect");
+      }
+      this.fighterProfiles.set(p,drakProfile);
+      p.hp=health.hp;p.maxHp=health.maxHp;p.drakRulesLevel=drakProfile.level;
+      this.walletBaseline.set(p,p.zeny);
+      p.drakSecondWindSpent=c.drakSecondWindSpent;
+      p.drakHitDiceSpent=Math.max(0,Math.min(drakProfile.level,c.drakHitDiceSpent));
+      p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
+      // Existing world has temporary respawn, not permanent death. Rejoining
+      // at zero HP completes the pending respawn at origin instead of leaving
+      // an immobile zero-HP actor with no active timer.
+      if(p.hp===0){p.hp=p.maxHp;p.pos.x=0;p.pos.z=0;}
+    }
     p.achievementsJson = (c as any).achievementsJson ?? "{}";
-    p.pvpFlag = !!(c as any).pvpFlag;
+    p.pvpFlag = !p.drakRulesLevel&&!!(c as any).pvpFlag;
     // Restore daily challenge state (service handles stale-date + corrupt-JSON cases)
     this.daily.restore(client.sessionId, (c as any).dailyJson);
     p.title = (c as any).title ?? "";
@@ -1253,6 +1348,12 @@ export class WorldRoom extends Room<WorldState> {
     this.sessionToCharId.set(client.sessionId, c.id);
     this.playerUserId.set(client.sessionId, payload.uid);
     this.playerCharId.set(client.sessionId, c.id);
+    if(p.drakRulesLevel)void this.restoreLoot(client.sessionId,c.id);
+    // Reconcile a gear commit that may have occurred while joining.
+    if(drakGear)void prisma.character.findUnique({where:{id:c.id},select:{drakGearJson:true}}).then(row=>{
+      const current=readDrakGearJson(row?.drakGearJson);
+      if(current)this.applyDrakVisualGear(characterId,current);
+    }).catch(e=>console.error("[Drak gear join reconciliation]",e));
     console.log(`[room ${this.state.mapId}] ${c.name} joined`);
     auditService.log("player.join", { userId: payload.uid, characterId: c.id, metadata: { charName: c.name, mapId: this.state.mapId } });
     // send quest state to this client
@@ -1270,6 +1371,7 @@ export class WorldRoom extends Room<WorldState> {
     if (this.tradeSessions.has(sid)) this.cancelTrade(sid);
     const userId = this.playerUserId.get(sid);
     const characterId = this.playerCharId.get(sid);
+    const departing=this.state.players.get(sid);if(departing)this.drakRest.cancel(departing,false);
     await this.savePlayer(sid);
     this.partySvc.leave(sid);
     auditService.log("player.leave", { userId, characterId, metadata: { charName: this.state.players.get(sid)?.name } });
@@ -1280,6 +1382,7 @@ export class WorldRoom extends Room<WorldState> {
         if (c.ownerId === leavingPlayer.id) this.state.companions.delete(cid);
       }
     }
+    this.clearLootProjection(sid);
     this.state.players.delete(sid);
     this.intents.delete(sid);
     this.lastAttack.delete(sid);
@@ -1429,6 +1532,7 @@ export class WorldRoom extends Room<WorldState> {
     const core: any = {
       job: p.job,
       hp: p.hp, maxHp: p.maxHp,
+      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION,drakSecondWindSpent:p.drakSecondWindSpent,drakHitDiceSpent:p.drakHitDiceSpent,drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null}:{}),
       mp: p.mp, maxMp: p.maxMp,
       atk: p.atk, def: p.def,
       level: p.level, exp: p.exp,
@@ -1457,22 +1561,35 @@ export class WorldRoom extends Room<WorldState> {
     if (newLoginDate) withExtras.lastLoginDate = newLoginDate;
     if (newLoginStreak) withExtras.loginStreak = newLoginStreak;
 
-    try {
-      await prisma.character.update({ where: { id: cid }, data: withExtras });
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      // Prisma client out of date — retry with only core fields so EXP/pos/inventory still save
-      if (msg.includes("Unknown arg") || msg.includes("Unknown argument") || msg.includes("hunger") || msg.includes("thirst")) {
-        console.warn("[save] new fields not in Prisma client (run `prisma generate`). Falling back to core save.");
-        try {
-          await prisma.character.update({ where: { id: cid }, data: core });
-        } catch (e2) {
-          console.error("[save] core save failed:", e2);
-        }
-      } else {
-        console.error("[save] failed:", e);
+    // Serialize snapshots from this room: an older autosave cannot overwrite a
+    // completed rest/Second Wind save or a later logout snapshot.
+    await this.enqueueCharacterWrite(cid,async()=>{
+      if(p.drakRulesLevel){
+        const before=p.zeny,baseline=this.walletBaseline.get(p);
+        if(baseline===undefined){console.error("[Drak wallet] missing baseline");return;}
+        try{
+          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
+          this.walletBaseline.set(p,gold);p.zeny+=gold-before;
+        }catch(e){console.error("[Drak save]",e);}
+        return;
       }
-    }
+      try {
+        await prisma.character.update({ where: { id: cid }, data: withExtras });
+      } catch (e: any) {
+        const msg = String(e?.message ?? e);
+        // Prisma client out of date — retry with only core fields so EXP/pos/inventory still save
+        if (msg.includes("Unknown arg") || msg.includes("Unknown argument") || msg.includes("hunger") || msg.includes("thirst")) {
+          console.warn("[save] new fields not in Prisma client (run `prisma generate`). Falling back to core save.");
+          try {
+            await prisma.character.update({ where: { id: cid }, data: core });
+          } catch (e2) {
+            console.error("[save] core save failed:", e2);
+          }
+        } else {
+          console.error("[save] failed:", e);
+        }
+      }
+    });
   }
 
   handleQuestAccept(client: Client, questId: string) {
@@ -1491,7 +1608,7 @@ export class WorldRoom extends Room<WorldState> {
 
   handleAllocStat(sid: string, stat: StatKey) {
     const p = this.state.players.get(sid);
-    if (!p || p.statPoints <= 0) return;
+    if (!p || p.drakRulesLevel || p.statPoints <= 0) return;
     // Explicit allowlist — prevents prototype pollution via crafted message
     // (e.g., stat="__proto__" or stat="constructor")
     const ALLOWED: ReadonlyArray<StatKey> = ["str", "agi", "vit", "int", "dex", "luk"];
@@ -1528,6 +1645,7 @@ export class WorldRoom extends Room<WorldState> {
     const attacker = this.state.players.get(attackerId);
     const target = this.state.players.get(targetId);
     if (attacker && target) return;
+    if(attacker)this.drakRest.cancel(attacker);
     this.combatSvc.handleAttack(attackerId, targetId);
   }
 
@@ -1559,8 +1677,52 @@ export class WorldRoom extends Room<WorldState> {
     this.combatSvc.dealDamageToMonster(target, attacker, dmg, crit);
   }
 
+  private async handleDrakMerchant(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),cmd=readDrakMerchantCommand(input);
+    const fail=(reason:string)=>client.send("drakMerchantResult",{ok:false,reason});
+    if(!p||!cid||!p.drakRulesLevel||p.dead||!cmd){fail("invalid");return;}
+    if(!this.checkRateLimit(sid,"drak-merchant",4,1000)||this.merchantBusy.has(sid)){fail("busy");return;}
+    this.merchantBusy.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead||!drakMerchantNearby(cmd.npcId,this.state.mapId,p.pos.x,p.pos.z)){fail("range");return;}
+        const baseline=this.walletBaseline.get(p);
+        if(baseline===undefined){fail("unavailable");return;}
+        const before=p.zeny,reserve=cmd.kind==="buy"?drakMerchantPrice(cmd.kind,cmd.itemId)!*cmd.qty:0;
+        if(before<reserve){fail("funds");return;}
+        this.drakRest.cancel(p);p.zeny-=reserve;
+        let result;
+        try{result=await exchangeDrakMerchant(cid,cmd,before-baseline);}
+        catch(e){p.zeny+=reserve;console.error("[Drak merchant]",e);fail("unavailable");return;}
+        if(!result.ok){p.zeny+=reserve;fail(result.reason);return;}
+        this.walletBaseline.set(p,result.gold);p.zeny+=result.gold-(before-reserve);
+        client.send("drakMerchantResult",{ok:true,gear:result.gear,gold:result.gold,change:result.change});
+      });
+    }finally{this.merchantBusy.delete(sid);}
+  }
+
   // ---------- drops / inventory ----------
-  dropLoot(monster: Monster) {
+  private clearLootProjection(sid:string){
+    for(const [id,g] of this.state.drops)if(g.drakOwnerSid===sid)this.state.drops.delete(id);
+  }
+  private async restoreLoot(sid:string,characterId:string){
+    try{
+      const rows=await listDrakLoot(characterId,this.state.mapId);
+      if(this.playerCharId.get(sid)!==characterId)return;
+      for(const row of rows)this.state.drops.set(row.id,lootProjection(row,sid));
+    }catch(e){console.error("[Drak restore loot]",e);}
+  }
+  dropLoot(monster: Monster,killer?:Player) {
+    const characterId=killer&&this.fighterContext(killer)?this.playerCharId.get(killer.id):undefined;
+    if(monster.kind==="wolf"&&characterId){
+      void createWolfLoot(characterId,this.state.mapId,monster.pos.x,monster.pos.z).then(rows=>{
+        for(const [sid,cid] of this.playerCharId)if(cid===characterId&&this.state.players.has(sid)){
+          for(const row of rows)this.state.drops.set(row.id,lootProjection(row,sid));
+          this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Wolf loot: pick up your pelt and meat."});
+        }
+      }).catch(e=>{console.error("[Drak create loot]",e);this.clients.find(c=>c.sessionId===killer?.id)?.send("drakRestFeedback",{text:"Loot save failed."});});
+      return;
+    }
     const table = MONSTER_DROPS[monster.kind as string] ?? [];
     for (const entry of table) {
       if (Math.random() < entry.chance) {
@@ -1589,6 +1751,7 @@ export class WorldRoom extends Room<WorldState> {
     }
     const target = this.state.monsters.get(targetId);
     if (!target || target.dead) return;
+    if(p.drakRulesLevel){client.send("drakCombatFeedback",{reason:"legacy_skill_unavailable"});return;}
     if (Math.hypot(target.pos.x - p.pos.x, target.pos.z - p.pos.z) > 6) {
       client.send("system", { text: "เป้าหมายอยู่ไกลเกินไป" });
       return;
@@ -1670,7 +1833,16 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handlePickup(sid: string, dropId: string) {
-    this.inventorySvc.handlePickup(sid, dropId);
+    if(!dropId.startsWith("dl_")){this.inventorySvc.handlePickup(sid,dropId);return;}
+    const p=this.state.players.get(sid),g=this.state.drops.get(dropId),cid=this.playerCharId.get(sid);
+    if(!p||p.dead||!p.drakRulesLevel||!cid||!g||g.drakOwnerSid!==sid||this.claimingLoot.has(dropId)||Math.hypot(p.pos.x-g.pos.x,p.pos.z-g.pos.z)>2.5)return;
+    this.drakRest.cancel(p);
+    this.claimingLoot.add(dropId);
+    void claimDrakLoot(cid,this.state.mapId,dropId,p.pos.x,p.pos.z).then(result=>{
+      if(result.ok||result.reason==="missing")this.state.drops.delete(dropId);
+      if(result.ok)this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Picked up "+(drakItem(result.itemId)?.name??result.itemId)+" ×"+result.qty});
+      else if(result.reason==="capacity")this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Inventory capacity reached."});
+    }).catch(e=>console.error("[Drak claim loot]",e)).finally(()=>this.claimingLoot.delete(dropId));
   }
 
   handleOpenChest(sid: string, chestId: string) {
@@ -1715,15 +1887,20 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handleEquip(sid: string, invIndex: number) {
+    if(this.state.players.get(sid)?.drakRulesLevel)return;
     this.inventorySvc.handleEquip(sid, invIndex);
   }
 
   handleUnequip(sid: string, slot: "weapon" | "armor") {
+    if(this.state.players.get(sid)?.drakRulesLevel)return;
     this.inventorySvc.handleUnequip(sid, slot);
   }
 
   handleUseItem(sid: string, invIndex: number) {
+    const p=this.state.players.get(sid);if(p)this.drakRest.cancel(p);
+    const before=p?.hp;
     this.inventorySvc.handleUseItem(sid, invIndex);
+    if(p?.drakRulesLevel&&p.hp!==before){void this.savePlayer(sid);this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Healing potion: +"+(p.hp-(before??p.hp))+" HP"});}
   }
 
   handleDrop(sid: string, invIndex: number, qty?: number) {
@@ -1732,7 +1909,7 @@ export class WorldRoom extends Room<WorldState> {
 
   handleChangeJob(sid: string, job: any) {
     const p = this.state.players.get(sid);
-    if (!p) return;
+    if (!p || p.drakRulesLevel) return;
     if (!JOBS[job as JobId]) return;
     const targetJob = JOBS[job as JobId];
     // First class change at Lv5 from novice
@@ -1777,7 +1954,9 @@ export class WorldRoom extends Room<WorldState> {
     const share = Math.ceil(amount / recipients.length);
     for (const r of recipients) {
       r.exp += share;
-      while (r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
+      // Preserve earned legacy XP but do not advance a separate legacy class
+      // or refill health. Fighter level progression is a later migration.
+      while (!r.drakRulesLevel && r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
         r.exp -= GAME_CONFIG.EXP_PER_LEVEL(r.level);
         r.level += 1;
         r.statPoints += STAT_POINTS_PER_LEVEL;
@@ -1898,28 +2077,33 @@ export class WorldRoom extends Room<WorldState> {
 
   // ---------- tick ----------
   tick(dtMs: number) {
-    const tickStart = Date.now();
+    const tickStart = performance.now();
+    if(this.lastTickStart>0){this.tickGaps.push(tickStart-this.lastTickStart);if(this.tickGaps.length>120)this.tickGaps.shift();}
+    this.lastTickStart=tickStart;
     try {
       this.tickInner(dtMs);
     } catch (e) {
       console.error("[tick error]", e);
       // do NOT rethrow — keep the room alive so players don't get disconnected on a single bad tick
     }
-    const tickMs = Date.now() - tickStart;
+    const tickMs = performance.now() - tickStart;
     this.tickTimes.push(tickMs);
     if (this.tickTimes.length > 100) this.tickTimes.shift();
-    if (tickMs > 40) console.warn(`Tick slow: ${tickMs}ms`);
+    if (tickMs > 40) console.warn(`Tick slow: ${Math.round(tickMs)}ms`);
   }
 
   // Rolling tick duration stats (last 100 ticks)
   tickTimes: number[] = [];
-  getTickStats() {
-    if (this.tickTimes.length === 0) return { avg: 0, p50: 0, p95: 0, max: 0 };
-    const sorted = [...this.tickTimes].sort((a, b) => a - b);
-    const sum = this.tickTimes.reduce((a, b) => a + b, 0);
+  private tickGaps:number[]=[];
+  private lastTickStart=0;
+  getTickStats(){return this.summarizeTimings(this.tickTimes);}
+  private summarizeTimings(samples:number[]) {
+    if (samples.length === 0) return { avg: 0, p50: 0, p95: 0, max: 0 };
+    const sorted = [...samples].sort((a, b) => a - b);
+    const sum = samples.reduce((a, b) => a + b, 0);
     const pct = (p: number) => sorted[Math.min(Math.floor(sorted.length * p), sorted.length - 1)];
     return {
-      avg: Math.round(sum / this.tickTimes.length),
+      avg: Math.round(sum / samples.length),
       p50: Math.round(pct(0.5)),
       p95: Math.round(pct(0.95)),
       max: Math.round(Math.max(...this.tickTimes)),
@@ -2036,13 +2220,15 @@ export class WorldRoom extends Room<WorldState> {
     const regen = this.mpRegenAcc >= 1;
     if (regen) this.mpRegenAcc = 0;
 
+    this.collisionSvc.setMap(this.state.mapId as MapId);
+    this.collisionSvc.updateResources(this.state.monsters.values());
     for (const [sid, p] of this.state.players) {
       if (p.dead) continue;
+      const preX=p.pos.x,preZ=p.pos.z;
       const intent = this.intents.get(sid);
       const moving = !!intent && (Math.abs(intent.mx) + Math.abs(intent.mz)) > 0.01;
       // Cancel fishing if player tries to move
-      if (moving) {
-        this.fishingSvc.cancelFishingForSid(sid);
+      if (moving && this.fishingSvc.cancelFishingForSid(sid)) {
         const client = this.clients.find((c) => c.sessionId === sid);
         client?.send("fishing", { state: "cancelled" });
       }
@@ -2054,20 +2240,13 @@ export class WorldRoom extends Room<WorldState> {
         regen,
         this.state.weather,
       );
-      // Server-side collision resolution: prevents walking through obstacles.
-      // Runs after survival (which applies movement) so it pushes the player
-      // out if they ended up inside a tree/rock/structure.
-      if (moving && !p.flying) {
-        const sp = GAME_CONFIG.PLAYER_SPEED * this.speedMultOf(p);
-        // Save pre-movement position so resolve() can compute the delta properly
-        const preX = p.pos.x - (intent!.mx * sp * dt);
-        const preZ = p.pos.z - (intent!.mz * sp * dt);
-        this.collisionSvc.resolve(
-          p,
-          preX, preZ,
-          intent!.mx, intent!.mz,
-          sp, dt,
-        );
+      const attempted=Math.hypot(p.pos.x-preX,p.pos.z-preZ);
+      if(moving&&!p.flying)this.collisionSvc.resolve(p,preX,preZ);
+      const traveled=Math.hypot(p.pos.x-preX,p.pos.z-preZ);
+      if(moving&&Math.hypot(intent!.mx,intent!.mz)>.25&&traveled<.015&&this.checkRateLimit(sid,"movement-block",1,1200)){
+        const reason=this.combatSvc.isStunned(p)?"status":attempted>.015?"obstacle":
+          Math.abs(preX)>=world-.02||Math.abs(preZ)>=world-.02?"boundary":"unknown";
+        this.clients.find(c=>c.sessionId===sid)?.send("movementBlock",{reason,x:Math.round(preX*10)/10,z:Math.round(preZ*10)/10});
       }
       // portal check
       for (const portal of mapDef.portals) {
@@ -2100,12 +2279,15 @@ export class WorldRoom extends Room<WorldState> {
       (e) => this.isStunned(e),
       (e) => this.speedMultOf(e)
     );
+    for(const p of this.state.players.values())if(p.drakRestKind)this.drakRest.tick(p,now);
   }
 
   async movePlayerToMap(sid: string, to: MapId, tx: number, tz: number) {
     const client = this.clients.find((c) => c.sessionId === sid);
     const p = this.state.players.get(sid);
     if (!client || !p) return;
+    this.drakRest.cancel(p);
+    this.clearLootProjection(sid);
     p.pos.x = tx; p.pos.z = tz;
     await this.savePlayer(sid);
     client.send("warp", { mapId: to });

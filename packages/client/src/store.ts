@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Room } from "colyseus.js";
-import type { WorldState } from "@game/shared";
+import type { WorldState, FighterProfileV1, GearStateV1 } from "@game/shared";
 
 type ChatEntry = { from: string; text: string; ts: number };
 
@@ -22,6 +22,8 @@ export type CharacterSummary = {
   level: number;
   mapId: string;
   appearance: string;
+  drakProfile?: FighterProfileV1 | null;
+  drakGear?: GearStateV1 | null;
   createdAt?: string;
 };
 
@@ -105,7 +107,7 @@ export const useStore = create<S>((set, get) => ({
     catch { return []; }
   })(),
   tutorialFingerActive: true,
-  lang: "th" as "th" | "en",
+  lang: "en" as "th" | "en",
   musicEnabled: localStorage.getItem("musicEnabled") !== "false",
   musicVolume: parseFloat(localStorage.getItem("musicVolume") ?? "0.4"),
   viewMode: "3d",

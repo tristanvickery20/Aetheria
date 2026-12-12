@@ -1,5 +1,5 @@
 import {
-  Player, ItemStack, ITEMS, GroundItem, GATHERED_RESOURCE_ITEMS
+  Player, ItemStack, ITEMS, GroundItem, GATHERED_RESOURCE_ITEMS,rollDamage
 } from "@game/shared";
 import { randomHomeCoord } from "./ChatCommands.js";
 
@@ -28,6 +28,7 @@ export function removeItem(p: Player, itemId: string, qty: number): void {
 }
 
 export class Inventory {
+  private potionUsedAt=new WeakMap<Player,number>();
   constructor(
     private state: { players: Map<string, Player>; drops: Map<string, GroundItem> },
     private lastAttack: Map<string, number>,
@@ -60,7 +61,11 @@ export class Inventory {
 
   addToInventory(p: Player, itemId: string, qty: number, quality?: string): boolean {
     const def = ITEMS[itemId];
-    if (!def) return false;
+    if (!def||!Number.isSafeInteger(qty)||qty<1) return false;
+    // Preflight the whole quantity: a failed pickup must not partially fill a stack.
+    const maxStack=def.stack??1;
+    const capacity=Math.max(0,INVENTORY_SIZE-p.inventory.length)*maxStack+Array.from(p.inventory.values()).filter(s=>s.itemId===itemId).reduce((n,s)=>n+Math.max(0,maxStack-s.qty),0);
+    if(qty>capacity)return false;
     const stackable = (def.stack ?? 1) > 1;
     if (stackable) {
       for (const s of p.inventory.values()) {
@@ -140,7 +145,17 @@ export class Inventory {
       this.callbacks.sendToClient(sid, "system", { text: "🪨 อัญเชิญกลับหมู่บ้าน" });
       this.callbacks.sendToClient(sid, "recallCooldown", { until: now + cdMs });
     }
-    if (def.hpRestore) p.hp = Math.min(p.maxHp, p.hp + def.hpRestore);
+    if (def.hpRestore) {
+      if(!p.drakRulesLevel)p.hp=Math.min(p.maxHp,p.hp+def.hpRestore);
+      else if(stack.itemId==="hp_potion"){
+        // Existing supplies remain available, but use D&D-sized healing.
+        const now=Date.now();
+        if(p.hp>=p.maxHp||now-(this.potionUsedAt.get(p)??-Infinity)<6000)return;
+        this.potionUsedAt.set(p,now);
+        p.hp=Math.min(p.maxHp,p.hp+rollDamage({count:2,sides:4},2,false,Math.random).total);
+      }
+      // Food and seasonal drinks retain nutrition, not legacy HP restoration.
+    }
     if (def.mpRestore) p.mp = Math.min(p.maxMp, p.mp + def.mpRestore);
     if (def.hungerRestore) p.hunger = Math.min(100, p.hunger + def.hungerRestore);
     if (def.thirstRestore) p.thirst = Math.min(100, p.thirst + def.thirstRestore);
@@ -189,7 +204,7 @@ export class Inventory {
   handlePickup(sid: string, dropId: string) {
     const p = this.state.players.get(sid);
     const g = this.state.drops.get(dropId);
-    if (!p || !g) return;
+    if (!p || p.dead || !g || g.id.startsWith("dl_")) return;
     if (Math.hypot(p.pos.x - g.pos.x, p.pos.z - g.pos.z) > 2.5) return;
     // Zeny is currency, not an inventory item — credit it directly.
     if (g.itemId === "zeny") {
@@ -221,7 +236,7 @@ export class Inventory {
       if (p.dead || !p.petKind || p.mounted) continue;
       const toDelete: string[] = [];
       for (const [id, g] of this.state.drops) {
-        if (GATHERED_RESOURCE_ITEMS.has(g.itemId)) continue;
+        if (g.id.startsWith("dl_")||GATHERED_RESOURCE_ITEMS.has(g.itemId)) continue;
         const d = Math.hypot(p.pos.x - g.pos.x, p.pos.z - g.pos.z);
         if (d > PET_PICKUP_RADIUS) continue;
         if (g.itemId === "zeny") {
