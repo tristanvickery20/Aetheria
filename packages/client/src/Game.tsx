@@ -44,6 +44,7 @@ import { JobAdvancement } from "./ui/JobAdvancement";
 import { Onboarding } from "./ui/Onboarding";
 import { WaypointsPanel } from "./ui/WaypointsPanel";
 import { useSettings } from "./ui/SettingsPanel";
+import {FrameProbe,DrakPerformance,type PerformanceReadout} from "./ui/DrakPerformance";
 import { Sprite2DRenderer } from "./scene/Sprite2DRenderer";
 import { ViewModeToggle } from "./ui/ViewModeToggle";
 import { DayNight } from "./scene/DayNight";
@@ -116,6 +117,7 @@ export function Game() {
   const [showCompanion, setShowCompanion] = useState(false);
   const clientRef = useRef<Client | null>(null);
   const settings = useSettings();
+  const perfReadout=useRef<PerformanceReadout>({current:null});
   const isTouch = typeof window !== "undefined" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 
   useEffect(() => {
@@ -255,6 +257,7 @@ return (
           )}
           <Sentry.ErrorBoundary fallback={<div className="text-white p-4">Something went wrong. Please refresh.</div>}>
             <Scene room={room} onReady={handleSceneReady} />
+            {settings.performanceOverlay&&<FrameProbe key={room.roomId} readout={perfReadout.current}/>}
           </Sentry.ErrorBoundary>
         </Canvas>
       ) : (
@@ -263,6 +266,7 @@ return (
           mapId={mapId}
         />
       )}
+      {settings.performanceOverlay&&viewMode==="3d"&&<DrakPerformance key={room.roomId} room={room} readout={perfReadout.current}/>}
       <HUD room={room} />
       <MenuBar />
       <TouchControls room={room} />
