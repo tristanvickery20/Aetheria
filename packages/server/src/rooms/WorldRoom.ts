@@ -414,6 +414,10 @@ export class WorldRoom extends Room<WorldState> {
       this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY });
     });
 
+    this.onMessage("drakPerfProbe",(client,msg:unknown)=>{
+      if(!this.state.players.has(client.sessionId)||!this.checkRateLimit(client.sessionId,"drak-perf",1,1000)||typeof msg!=="number"||!Number.isSafeInteger(msg)||msg<0)return;
+      client.send("drakPerfReply",{seq:msg,tick:this.getTickStats(),gap:this.summarizeTimings(this.tickGaps),players:this.state.players.size,monsters:this.state.monsters.size});
+    });
     this.onMessage("drakRecovery",(client,msg:unknown)=>{
       const p=this.state.players.get(client.sessionId);
       if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-recovery",4,1000))return;
@@ -2073,28 +2077,33 @@ export class WorldRoom extends Room<WorldState> {
 
   // ---------- tick ----------
   tick(dtMs: number) {
-    const tickStart = Date.now();
+    const tickStart = performance.now();
+    if(this.lastTickStart>0){this.tickGaps.push(tickStart-this.lastTickStart);if(this.tickGaps.length>120)this.tickGaps.shift();}
+    this.lastTickStart=tickStart;
     try {
       this.tickInner(dtMs);
     } catch (e) {
       console.error("[tick error]", e);
       // do NOT rethrow — keep the room alive so players don't get disconnected on a single bad tick
     }
-    const tickMs = Date.now() - tickStart;
+    const tickMs = performance.now() - tickStart;
     this.tickTimes.push(tickMs);
     if (this.tickTimes.length > 100) this.tickTimes.shift();
-    if (tickMs > 40) console.warn(`Tick slow: ${tickMs}ms`);
+    if (tickMs > 40) console.warn(`Tick slow: ${Math.round(tickMs)}ms`);
   }
 
   // Rolling tick duration stats (last 100 ticks)
   tickTimes: number[] = [];
-  getTickStats() {
-    if (this.tickTimes.length === 0) return { avg: 0, p50: 0, p95: 0, max: 0 };
-    const sorted = [...this.tickTimes].sort((a, b) => a - b);
-    const sum = this.tickTimes.reduce((a, b) => a + b, 0);
+  private tickGaps:number[]=[];
+  private lastTickStart=0;
+  getTickStats(){return this.summarizeTimings(this.tickTimes);}
+  private summarizeTimings(samples:number[]) {
+    if (samples.length === 0) return { avg: 0, p50: 0, p95: 0, max: 0 };
+    const sorted = [...samples].sort((a, b) => a - b);
+    const sum = samples.reduce((a, b) => a + b, 0);
     const pct = (p: number) => sorted[Math.min(Math.floor(sorted.length * p), sorted.length - 1)];
     return {
-      avg: Math.round(sum / this.tickTimes.length),
+      avg: Math.round(sum / samples.length),
       p50: Math.round(pct(0.5)),
       p95: Math.round(pct(0.95)),
       max: Math.round(Math.max(...this.tickTimes)),
@@ -2219,8 +2228,7 @@ export class WorldRoom extends Room<WorldState> {
       const intent = this.intents.get(sid);
       const moving = !!intent && (Math.abs(intent.mx) + Math.abs(intent.mz)) > 0.01;
       // Cancel fishing if player tries to move
-      if (moving) {
-        this.fishingSvc.cancelFishingForSid(sid);
+      if (moving && this.fishingSvc.cancelFishingForSid(sid)) {
         const client = this.clients.find((c) => c.sessionId === sid);
         client?.send("fishing", { state: "cancelled" });
       }
