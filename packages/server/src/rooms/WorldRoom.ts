@@ -38,7 +38,8 @@ import { prisma } from "../db.js";
 import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
-import {drakItem} from "@game/shared";
+import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
+import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
 import { SpatialHash } from "../services/SpatialHash.js";
@@ -91,6 +92,13 @@ export class WorldRoom extends Room<WorldState> {
   private fighterProfiles=new WeakMap<Player,FighterProfileV1>();
   private drakRest!:DrakRest;
   private saveQueue=new Map<string,Promise<void>>();
+  private walletBaseline=new WeakMap<Player,number>();
+  private merchantBusy=new Set<string>();
+  private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){
+    const queued=(this.saveQueue.get(cid)??Promise.resolve()).catch(()=>{}).then(action);
+    this.saveQueue.set(cid,queued);
+    return queued.finally(()=>{if(this.saveQueue.get(cid)===queued)this.saveQueue.delete(cid);});
+  }
   private claimingLoot=new Set<string>();
   private fighterContext(p:Player){
     const profile=this.fighterProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
@@ -443,9 +451,18 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("openChest", (client, msg: any) => this.handleOpenChest(client.sessionId, String(msg?.chestId ?? "")));
     this.onMessage("changeJob", (client, msg: ChangeJobMsg) => this.handleChangeJob(client.sessionId, msg.job));
     this.onMessage("allocStat", (client, msg: AllocStatMsg) => this.handleAllocStat(client.sessionId, msg.stat));
-    this.onMessage("shopBuy", (client, msg: ShopBuyMsg) => this.npcSvc.handleShopBuy(this.state, client, msg, this.addToInventory.bind(this)));
-    this.onMessage("shopSell", (client, msg: ShopSellMsg) => this.npcSvc.handleShopSell(this.state, client, msg));
-    this.onMessage("shopSellMany", (client, msg: any) => this.npcSvc.handleShopSellMany(this.state, client, msg));
+    this.onMessage("drakMerchant",(client,msg:unknown)=>{void this.handleDrakMerchant(client,msg);});
+    this.onMessage("shopBuy", (client, msg: ShopBuyMsg) => {
+      const p=this.state.players.get(client.sessionId);
+      if(p?.drakRulesLevel){
+        if(p.dead||msg?.itemId!=="hp_potion"||!drakMerchantNearby(msg?.npcId,this.state.mapId,p.pos.x,p.pos.z)){client.send("shopError",{reason:"Use Mira's Drak merchant for equipment."});return;}
+        if(this.merchantBusy.has(client.sessionId)){client.send("shopError",{reason:"Transaction in progress."});return;}
+      }
+      this.npcSvc.handleShopBuy(this.state, client, msg, this.addToInventory.bind(this));
+      if(p?.drakRulesLevel)void this.savePlayer(client.sessionId);
+    });
+    this.onMessage("shopSell", (client, msg: ShopSellMsg) => {if(this.state.players.get(client.sessionId)?.drakRulesLevel)return;this.npcSvc.handleShopSell(this.state, client, msg);});
+    this.onMessage("shopSellMany", (client, msg: any) => {if(this.state.players.get(client.sessionId)?.drakRulesLevel)return;this.npcSvc.handleShopSellMany(this.state, client, msg);});
     this.onMessage("questAccept", (client, msg: QuestAcceptMsg) => this.handleQuestAccept(client, msg.questId));
     this.onMessage("questTurnIn", (client, msg: QuestTurnInMsg) => this.handleQuestTurnIn(client, msg.questId));
     // ── Party system (standalone function) ───────────────────────────────────
@@ -571,6 +588,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("sendMail", async (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel&&(Number(msg?.zeny)>0||typeof msg?.itemInvIdx==="number")){client.send("system",{text:"Drak mail attachments are not available yet."});return;}
       const toName = String(msg?.to ?? "").trim();
       // Reject self-mail. The trade and inventory systems exist for self-managed
       // transfers; allowing self-mail enables a deduction-then-claim window where
@@ -619,6 +637,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("claimMail", async (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Mail rewards are retained until Drak attachment support is ready."});return;}
       const reward = await this.mailboxSvc.claim(String(msg?.id ?? ""), p.name);
       if (!reward) return; // race lost or invalid
       if (reward.zeny > 0) p.zeny += reward.zeny;
@@ -962,7 +981,7 @@ export class WorldRoom extends Room<WorldState> {
       (action, opts) => (auditService as any).log(action, opts),
     );
     for (const [type, handler] of Object.entries(auctionHandlers)) {
-      this.onMessage(type, handler as any);
+      this.onMessage(type,(client,msg)=>{if(this.state.players.get(client.sessionId)?.drakRulesLevel){client.send("system",{text:"Drak auction trading is not available yet."});return;}(handler as any)(client,msg);});
     }
 
     // ── P2P Trading (standalone function) ────────────────────────────────────
@@ -1241,6 +1260,7 @@ export class WorldRoom extends Room<WorldState> {
       }
       this.fighterProfiles.set(p,drakProfile);
       p.hp=health.hp;p.maxHp=health.maxHp;p.drakRulesLevel=drakProfile.level;
+      this.walletBaseline.set(p,p.zeny);
       p.drakSecondWindSpent=c.drakSecondWindSpent;
       p.drakHitDiceSpent=Math.max(0,Math.min(drakProfile.level,c.drakHitDiceSpent));
       p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
@@ -1539,7 +1559,16 @@ export class WorldRoom extends Room<WorldState> {
 
     // Serialize snapshots from this room: an older autosave cannot overwrite a
     // completed rest/Second Wind save or a later logout snapshot.
-    const queued=(this.saveQueue.get(cid)??Promise.resolve()).catch(()=>{}).then(async()=>{
+    await this.enqueueCharacterWrite(cid,async()=>{
+      if(p.drakRulesLevel){
+        const before=p.zeny,baseline=this.walletBaseline.get(p);
+        if(baseline===undefined){console.error("[Drak wallet] missing baseline");return;}
+        try{
+          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
+          this.walletBaseline.set(p,gold);p.zeny+=gold-before;
+        }catch(e){console.error("[Drak save]",e);}
+        return;
+      }
       try {
         await prisma.character.update({ where: { id: cid }, data: withExtras });
       } catch (e: any) {
@@ -1557,8 +1586,6 @@ export class WorldRoom extends Room<WorldState> {
         }
       }
     });
-    this.saveQueue.set(cid,queued);
-    try{await queued;}finally{if(this.saveQueue.get(cid)===queued)this.saveQueue.delete(cid);}
   }
 
   handleQuestAccept(client: Client, questId: string) {
@@ -1644,6 +1671,30 @@ export class WorldRoom extends Room<WorldState> {
 
   dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false) {
     this.combatSvc.dealDamageToMonster(target, attacker, dmg, crit);
+  }
+
+  private async handleDrakMerchant(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),cmd=readDrakMerchantCommand(input);
+    const fail=(reason:string)=>client.send("drakMerchantResult",{ok:false,reason});
+    if(!p||!cid||!p.drakRulesLevel||p.dead||!cmd){fail("invalid");return;}
+    if(!this.checkRateLimit(sid,"drak-merchant",4,1000)||this.merchantBusy.has(sid)){fail("busy");return;}
+    this.merchantBusy.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead||!drakMerchantNearby(cmd.npcId,this.state.mapId,p.pos.x,p.pos.z)){fail("range");return;}
+        const baseline=this.walletBaseline.get(p);
+        if(baseline===undefined){fail("unavailable");return;}
+        const before=p.zeny,reserve=cmd.kind==="buy"?drakMerchantPrice(cmd.kind,cmd.itemId)!*cmd.qty:0;
+        if(before<reserve){fail("funds");return;}
+        this.drakRest.cancel(p);p.zeny-=reserve;
+        let result;
+        try{result=await exchangeDrakMerchant(cid,cmd,before-baseline);}
+        catch(e){p.zeny+=reserve;console.error("[Drak merchant]",e);fail("unavailable");return;}
+        if(!result.ok){p.zeny+=reserve;fail(result.reason);return;}
+        this.walletBaseline.set(p,result.gold);p.zeny+=result.gold-(before-reserve);
+        client.send("drakMerchantResult",{ok:true,gear:result.gear,gold:result.gold,change:result.change});
+      });
+    }finally{this.merchantBusy.delete(sid);}
   }
 
   // ---------- drops / inventory ----------
