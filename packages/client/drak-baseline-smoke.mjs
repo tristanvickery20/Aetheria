@@ -280,6 +280,15 @@ async function main() {
   });
   console.log("[PASS] two independent clients in same room with shared players and monsters");
 
+  const fishingMessages=[];
+  first.onMessage("fishing",m=>fishingMessages.push(m));
+  let perfReply;
+  first.onMessage("drakPerfReply",m=>{perfReply=m;});
+  first.send("drakPerfProbe",1);
+  await waitFor("performance probe",()=>perfReply);
+  assert.equal(perfReply.seq,1);
+  assert.ok(Number.isFinite(perfReply.tick.p95)&&Number.isFinite(perfReply.gap.max));
+  assert.ok(perfReply.players>=2);
   const start = await waitFor("initial position", () => position(first));
   let seq = 0;
   let moved = false;
@@ -294,6 +303,7 @@ async function main() {
     if (p && distance(p, start) > 0.75) { moved = true; break; }
   }
   assert.ok(moved, "server-authoritative movement not observed");
+  assert.equal(fishingMessages.length,0,"walking must not emit fishing cancellations without active fishing");
   const stopped = position(first);
   await waitFor("remote movement replication", () => {
     const observed = position(second, first.sessionId);
