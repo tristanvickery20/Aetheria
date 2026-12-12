@@ -20,7 +20,7 @@ function ItemArt({id}:{id?:DrakItemId}){
  {kind==="weapon"?(item.mode==="ranged"?<><path d="M8 6Q35 20 8 34L15 20Z"/><path d="M5 20H35M30 16L35 20L30 24"/></>:<><path d="M8 32L29 7L36 4L33 12L12 34Z" fill="#908b82"/><path d="M7 23L17 33M5 35L9 31"/></>):kind==="armor"?<><path d="M12 5L17 8H23L28 5L35 12L29 21L26 17L28 35H12L14 17L11 21L5 12Z" fill="#514b43"/><path d="M17 8L20 15L23 8M14 24H26"/></>:kind==="shield"?<><path d="M8 7L20 3L32 7V20Q31 30 20 36Q9 30 8 20Z" fill="#534332"/><path d="M20 7V31M12 14H28"/></>:kind==="supply"?<><path d="M8 11H32V34H8Z" fill="#514b43"/><path d="M14 11V6H26V11M8 17H32M18 17V23H22V17"/></>:<><path d="M12 7H28L32 17L27 34H13L8 17Z" fill="#514b43"/><path d="M8 17H32"/></>}
  </svg>;
 }
-export default function DrakInventory({character,token,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
+export default function DrakInventory({character,token,gold,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
  const [gear,setGear]=useState<GearStateV1>(character.drakGear!);
  const revision=useRef(gear.revision);
  const [selected,setSelected]=useState<DrakItemId|null>(null);
@@ -88,7 +88,7 @@ export default function DrakInventory({character,token,onClose,onUpdate,onLegacy
     <div className="di-filters">{["all","weapon","armor","shield","held","wearable","supply"].map(x=><button className={filter===x?"chosen":""} key={x} onClick={()=>setFilter(x)}>{label(x)}</button>)}</div>
     <div className={"di-items "+view}>{items.map(([id,qty])=><button type="button" key={id} className={selected===id?"chosen":""} title={drakItem(id)?.name} onClick={()=>{setSelected(id);setSlot(null);}}><ItemArt id={id}/><small>{drakItem(id)?.name}</small><span className="di-qty">{qty}</span></button>)}{view==="grid"&&Array.from({length:Math.max(0,24-items.length)},(_,i)=><div className="di-placeholder" aria-hidden="true" key={"empty"+i}/>)}</div>
     {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}</div>}</>:<p className="di-muted">Drak crafting is not connected yet. No fabricated recipes or timers.</p>}
-    <div className="di-queue"><h2>Crafting queue</h2><p className="di-muted">Not connected yet</p></div><footer>{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer>
+    <div className="di-queue"><h2>Crafting queue</h2><p className="di-muted">Not connected yet</p></div><footer>{gold!==undefined&&<strong>{gold.toLocaleString()} gold · </strong>}{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer>
    </section>
   </div>
   {error&&<p className="di-error" role="alert">{error}</p>}{busy&&<p className="di-notice" role="status">Loading or saving equipment…</p>}
