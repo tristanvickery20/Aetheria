@@ -33,16 +33,28 @@ const [buying, setBuying] = useState<string | null>(null);
     const giverQuests = n ? (QUESTS_BY_GIVER[n.id] ?? []) : [];
     setTab(n?.kind === "shop" ? "buy" : giverQuests.length > 0 ? "quests" : "buy");
     const off = room.onMessage("shopError", (m: any) => {setErr(m.reason);setBuying(null);});
+    let active=true;
+    async function refreshMerchantGear(){
+      const state=useStore.getState(),id=state.characterId,token=state.token;
+      if(!id||!token||!room.state.players.get(room.sessionId)?.drakRulesLevel)return;
+      try{
+        const res=await fetch("/api/auth/characters/"+encodeURIComponent(id)+"/drak-gear",{headers:{Authorization:"Bearer "+token}});
+        if(!res.ok||!active)return;
+        const gear=readDrakGear((await res.json()).gear),latest=useStore.getState();
+        if(active&&gear&&latest.characterId===id)latest.setCharacters((latest.characters??[]).map(c=>c.id===id&&(!c.drakGear||gear.revision>c.drakGear.revision)?{...c,drakGear:gear}:c));
+      }catch{ /* existing state remains usable; stale revisions fail safely */ }
+    }
+    if(npcId==="merchant_field")void refreshMerchantGear();
     const offDrak=room.onMessage("drakMerchantResult",(m:any)=>{
       setBuying(null);
-      if(!m?.ok){const reasons:Record<string,string>={stale:"Inventory changed. Try again.",funds:"Not enough gold.",not_owned:"Not enough items.",range:"Move closer to Mira.",busy:"Transaction in progress.",capacity:"Inventory or gold limit reached."};setErr(reasons[m?.reason]??"Transaction unavailable. Try again.");return;}
+      if(!m?.ok){const reasons:Record<string,string>={stale:"Inventory changed. Try again.",funds:"Not enough gold.",not_owned:"Not enough items.",range:"Move closer to Mira.",busy:"Transaction in progress.",capacity:"Inventory or gold limit reached."};setErr(reasons[m?.reason]??"Transaction unavailable. Try again.");if(m?.reason==="stale")void refreshMerchantGear();return;}
       const gear=readDrakGear(m.gear),state=useStore.getState();
       if(gear)state.setCharacters((state.characters??[]).map(c=>c.id===state.characterId&&(!c.drakGear||gear.revision>c.drakGear.revision)?{...c,drakGear:gear}:c));
       setErr(null);setReceipt((m.change>0?"+":"")+m.change+" gold · Transaction complete");
     });
     const offBuyOk = room.onMessage("shopBuyOk" as any, () => { setBuying(null); setErr(null); });
     const offQuestOk = room.onMessage("questReward" as any, () => { setTurningIn(null); });
-    return () => { off?.(); offBuyOk?.(); offQuestOk?.(); offDrak?.(); };
+    return () => { active=false;off?.(); offBuyOk?.(); offQuestOk?.(); offDrak?.(); };
   }, [npcId, room]);
 
   useEffect(() => {
