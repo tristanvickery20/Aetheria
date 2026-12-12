@@ -317,6 +317,42 @@ async function main() {
   assert.equal(JSON.parse(restored.state.players.get(restored.sessionId).appearance).modular.face,"heart");
   await waitFor("saved equipment after reconnect",()=>visual(restored,restored.sessionId)?.revision===2&&visual(second,restored.sessionId)?.slots.off_hand==="shield");
   console.log("[PASS] reconnect and persisted position and appearance/race/class");
+  // Real merchant command via the ordinary world connection, not a fixture
+  // grant. Move into Mira's interaction range and buy a catalog item.
+  const mira={x:-5,z:-2};
+  let merchantSeq=0;
+  for(let i=0;i<80&&distance(position(restored),mira)>3.5;i++){
+    const pos=position(restored),d=distance(pos,mira);
+    restored.send("input",{mx:(mira.x-pos.x)/d,mz:(mira.z-pos.z)/d,rotY:0,seq:++merchantSeq});
+    await sleep(100);
+  }
+  restored.send("input",{mx:0,mz:0,rotY:0,seq:++merchantSeq});
+  await sleep(300);
+  assert.ok(distance(position(restored),mira)<=4,"Mira unreachable");
+  const merchantMessages=[];
+  restored.onMessage("drakMerchantResult",m=>merchantMessages.push(m));
+  const goldBefore=restored.state.players.get(restored.sessionId).zeny;
+  assert.ok(goldBefore>=20);
+  const request={npcId:"merchant_field",kind:"buy",itemId:"dagger",qty:1,revision:2};
+  restored.send("drakMerchant",request);
+  const receipt=await waitFor("merchant purchase response",()=>merchantMessages[0]);
+  assert.equal(receipt.ok,true);assert.equal(receipt.gold,goldBefore-20);
+  assert.equal(receipt.gear.revision,3);assert.ok(receipt.gear.bag.dagger>=1);
+  await waitFor("purchase wallet replicated",()=>restored.state.players.get(restored.sessionId).zeny===receipt.gold);
+  await waitFor("merchant revision replicated without bag",()=>visual(second,restored.sessionId)?.revision===3);
+  assert.deepEqual(visual(second,restored.sessionId).bag,{});
+  restored.send("drakMerchant",request);
+  const replay=await waitFor("duplicate purchase rejected",()=>merchantMessages[1]);
+  assert.equal(replay.ok,false);
+  const savedPurchase=await fetch(HTTP+gearPath,{headers:{Authorization:"Bearer "+a.token}});
+  assert.deepEqual((await savedPurchase.json()).gear,receipt.gear);
+  const merchantSid=restored.sessionId;
+  await restored.leave();rooms.delete(restored);
+  await waitFor("merchant session saved",()=>!second.state.players.has(merchantSid));
+  const boughtBack=await connect(a,roomId);
+  assert.equal(boughtBack.state.players.get(boughtBack.sessionId).zeny,receipt.gold);
+  await waitFor("merchant gear persisted",()=>visual(boughtBack,boughtBack.sessionId)?.revision===3);
+  console.log("[PASS] real merchant purchase, rejected replay, owner/peer synchronization and saved gold");
   const bId=await trialCombat(a,b);
   await practiceCombat(a,b,bId);
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
