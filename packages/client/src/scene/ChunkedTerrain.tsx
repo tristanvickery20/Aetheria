@@ -511,6 +511,7 @@ export function ChunkedTerrain({ room, onInitialReady }: { room: Room<WorldState
   const [loaded, setLoaded] = useState<Set<string>>(new Set());
   const lastCheck = useRef(0);
   const firedReady = useRef(false);
+  const lastChunk=useRef<string|null>(null);
 
   // Fires once, right after the first batch of chunks around the player has
   // actually mounted (not just been requested) — lets the loading screen
@@ -530,6 +531,9 @@ export function ChunkedTerrain({ room, onInitialReady }: { room: Room<WorldState
     const me = room.state.players.get(room.sessionId);
     if (!me) return;
     const { cx: pcx, cz: pcz } = worldToChunk(me.pos.x, me.pos.z);
+    const currentChunk=`${pcx},${pcz}`;
+    if(lastChunk.current===currentChunk)return;
+    lastChunk.current=currentChunk;
 
     setLoaded((prev) => {
       const next = new Set(prev);
