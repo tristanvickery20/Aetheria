@@ -69,7 +69,7 @@ export default function DrakInventory({character,token,gold,progress,onClose,onU
     <div className="di-attributes">{ABILITIES.map(a=><div key={a}><small>{a.toUpperCase()}</small><strong>{profile.scores[a]}</strong><span>{signed(abilityModifier(profile.scores[a]))}</span></div>)}</div>
     <div className="di-statline"><div>AC<strong>{armor.ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(deriveFighterProfile(profile).proficiency)}</strong></div></div>
     <h2>Equipment properties</h2><p>{armor.trained?"Armor proficiency met":"Armor not proficient"}</p><p>{armor.stealthDisadvantage?"Armor imposes stealth disadvantage":"No armor stealth penalty"}</p><p>{armor.strengthRequirementMet?"Strength requirement met":"Strength requirement not met"}</p><p>{canTwoWeaponAttack(gear)?"Eligible for two-weapon attack":"Standard weapon loadout"}</p>
-    <h2>Class features</h2><p>Second Wind · tested encounter ability</p>
+    <h2>Class features</h2><p>Second Wind · short/long rest</p><p>Action Surge · {profile.level>=2?"Unlocked":"Level 2"}</p><p>Extra Attack · {profile.level>=5?"Two strikes per attack action":"Level 5"}</p>
     <h2>Conditions & resistances</h2><p className="di-muted">Encounter integration pending.</p>
     <h2>Passive stats</h2><p>Initiative modifier {signed(abilityModifier(profile.scores.dex))}</p><p>Passive Perception {10+abilityModifier(profile.scores.wis)} (untrained baseline)</p>
    </section>
