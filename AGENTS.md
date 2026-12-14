@@ -1,7 +1,7 @@
 # AGENTS.md — Tales of Drak
 
 ## Mandatory reading and precedence
-Read docs/drak/MASTER_GAME_DESIGN.md and docs/drak/DEVELOPMENT_STATUS.md before work. For HUD work consult the owner-approved reference (currently in the preparation package; section 3 describes the exact layout). Read upstream CLAUDE.md, BACKLOG.md and architecture/development docs for technical history and known pitfalls. Latest explicit owner instructions override the master design; the master design overrides conflicting upstream creative direction, feature priorities and old Godot instructions. Actual checked-out code and tested results establish technical facts. Do not silently resolve open design questions.
+Read docs/drak/MASTER_GAME_DESIGN.md, docs/drak/DESTINY_DESIGN_PILLARS.md and docs/drak/DEVELOPMENT_STATUS.md before work. For HUD work consult the owner-approved reference (currently in the preparation package; section 3 describes the exact layout). Read upstream CLAUDE.md, BACKLOG.md and architecture/development docs for technical history and known pitfalls. Latest explicit owner instructions override the master design; the master design overrides conflicting upstream creative direction, feature priorities and old Godot instructions. Actual checked-out code and tested results establish technical facts. Do not silently resolve open design questions.
 
 ## Mission
 Convert Aetheria into a playable third-person dark medieval fantasy RPG for private 4–6 player cooperative sessions. No MMO scope, top-down gameplay, old Godot port, or anime-style target art. Use Aetheria's working systems, not a new engine. The owner is the creative director and occasional playtester, primarily on iPhone. Never require them to write code, use a terminal, edit config, or manually troubleshoot dependencies. Prefer browser-accessible previews and screenshots. Target zero additional spend; obtain approval for any unavoidable expense.
@@ -12,6 +12,8 @@ Convert Aetheria into a playable third-person dark medieval fantasy RPG for priv
 - Behind-character perspective. Approved gothic HUD: upper-left player frame, upper-center compass, upper-right target frame, right quest tracker, two 12-slot bars at bottom center, action economy beneath, left quick-access rail, lower-right companion frame. Clear center. Do not substitute a permanent minimap or fake live state. Fixture previews must be explicitly labeled.
 - Integrated gathering, crafting, modest snapping construction, pets and mounts. Use original campaign lore only when supplied; distinguish placeholder names from canon.
 - Use properly licensed free assets, preserve attribution, verify distribution rights, and record source/license information. No copied commercial game assets.
+
+- Destiny-inspired creative direction: a world players inhabit; memorable named items with source-specific rewards, class identity, a social home, cooperative discovery, interconnected progression and optional rituals. Apply the detailed pillars to feature acceptance; no mandatory live-service grind, cloned IP or new canon. Resolve current performance gate before feature expansion.
 
 ## Engineering guardrails
 - Keep TypeScript, pnpm workspaces, Three.js/React rendering, Colyseus authoritative server and shared definitions. Inspect actual code rather than trusting outdated README claims.
