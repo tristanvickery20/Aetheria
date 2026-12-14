@@ -46,3 +46,8 @@ describe("preferred weapon draw",()=>{
   expect(next).toMatchObject({revision:1,slots:{main_hand:"greatsword"},grip:"two",bag:{wood_axe:1,shield:1}});
   expect(next?.slots.off_hand).toBeUndefined();
  });
+
+it("draws explicit preferred weapon even if a different weapon is already equipped",()=>{
+ const g={...emptyDrakGear(),slots:{main_hand:"dagger" as const},bag:{longsword:1},preferredWeapon:"longsword" as const};
+ expect(planDrakDrawWeapon(g)).toMatchObject({revision:1,slots:{main_hand:"longsword"},bag:{dagger:1}});
+});

@@ -31,9 +31,13 @@ export function readDrakExplorationSlots(value:unknown):(DrakItemId|null)[]|null
  return result;
 }
 
+export function drakPendingPreferredWeapon(gear:GearStateV1):DrakItemId|undefined{
+ const id=gear.preferredWeapon;
+ return id&&gear.slots.main_hand!==id&&(gear.bag[id]??0)>0&&drakItem(id)?.kind==="weapon"?id:undefined;
+}
 export function planDrakDrawWeapon(current:GearStateV1):GearStateV1|null{
  const g=readDrakGear(current);if(!g||g.revision>=Number.MAX_SAFE_INTEGER)return null;
- const id=g.preferredWeapon;if(!id||g.slots.main_hand===id||!g.bag[id])return null;
+ const id=drakPendingPreferredWeapon(g);if(!id)return null;
  const item=drakItem(id);if(item?.kind!=="weapon")return null;
  let next=g;
  if(item.properties.includes("two_handed")&&g.slots.off_hand){

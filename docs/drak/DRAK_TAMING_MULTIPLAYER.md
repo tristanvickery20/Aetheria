@@ -3,3 +3,7 @@ P9C exact revision 1ca65198e763b197e47d51374a39f27a208c1ab9 passed isolated full
 
 ## P9D verification correction
 Run 49400042782 passed shared/server builds, unit and isolated database tests, client typecheck and build. Network smoke failed at initial join before any taming request: Colyseus join resolved before the players collection arrived. Wait for the initial schema patch and own player. No changes to game rules, assertions or production state. Hosted preview advanced to 528856fe9497ac2e83e50c664cd541217ca6dfd5 during verification; reconcile the exact newer Phase 20 changes before promotion. Do not replace its tree with this older candidate.
+
+
+## Second P9D verification correction
+Run 49402499463 again passed compilation, shared/server tests, PostgreSQL transaction tests, and client build. Network test failed selecting a chicken before feeding. Calculated original fixed chicken spawn margins beyond hostile aggro: -2.0m, -0.16m, 1.81m, 3.43m and 4.80m. The former >12m threshold was impossible for the authored locations. Select the safest live chicken with >1.5m actual aggro clearance and record candidate margins on timeout; all actual feeding, cooldown, owner and persistence assertions remain unchanged. Reconciled the exact hosted Phase 20 preferred-weapon fix from 528856fe9497ac2e83e50c664cd541217ca6dfd5 (WorldRoom changes and drakActionBar shared code/tests and development status). No other pending Phase 20 changes imported. No deployment; exact CI result required.

@@ -92,13 +92,18 @@ async function main(){
  const a=await account("a"),b=await account("b");
  let peer=await connect(b);
  const roomId=peer.roomId;
+ let lastCandidates=[];
  const target=await waitFor("authored chicken",()=>{
   const ms=Array.from(peer.state.monsters.values()).filter(m=>!m.dead);
   const safe=ms.filter(m=>m.kind==="chicken"&&m.hp===m.maxHp)
    .map(m=>({m,margin:Math.min(200,...ms.filter(h=>MONSTERS[h.kind]?.aggroRange>0).map(h=>dist(h.pos,m.pos)-MONSTERS[h.kind].aggroRange))}))
    .sort((a,b)=>b.margin-a.margin);
-  return safe[0]?.margin>12?safe[0].m:null;
- });
+  lastCandidates=safe.map(({m,margin})=>({id:m.id,x:m.pos.x,z:m.pos.z,margin}));
+  // Authored chickens have roughly 0–5m of clearance beyond actual hostile
+  // aggro, not 12m. Select the safest eligible live animal rather than
+  // requiring a buffer this map does not provide.
+  return safe[0]?.margin>1.5?safe[0].m:null;
+ }).catch(e=>{console.error("[taming animal selection]",JSON.stringify(lastCandidates));throw e;});
  const id=target.id,initial={x:target.pos.x,z:target.pos.z};
  const ag=await seed(a,initial);
  let owner=await connect(a,roomId);
