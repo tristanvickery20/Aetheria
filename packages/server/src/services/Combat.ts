@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_MELEE_REACH,DRAK_WOLF,canTwoWeaponAttack,resolveFighterOffHand,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -43,6 +43,7 @@ export class Combat {
    * these to release the closure references over the monster + spawn objects.
    */
   respawnTimers = new Map<string, { clear?: () => void } | null>();
+  private offHandWindows=new WeakMap<Player,{revision:number;attackAt:number}>();
 
   constructor(
     private state: { players: Map<string, Player>; monsters: Map<string, Monster> },
@@ -235,6 +236,29 @@ export class Combat {
     }};
   }
 
+  /** One off-hand strike during an ordinary dual-light-weapon attack's
+   * recovery. Surge never opens a new bonus action window. */
+  handleOffHandAttack(sid:string,targetId:string):boolean{
+    const p=this.state.players.get(sid),target=this.state.monsters.get(targetId);
+    const fighter=p&&this.callbacks.fighterContext?.(p);
+    const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(sid,data);
+    if(!p||!target||!fighter||p.dead||p.hp<=0||p.drakRestKind||target.kind!=="wolf"||target.dead||target.hp<=0)return false;
+    if(this.isStunned(p)){feedback({reason:"stunned"});return false;}
+    if(!canTwoWeaponAttack(fighter.gear)){feedback({reason:"offhand_equipment"});return false;}
+    const now=Date.now(),window=this.offHandWindows.get(p);
+    if(!window||window.revision!==fighter.gear.revision||window.attackAt!==this.lastAttack.get(sid)||now>=p.drakOffHandUntil){feedback({reason:"offhand_requires_attack"});return false;}
+    if(now<p.drakBonusReadyAt){feedback({reason:"bonus_recovering"});return false;}
+    if(Math.hypot(target.pos.x-p.pos.x,target.pos.z-p.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return false;}
+    const roll=resolveFighterOffHand(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
+    if(!roll)return false;
+    this.offHandWindows.delete(p);p.drakOffHandUntil=0;p.drakBonusReadyAt=now+DRAK_BASIC_ATTACK_MS;
+    const damage=Math.min(roll.damage,target.hp);
+    if(roll.hit)this.dealDamageToMonster(target,p,damage,roll.critical);
+    else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
+    feedback({kind:"attack",...roll,damage,offHand:true,ac:DRAK_WOLF.ac,targetHp:target.hp,weapon:fighter.gear.slots.off_hand});
+    return true;
+  }
+
   private handleFighterWolfAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
     if(attacker.hp<=0||target.dead||target.hp<=0)return false;
@@ -251,6 +275,11 @@ export class Combat {
     }else{
       if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return false;}
       this.lastAttack.set(attacker.id,now);
+      this.offHandWindows.delete(attacker);attacker.drakOffHandUntil=0;
+      if(canTwoWeaponAttack(fighter.gear)){
+        this.offHandWindows.set(attacker,{revision:fighter.gear.revision,attackAt:now});
+        attacker.drakOffHandUntil=now+DRAK_BASIC_ATTACK_MS;
+      }
     }
     const count=fighterWeaponAttacksPerAction(fighter.profile.level,fighter.gear);
     const rolls=[];

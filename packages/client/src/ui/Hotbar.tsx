@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Room } from "colyseus.js";
-import { JOBS, type JobId, type Player, type WorldState } from "@game/shared";
+import { JOBS, readDrakGearJson, canTwoWeaponAttack, type JobId, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 
 export function Hotbar({ room }: { room: Room<WorldState> }) {
@@ -40,7 +40,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
       if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
-      if(me?.drakRulesLevel){if(e.code==="Digit4"&&me.drakRulesLevel>=2&&targetId){e.preventDefault();room.send("drakActionSurge",targetId);return;}const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
+      if(me?.drakRulesLevel){if(e.code==="Digit5"&&targetId){e.preventDefault();room.send("drakOffHand",targetId);return;}if(e.code==="Digit4"&&me.drakRulesLevel>=2&&targetId){e.preventDefault();room.send("drakActionSurge",targetId);return;}const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
       // Layout-independent: derive digit from e.code ("Digit1"..."Digit9")
       const codeMatch = e.code.match(/^Digit(\d)$/);
       const n = codeMatch ? parseInt(codeMatch[1], 10) : parseInt(e.key, 10);
@@ -59,6 +59,9 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   }, [room, job, targetId, me]);
 
   if (!me || !job) return null;
+  const gear=me.drakRulesLevel?readDrakGearJson(me.drakVisualGearJson):null;
+  const dual=!!gear&&canTwoWeaponAttack(gear);
+  const offHandReady=dual&&me.drakOffHandUntil>Date.now()&&me.drakBonusReadyAt<=Date.now();
 
   function cast(skillId: string) {
     if (!targetId) return;
@@ -78,10 +81,11 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
         const kinds=["second_wind","short","long"] as const,kind=kinds[idx];
         const name=["Second Wind","Short Rest","Long Rest"][idx];
         const active=me.drakRestKind===kind;
-        const blocked=me.dead||(!active&&!!me.drakRestKind)||(idx===0&&(me.drakSecondWindSpent||me.hp>=me.maxHp))||(idx===2&&!active&&me.drakLongRestReadyAt>Date.now());
+        const blocked=me.dead||(!active&&!!me.drakRestKind)||(idx===0&&(me.drakSecondWindSpent||me.hp>=me.maxHp||me.drakBonusReadyAt>Date.now()))||(idx===2&&!active&&me.drakLongRestReadyAt>Date.now());
         return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={blocked} title={active?"Cancel "+name:name} aria-label={active?"Cancel "+name:name} onClick={()=>room.send("drakRecovery",active?"cancel":kind)}><span className="drak-slot-key">{idx+1}</span><span>{active?"Stop":["Wind","Short","Long"][idx]}</span><span className="drak-slot-count">{idx===0?(me.drakSecondWindSpent?0:1):idx===1?Math.max(0,me.drakRulesLevel-me.drakHitDiceSpent):me.drakLongRestReadyAt>Date.now()?Math.ceil((me.drakLongRestReadyAt-Date.now())/60000)+"m":""}</span></button>;
       }
       if(me.drakRulesLevel>=2&&idx===3)return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={me.dead||!!me.drakRestKind||me.drakActionSurgeSpent||!targetId} title="Action Surge: extra attack during recovery; once per rest" aria-label="Action Surge" onClick={()=>room.send("drakActionSurge",targetId)}><span className="drak-slot-key">4</span><span>Surge</span><span className="drak-slot-count">{me.drakActionSurgeSpent?0:1}</span></button>;
+      if(me.drakRulesLevel&&idx===4)return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={!offHandReady||me.dead||!!me.drakRestKind||!targetId} title={dual?"Off-hand strike after a main-hand attack; costs bonus action":"Equip two light melee weapons"} aria-label="Off-hand attack" onClick={()=>room.send("drakOffHand",targetId)}><span className="drak-slot-key">5</span><span>Offhand</span><span className="drak-slot-count">{offHandReady?1:0}</span></button>;
       const skill = me.drakRulesLevel?undefined:job.skills.find(s=>s.hotkey===idx+1);
       if(!skill) return <button type="button" key={idx} disabled className="drak-slot drak-empty" title="Unassigned ability slot"><span className="drak-slot-key">{idx+1}</span></button>;
       const last=lastCastRef.current.get(skill.id) ?? -Infinity;

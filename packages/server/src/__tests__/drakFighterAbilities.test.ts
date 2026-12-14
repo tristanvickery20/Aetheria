@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {DrakRest} from "../services/DrakRest.js";
 function setup(level:number,starter:string=DEFAULT_FIGHTER_STARTER){
@@ -78,6 +78,32 @@ describe("world Fighter attack actions",()=>{
   s.gear.bag.arrows=20;s.m.hp=1;
   expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)?.qty).toBe(1);
   s.combat.handleAttack(s.p.id,s.m.id);expect(s.m.hp).toBe(1); // no free shot bypass
+ });
+ it("allows one light-weapon off-hand strike after ordinary action, not another after Surge",()=>{
+  const s=setup(5);s.gear.slots.main_hand="handaxe";s.gear.slots.off_hand="handaxe";
+  expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(false);
+  s.combat.handleAttack(s.p.id,s.m.id);const firstTime=s.last.get(s.p.id);
+  expect(s.p.drakOffHandUntil).toBe(10000+DRAK_BASIC_ATTACK_MS);
+  s.m.pos.x=20;expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(false);s.m.pos.x=1;
+  expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(true);
+  expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({offHand:true,damage:4});
+  expect(s.last.get(s.p.id)).toBe(firstTime);
+  expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(false);
+  expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);
+  expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(false);
+  s.advance(DRAK_BASIC_ATTACK_MS);s.combat.handleAttack(s.p.id,s.m.id);
+  s.gear.revision++;expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(false);
+ });
+ it("shares bonus recovery with Second Wind and rejects non-light or stale equipment",()=>{
+  const s=setup(2);s.p.hp=3;s.gear.slots.main_hand="shortsword";s.gear.slots.off_hand="handaxe";
+  const rest=new DrakRest({profile:()=>s.profile,monsters:()=>[],mapId:()=>"field",moving:()=>false,recentAttack:()=>false,feedback:vi.fn(),persist:vi.fn()},()=>.5);
+  s.combat.handleAttack(s.p.id,s.m.id);rest.secondWind(s.p);
+  expect(s.p.drakSecondWindSpent).toBe(true);expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(false);
+  s.advance(DRAK_BASIC_ATTACK_MS);s.p.drakSecondWindSpent=false;s.p.hp=3;
+  s.combat.handleAttack(s.p.id,s.m.id);expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(true);
+  rest.secondWind(s.p);expect(s.p.drakSecondWindSpent).toBe(false);expect(s.p.hp).toBe(3);
+  s.advance(DRAK_BASIC_ATTACK_MS);rest.secondWind(s.p);expect(s.p.drakSecondWindSpent).toBe(true);
+  s.gear.slots.off_hand="shield";expect(resolveFighterOffHand(s.profile,s.gear,DRAK_WOLF,()=>.65)).toBeNull();
  });
  it("restores spent Surge even at full health and does not restore on interruption",()=>{
   const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;

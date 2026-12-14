@@ -1,4 +1,4 @@
-import {MONSTERS,DRAK_SHORT_REST_MS,DRAK_LONG_REST_MS,DRAK_LONG_REST_INTERVAL_MS,resolveSecondWind,resolveFighterRest,type DrakRestKind,type FighterProfileV1,type Player,type Monster,type RandomSource} from "@game/shared";
+import {MONSTERS,DRAK_SHORT_REST_MS,DRAK_LONG_REST_MS,DRAK_LONG_REST_INTERVAL_MS,DRAK_BASIC_ATTACK_MS,resolveSecondWind,resolveFighterRest,type DrakRestKind,type FighterProfileV1,type Player,type Monster,type RandomSource} from "@game/shared";
 
 /** Owns only in-progress rest channels. Completed resources and HP live on Player
  * and are persisted together by WorldRoom. Disconnect never completes a rest. */
@@ -30,8 +30,11 @@ export class DrakRest {
   if(p.statuses.some(s=>s.endAt>Date.now()&&(s.kind==="stun"||s.kind==="freeze"))){this.callbacks.feedback(p,"Cannot use Second Wind while incapacitated.");return;}
   if(p.drakSecondWindSpent){this.callbacks.feedback(p,"Second Wind spent. Rest to recover it.");return;}
   if(p.hp>=p.maxHp){this.callbacks.feedback(p,"Already at full health.");return;}
+  const now=Date.now();
+  if(now<p.drakBonusReadyAt){this.callbacks.feedback(p,"Bonus action recovering.");return;}
   const result=resolveSecondWind(profile.level,p.hp,p.maxHp,this.rng);
   p.hp=result.targetHp;p.drakSecondWindSpent=true;
+  p.drakBonusReadyAt=now+DRAK_BASIC_ATTACK_MS;p.drakOffHandUntil=0;
   this.callbacks.persist(p);this.callbacks.feedback(p,"Second Wind: +"+result.healing+" HP");
  }
  start(p:Player,kind:DrakRestKind,now:number){

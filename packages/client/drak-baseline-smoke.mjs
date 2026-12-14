@@ -518,6 +518,29 @@ async function main() {
     assert.deepEqual(await loadGear(archerPath,archerAccount.token),spent);
     // Empty ammo rejection is independently covered by deterministic server tests.
     console.log("[PASS] network ranged shot, private inventory debit, peer projectile and persisted ammo after reconnect");
+    // The same disposable account has room for a second character. Seed only
+    // CI gear/position, exercise all attacks via authenticated room messages.
+    const healthyWolf=await waitFor("healthy wolf for off-hand test",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>=11));
+    const dualName="ci_"+tag+"_dw";
+    const dual=await post("/api/auth/characters",{name:dualName,job:"fighter",appearance:{race:"variant_human"}},archerAccount.token);
+    const dualAccount={...archerAccount,name:dualName,characterId:dual.character.id};
+    const dualGear={...dual.character.drakGear,grip:"one",slots:{...dual.character.drakGear.slots,main_hand:"dagger",off_hand:"dagger"}};
+    await db.character.update({where:{id:dualAccount.characterId},data:{posX:healthyWolf.pos.x,posZ:healthyWolf.pos.z,drakGearJson:JSON.stringify(dualGear)}});
+    const dualRoom=await connect(dualAccount,roomId);
+    let mainRoll,offHandRolls=0,invalidOffHand=0;
+    dualRoom.onMessage("drakCombatFeedback",m=>{if(m.kind==="attack"&&m.offHand)offHandRolls++;else if(m.kind==="attack")mainRoll=m;else if(m.reason==="offhand_requires_attack")invalidOffHand++;});
+    const dualTarget=await waitFor("healthy wolf in melee reach",()=>{const p=position(dualRoom);return Array.from(dualRoom.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>=11&&distance(p,m.pos)<=2.5);});
+    dualRoom.send("drakOffHand",dualTarget.id);
+    await waitFor("off-hand rejected without main action",()=>invalidOffHand===1);
+    dualRoom.send("attack",{targetId:dualTarget.id});
+    await waitFor("ordinary attack opens off-hand",()=>mainRoll&&dualRoom.state.players.get(dualRoom.sessionId)?.drakOffHandUntil>Date.now());
+    dualRoom.send("drakOffHand",dualTarget.id);dualRoom.send("drakOffHand",dualTarget.id);
+    await waitFor("one off-hand strike",()=>offHandRolls===1);
+    await sleep(250);
+    assert.equal(offHandRolls,1);
+    assert.equal(dualRoom.state.players.get(dualRoom.sessionId).drakOffHandUntil,0);
+    assert.ok(dualRoom.state.players.get(dualRoom.sessionId).drakBonusReadyAt>0);
+    console.log("[PASS] real dual-wield main-hand prerequisite, off-hand bonus action and duplicate rejection");
 
   }finally{await db.$disconnect();}
 

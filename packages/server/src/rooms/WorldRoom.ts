@@ -208,7 +208,7 @@ export class WorldRoom extends Room<WorldState> {
       const p=this.state.players.get(sid);
       if(!p)continue;
       const current=readDrakGearJson(p.drakVisualGearJson);
-      if(!current||gear.revision>current.revision){p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
+      if(!current||gear.revision>current.revision){p.drakOffHandUntil=0;p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
     }
   }
   onDispose(){this.unsubscribeDrakGear?.();}
@@ -529,6 +529,11 @@ export class WorldRoom extends Room<WorldState> {
     });
     this.onMessage("drakFeatureChoice",(client,msg:unknown)=>{
       if(this.checkRateLimit(client.sessionId,"drak-feature",3,1000))void this.chooseFighterFeature(client,msg);
+    });
+    this.onMessage("drakOffHand",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||this.rangedPending.has(p.id)||!this.checkRateLimit(p.id,"drak-offhand",4,1000)||typeof msg!=="string"||msg.length>128)return;
+      this.combatSvc.handleOffHandAttack(p.id,msg);
     });
     this.onMessage("drakActionSurge",(client,msg:unknown)=>{
       const p=this.state.players.get(client.sessionId);
