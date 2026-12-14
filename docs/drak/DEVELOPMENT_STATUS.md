@@ -71,3 +71,6 @@ CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7
 
 ### Phase 13A — early enemy rules
 12D verified live as dep-dcfufr3ncjis73erf250. Migrated slime, bat and spider through the existing Fighter rules and consistent spawn/respawn HP registry; wolf unchanged. Added tests and real slime network check. 13A CI pending. Provisional stats, legacy nonwolf loot/XP retained; gathering, bosses, remaining creatures unchanged. See FIGHTER_ACCEPTANCE.md for owner checks; no grinding or forced choices. Next verify and deploy, then migrate remaining early-world hostiles and tighten legacy routes.
+
+### Phase 13B — standard field creature candidate
+Added seven registry profiles and deterministic attack and respawn regressions. 13A currently in CI; do not interrupt its gate. 13B is provisional and unverified. Next verify/deploy 13A then promote 13B for CI. Legacy boss/exotic/dungeon routes and shared nonwolf loot remain outstanding; no change to production saves or quest/loot tables.

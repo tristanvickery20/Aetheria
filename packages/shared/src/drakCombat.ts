@@ -117,6 +117,13 @@ export const DRAK_CREATURES={
  slime:{hp:9,ac:10,affinity:"normal",bonus:2,dice:{count:1,sides:4},modifier:0,recoveryMs:4000},
  bat:{hp:7,ac:12,affinity:"normal",bonus:3,dice:{count:1,sides:4},modifier:0,recoveryMs:5000},
  spider:{hp:16,ac:13,affinity:"normal",bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000},
+ fox:{hp:10,ac:13,affinity:"normal",bonus:3,dice:{count:1,sides:4},modifier:1,recoveryMs:5000},
+ boar:{hp:22,ac:12,affinity:"normal",bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000},
+ orc:{hp:30,ac:14,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ scorpion:{hp:20,ac:14,affinity:"normal",bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000},
+ ghost:{hp:24,ac:12,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ yeti:{hp:42,ac:13,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ golem:{hp:58,ac:16,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
 } as const;
 export function drakCreature(kind:unknown):typeof DRAK_CREATURES[keyof typeof DRAK_CREATURES]|null{
  return typeof kind==="string"&&Object.hasOwn(DRAK_CREATURES,kind)?DRAK_CREATURES[kind as keyof typeof DRAK_CREATURES]:null;
