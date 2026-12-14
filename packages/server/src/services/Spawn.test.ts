@@ -42,10 +42,10 @@ describe("Spawn service unit tests", () => {
     expect(m.maxHp).toBe(drakCreature("slime")?.hp);
   });
   it("keeps legacy gathering, passive and boss health unchanged",()=>{
-    for(const kind of ["tree_node","chicken","golem","spider","bat","wolf"] as const){
+    for(const kind of ["tree_node","chicken","darklord","golem","spider","bat","wolf","fox","boar","orc","scorpion","ghost","yeti"] as const){
       spawnSvc.spawnMonster(kind,0,0);
       const m=Array.from(mockState.monsters.values()).at(-1)!;
-      expect(m.maxHp).toBe(drakCreature(kind)?.hp??MONSTERS[kind].hp);
+      expect(m.maxHp).toBe(Math.floor((drakCreature(kind)?.hp??MONSTERS[kind].hp)*spawnSvc.monsterHpMultiplier(kind)));
     }
   });
 });

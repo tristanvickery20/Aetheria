@@ -554,6 +554,25 @@ async function main() {
     await waitFor("non-wolf d20 attack",()=>slimeRoll?.ac===10&&slimeRoll?.natural>=1&&slimeRoll?.natural<=20);
     assert.ok(slimeRoll.damage<=9);
     console.log("[PASS] migrated slime HP and real world non-wolf d20 attack");
+    // Separate disposable account: earlier test accounts already have three characters.
+    const orcName="ci_"+tag+"_oc";
+    const orcUser=await post("/api/auth/register",{username:orcName,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
+    const orcHero=await post("/api/auth/characters",{name:orcName,job:"fighter",appearance:{race:"variant_human"},starterId:"fighter_archer"},orcUser.token);
+    const orcAccount={name:orcName,token:orcUser.token,characterId:orcHero.character.id};
+    const orc=await waitFor("migrated field orc",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="orc"&&!m.dead&&m.hp>0&&m.maxHp===30));
+    const orcGear={...orcHero.character.drakGear,bag:{...orcHero.character.drakGear.bag,arrows:1}};
+    await db.character.update({where:{id:orcAccount.characterId},data:{posX:orc.pos.x,posZ:orc.pos.z,drakGearJson:JSON.stringify(orcGear)}});
+    const orcRoom=await connect(orcAccount,roomId);
+    let orcRoll;
+    orcRoom.onMessage("drakCombatFeedback",m=>{if(m.kind==="attack")orcRoll=m;});
+    const orcTarget=await waitFor("living orc in range",()=>{const p=position(orcRoom);return p&&Array.from(orcRoom.state.monsters.values()).find(m=>m.kind==="orc"&&!m.dead&&m.hp>0&&distance(p,m.pos)<=2.5);});
+    orcRoom.send("attack",{targetId:orcTarget.id});
+    await waitFor("orc ranged d20 attack with ammo debit",()=>orcRoll?.ac===14&&orcRoll?.ammoSpent===1&&orcRoll?.ranged);
+    const orcSaved=await loadGear("/api/auth/characters/"+orcAccount.characterId+"/drak-gear",orcAccount.token);
+    assert.equal(orcSaved.bag.arrows,undefined);
+    assert.equal(orcSaved.revision,orcGear.revision+1);
+    assert.ok(orcRoll.natural>=1&&orcRoll.natural<=20);
+    console.log("[PASS] migrated orc HP, ranged d20 attack and persisted ammunition");
 
   }finally{await db.$disconnect();}
 

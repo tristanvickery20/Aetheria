@@ -1,16 +1,16 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,drakCreature,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Player,Monster,type MonsterKind,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,drakCreature,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {DrakRest} from "../services/DrakRest.js";
 function setup(level:number,starter:string=DEFAULT_FIGHTER_STARTER){
  const p=new Player();p.id="hero";p.job="fighter";p.drakRulesLevel=level;p.hp=p.maxHp=12;
  const m=new Monster();m.id="wolf";m.kind="wolf";m.hp=m.maxHp=100;m.pos.x=1;
  const profile={...createFighterProfile("variant_human"),level},gear=makeDrakStarterGear("fighter",starter)!;
- const feedback=vi.fn(),grantExp=vi.fn(),dropLoot=vi.fn(),last=new Map<string,number>();
- const combat=new Combat({players:new Map([[p.id,p]]),monsters:new Map([[m.id,m]])},last,new Map(),new Map(),new Set(),{setTimeout:vi.fn()},{
- broadcast:vi.fn(),grantExp,onMonsterKilled:vi.fn(),bumpAchievement:vi.fn(),bumpDailyChallenge:vi.fn(),dropLoot,monsterSpawn:new Map(),fighterContext:()=>({profile,gear}),sendCombatFeedback:feedback});
+ const feedback=vi.fn(),grantExp=vi.fn(),dropLoot=vi.fn(),last=new Map<string,number>(),timer=vi.fn(),spawn=new Map<string,{kind:MonsterKind;x:number;z:number}>([[m.id,{kind:"wolf",x:2,z:3}]]);
+ const combat=new Combat({players:new Map([[p.id,p]]),monsters:new Map([[m.id,m]])},last,new Map(),new Map(),new Set(),{setTimeout:timer},{
+ broadcast:vi.fn(),grantExp,onMonsterKilled:vi.fn(),bumpAchievement:vi.fn(),bumpDailyChallenge:vi.fn(),dropLoot,monsterSpawn:spawn,fighterContext:()=>({profile,gear}),sendCombatFeedback:feedback});
  let time=10000;vi.spyOn(Date,"now").mockImplementation(()=>time);vi.spyOn(Math,"random").mockReturnValue(.65);
- return {p,m,profile,gear,combat,feedback,grantExp,dropLoot,last,advance:(ms:number)=>{time+=ms;}};
+ return {p,m,profile,gear,combat,feedback,grantExp,dropLoot,last,timer,spawn,advance:(ms:number)=>{time+=ms;}};
 }
 afterEach(()=>vi.restoreAllMocks());
 describe("world Fighter attack actions",()=>{
@@ -106,7 +106,7 @@ describe("world Fighter attack actions",()=>{
   s.gear.slots.off_hand="shield";expect(resolveFighterOffHand(s.profile,s.gear,DRAK_WOLF,()=>.65)).toBeNull();
  });
  it("routes migrated creatures through their own AC and weapon rules",()=>{
-  for(const kind of ["slime","bat","spider"] as const){
+  for(const kind of ["slime","bat","spider","fox","boar","orc","scorpion","ghost","yeti","golem"] as const){
    const s=setup(2);s.m.kind=kind;s.combat.handleAttack(s.p.id,s.m.id);
    expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({kind:"attack",ac:drakCreature(kind)?.ac,natural:14});
    expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);
@@ -117,6 +117,20 @@ describe("world Fighter attack actions",()=>{
    expect(ranged.feedback.mock.calls.at(-1)?.[1]).toMatchObject({ranged:true,ac:drakCreature(kind)?.ac});
   }
   expect(drakCreature("tree_node")).toBeNull();expect(drakCreature("chicken")).toBeNull();expect(drakCreature("darklord")).toBeNull();
+ });
+ it("uses migrated creature AC for off-hand and preserves spawn-scaled HP on respawn",()=>{
+  const s=setup(1);s.m.kind="orc";s.m.hp=s.m.maxHp=42;
+  s.spawn.set(s.m.id,{kind:"orc",x:2,z:3});
+  s.gear.slots.main_hand="handaxe";s.gear.slots.off_hand="handaxe";
+  s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.combat.handleOffHandAttack(s.p.id,s.m.id)).toBe(true);
+  expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({offHand:true,ac:14});
+  s.m.hp=1;s.advance(DRAK_BASIC_ATTACK_MS);
+  s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.m.dead).toBe(true);expect(s.grantExp).toHaveBeenCalledTimes(1);expect(s.dropLoot).toHaveBeenCalledTimes(1);
+  const respawn=s.timer.mock.calls[0]?.[0] as (()=>void)|undefined;
+  expect(respawn).toBeTypeOf("function");respawn?.();
+  expect(s.m.hp).toBe(42);expect(s.m.maxHp).toBe(42);expect(s.m.dead).toBe(false);
  });
  it("restores spent Surge even at full health and does not restore on interruption",()=>{
   const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;
