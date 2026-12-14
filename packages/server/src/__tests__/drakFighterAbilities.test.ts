@@ -1,0 +1,44 @@
+import {describe,it,expect,vi,afterEach} from "vitest";
+import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Combat} from "../services/Combat.js";
+import {DrakRest} from "../services/DrakRest.js";
+function setup(level:number){
+ const p=new Player();p.id="hero";p.job="fighter";p.drakRulesLevel=level;p.hp=p.maxHp=12;
+ const m=new Monster();m.id="wolf";m.kind="wolf";m.hp=m.maxHp=100;m.pos.x=1;
+ const profile={...createFighterProfile("variant_human"),level},gear=makeDrakStarterGear("fighter",DEFAULT_FIGHTER_STARTER)!;
+ const feedback=vi.fn(),grantExp=vi.fn(),dropLoot=vi.fn(),last=new Map<string,number>();
+ const combat=new Combat({players:new Map([[p.id,p]]),monsters:new Map([[m.id,m]])},last,new Map(),new Map(),new Set(),{setTimeout:vi.fn()},{
+ broadcast:vi.fn(),grantExp,onMonsterKilled:vi.fn(),bumpAchievement:vi.fn(),bumpDailyChallenge:vi.fn(),dropLoot,monsterSpawn:new Map(),fighterContext:()=>({profile,gear}),sendCombatFeedback:feedback});
+ let time=10000;vi.spyOn(Date,"now").mockImplementation(()=>time);vi.spyOn(Math,"random").mockReturnValue(.65);
+ return {p,m,profile,combat,feedback,grantExp,dropLoot,last,advance:(ms:number)=>{time+=ms;}};
+}
+afterEach(()=>vi.restoreAllMocks());
+describe("world Fighter attack actions",()=>{
+ it("locks Surge until level two and rejects invalid targets without spending",()=>{
+  const s=setup(1);s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(false);expect(s.p.drakActionSurgeSpent).toBe(false);
+ });
+ it("permits one extra action during recovery, preserves normal timing, rejects replay",()=>{
+  const s=setup(2);
+  expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(false);
+  s.combat.handleAttack(s.p.id,s.m.id);const hp=s.m.hp,t=s.last.get(s.p.id);
+  s.m.pos.x=20;expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(false);expect(s.p.drakActionSurgeSpent).toBe(false);s.m.pos.x=1;
+  expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);expect(s.p.drakActionSurgeSpent).toBe(true);expect(s.m.hp).toBeLessThan(hp);expect(s.last.get(s.p.id)).toBe(t);
+  const after=s.m.hp;expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(false);expect(s.m.hp).toBe(after);
+  s.combat.handleAttack(s.p.id,s.m.id);expect(s.m.hp).toBe(after);
+  s.advance(DRAK_BASIC_ATTACK_MS);s.combat.handleAttack(s.p.id,s.m.id);expect(s.m.hp).toBeLessThan(after);
+ });
+ it("rolls two attacks at level five and stops after a killing strike",()=>{
+  const s=setup(5);s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(2);
+  s.m.hp=1;s.advance(DRAK_BASIC_ATTACK_MS);s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(1);
+  expect(s.grantExp).toHaveBeenCalledTimes(1);expect(s.dropLoot).toHaveBeenCalledTimes(1);
+ });
+ it("restores spent Surge even at full health and does not restore on interruption",()=>{
+  const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;
+  const rest=new DrakRest({profile:()=>s.profile,monsters:()=>[],mapId:()=>"field",moving:()=>false,recentAttack:()=>false,feedback:vi.fn(),persist});
+  rest.start(s.p,"short",10000);expect(s.p.drakRestKind).toBe("short");rest.cancel(s.p);expect(s.p.drakActionSurgeSpent).toBe(true);
+  rest.start(s.p,"short",10000);rest.tick(s.p,10000+DRAK_SHORT_REST_MS);expect(s.p.drakActionSurgeSpent).toBe(false);expect(persist).toHaveBeenCalledTimes(1);
+ });
+});
