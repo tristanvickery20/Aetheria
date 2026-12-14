@@ -305,12 +305,21 @@ async function main() {
   }
   assert.ok(moved, "server-authoritative movement not observed");
   assert.equal(fishingMessages.length,0,"walking must not emit fishing cancellations without active fishing");
-  const stopped = position(first);
+  let stopped = position(first);
   await waitFor("remote movement replication", () => {
     const observed = position(second, first.sessionId);
     return observed && distance(observed, stopped) < 0.35 && distance(observed, start) > 0.75;
   });
   console.log("[PASS] movement replicated to second client");
+  // Simulate dropped release / suspended browser: no stop message at all.
+  first.send("input",{mx:0,mz:1,rotY:0,seq:++seq});
+  await sleep(1100);
+  const expiredPosition=position(first);
+  await sleep(500);
+  assert.ok(distance(position(first),expiredPosition)<.15,"stale movement intent must expire");
+  await waitFor("peer sees expired movement stop",()=>distance(position(second,first.sessionId),expiredPosition)<.35);
+  console.log("[PASS] lost input heartbeat stops authoritative movement for both clients");
+  stopped=position(first);
 
   const oldSession = first.sessionId;
   const roomId = first.roomId;

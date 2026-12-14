@@ -74,7 +74,7 @@ jobs:
           export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DRAK_PREVIEW_INVITE"
-          node packages/server/dist/index.js > "$RUNNER_TEMP/drak-taming-server.log" 2>&1 &
+          node packages/server/drak-taming-ci-server.mjs > "$RUNNER_TEMP/drak-taming-server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           ready=0

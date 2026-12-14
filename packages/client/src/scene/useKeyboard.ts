@@ -40,8 +40,7 @@ export function useKeyboard() {
   const keys = useRef(new Set<string>());
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
-      if ((e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      if (["INPUT","TEXTAREA","SELECT"].includes((e.target as HTMLElement)?.tagName)) return;
       keys.current.add(e.key.toLowerCase());
       const normalized = normalizeCode(e.code);
       if (normalized) keys.current.add(normalized);
@@ -54,11 +53,17 @@ export function useKeyboard() {
     const blur = () => keys.current.clear();
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    const visibility=()=>{if(document.hidden)blur();};
     window.addEventListener("blur", blur);
+    window.addEventListener("pagehide",blur);
+    document.addEventListener("visibilitychange",visibility);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
+      window.removeEventListener("pagehide",blur);
+      document.removeEventListener("visibilitychange",visibility);
+      blur();
     };
   }, []);
   return keys;

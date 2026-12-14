@@ -95,7 +95,14 @@ export function ScreenJoystick() {
         window.dispatchEvent(new CustomEvent("virtual-stick", { detail: { x: 0, y: 0 } }));
       }
     };
+    const onVisibility=()=>{if(document.hidden)onBlur();};
+    const onTouchEnd=(e:TouchEvent)=>{if(e.touches.length===0)onBlur();};
     window.addEventListener("blur", onBlur);
+    window.addEventListener("pagehide",onBlur);
+    window.addEventListener("touchend",onTouchEnd,true);
+    window.addEventListener("touchcancel",onTouchEnd,true);
+    window.addEventListener("lostpointercapture",onUp,true);
+    document.addEventListener("visibilitychange",onVisibility);
 
     // Capture phase so we receive the gesture BEFORE any element calls
     // stopPropagation (e.g. JoystickHint blocks bubble to prevent canvas click).
@@ -109,6 +116,12 @@ export function ScreenJoystick() {
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pagehide",onBlur);
+      window.removeEventListener("touchend",onTouchEnd,true);
+      window.removeEventListener("touchcancel",onTouchEnd,true);
+      window.removeEventListener("lostpointercapture",onUp,true);
+      document.removeEventListener("visibilitychange",onVisibility);
+      onBlur();
     };
   }, []);
 

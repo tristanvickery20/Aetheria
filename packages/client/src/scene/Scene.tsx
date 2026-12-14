@@ -253,16 +253,33 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   useEffect(() => {
     const onStick = (e: Event) => {
       const d = (e as CustomEvent<{ x: number; y: number }>).detail;
-      stick.current.x = d.x; stick.current.y = d.y;
+      stick.current.x = Number.isFinite(d?.x)?Math.max(-1,Math.min(1,d.x)):0;
+      stick.current.y = Number.isFinite(d?.y)?Math.max(-1,Math.min(1,d.y)):0;
     };
+    const stop=()=>{
+      stick.current={x:0,y:0};keys.current.clear();walkTarget.current=null;walkProgress.current.at=0;
+      const me=room.state.players.get(sessionId);
+      if(me){try{room.send("input",{mx:0,mz:0,rotY:me.rotY,seq:++seq.current});}catch{/* server expires stale input */}}
+    };
+    const onVisibility=()=>{if(document.hidden)stop();};
     window.addEventListener("virtual-stick", onStick);
-    return () => window.removeEventListener("virtual-stick", onStick);
-  }, []);
+    window.addEventListener("blur",stop);
+    window.addEventListener("pagehide",stop);
+    document.addEventListener("visibilitychange",onVisibility);
+    return ()=>{
+      window.removeEventListener("virtual-stick", onStick);
+      window.removeEventListener("blur",stop);
+      window.removeEventListener("pagehide",stop);
+      document.removeEventListener("visibilitychange",onVisibility);
+      stop();
+    };
+  }, [room,sessionId,keys]);
 
   useEffect(() => {
     const id = setInterval(() => {
       const me = room.state.players.get(sessionId);
       if (!me) return;
+      if(document.hidden||me.dead){stick.current={x:0,y:0};keys.current.clear();walkTarget.current=null;walkProgress.current.at=0;return;}
       const k = keys.current;
       let fwd = 0, right = 0;
       if (k.has("w") || k.has("arrowup")) fwd -= 1;

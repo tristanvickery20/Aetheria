@@ -74,7 +74,10 @@ function receiver(r){
 }
 async function feed(r,results,id,revision){
  const before=results.length;r.send("feedAnimal",{monsterId:id,gearRevision:revision});
- return waitFor("feed result",()=>results.length>before?results[before]:null);
+ const receipt=await waitFor("feed result",()=>results.length>before?results[before]:null);
+ const p=self(r),m=r.state.monsters.get(id);
+ console.log("[tame receipt]",JSON.stringify({receipt,actor:{hp:p?.hp,dead:p?.dead,combat:p?.drakInCombat,position:p?.pos},target:m?{hp:m.hp,dead:m.dead,position:m.pos}:null}));
+ return receipt;
 }
 async function firstFeed(r,results,id,revision){
  // The animal may take one ordinary wander step before the first feed.
@@ -105,6 +108,7 @@ async function main(){
   return safe[0]?.margin>1.5?safe[0].m:null;
  }).catch(e=>{console.error("[taming animal selection]",JSON.stringify(lastCandidates));throw e;});
  const id=target.id,initial={x:target.pos.x,z:target.pos.z};
+ assert.ok(Math.hypot(initial.x,initial.z)<12,"expected isolated village fixture chicken");
  const ag=await seed(a,initial);
  let owner=await connect(a,roomId);
  await waitFor("peer observes owner",()=>peer.state.players.has(owner.sessionId));
@@ -134,7 +138,7 @@ async function main(){
  await sleep(DRAK_TAME_FEED_MS+150);
  await approach(owner,id);
  const last=await feed(owner,ar,id,second.gearRevision);
- assert.equal(last.ok,true);assert.equal(last.progress,1);assert.ok(last.petId);
+ assert.equal(last.ok,true,JSON.stringify(last));assert.equal(last.progress,1);assert.ok(last.petId);
  await waitFor("exact animal removed for both peers",()=>!owner.state.monsters.has(id)&&!peer.state.monsters.has(id));
  saved=await row(a);gear=JSON.parse(saved.drakGearJson);
  const pets=JSON.parse(saved.petsJson);
