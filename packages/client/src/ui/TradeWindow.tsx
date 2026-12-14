@@ -8,6 +8,7 @@ import { ITEMS, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 import { GameFrame } from "./GameFrame";
 import { useT } from "../locales/useT";
+import {DrakTradeWindow} from "./DrakTradeWindow";
 
 type Offer = { invIndex: number; qty: number };
 type State = {
@@ -16,7 +17,12 @@ type State = {
   partner: string;
 };
 
-export function TradeWindow({ room }: { room: Room<WorldState> }) {
+export function TradeWindow({room}:{room:Room<WorldState>}){
+ const me=room.state.players.get(room.sessionId);
+ const fighter=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.job)==="fighter";
+ return me?.drakRulesLevel||fighter?<DrakTradeWindow key={room.sessionId} room={room}/>:<LegacyTradeWindow key={room.sessionId} room={room}/>;
+}
+function LegacyTradeWindow({ room }: { room: Room<WorldState> }) {
   const [invite, setInvite] = useState<{ fromSid: string; fromName: string } | null>(null);
   const [state, setState] = useState<State | null>(null);
   const targetPlayerId = useStore((s) => s.targetPlayerId);
