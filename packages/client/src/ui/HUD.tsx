@@ -21,11 +21,12 @@ export function HUD({ room }: { room: Room<WorldState> }) {
   useEffect(()=>{setRestFeedback(null);return room.onMessage("drakRestFeedback",v=>{if(typeof v?.text==="string")setRestFeedback({text:v.text,until:Date.now()+4500});});},[room]);
   useEffect(()=>{setCombat(null);setIncoming(null);setReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{
     if(!v||typeof v!=="object")return;
-    const reasons:Record<string,string>={out_of_range:"Move within melee range",unsupported_weapon:"Equip a melee weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",use_weapon_attack:"Use your weapon attack against wolves",legacy_skill_unavailable:"Legacy abilities unavailable for Fighters"};
+    const reasons:Record<string,string>={out_of_range:"Move within melee range",unsupported_weapon:"Equip a melee weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",surge_spent:"Action Surge spent. Rest to recover it.",surge_requires_recovery:"Attack first, then use Action Surge during recovery",use_weapon_attack:"Use your weapon attack against wolves",legacy_skill_unavailable:"Legacy abilities unavailable for Fighters"};
     let text="";
     if(v.kind==="attack"||v.kind==="incoming"){
       const modifier=v.attackTotal-v.natural;
-      text=(v.kind==="attack"?"You":String(v.enemy??"Wolf"))+" · d20: "+v.natural+(modifier>=0?" + ":" − ")+Math.abs(modifier)+" = "+v.attackTotal+" vs AC "+v.ac+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical":""):" · Miss");
+      text=(v.kind==="attack"?(v.surge?"Surge":"You"):String(v.enemy??"Wolf"))+" · d20: "+v.natural+(modifier>=0?" + ":" − ")+Math.abs(modifier)+" = "+v.attackTotal+" vs AC "+v.ac+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical":""):" · Miss");
+      if(v.kind==="attack"&&Array.isArray(v.rolls)&&v.rolls.length>1)text=(v.surge?"Surge":"Extra Attack")+" · "+v.rolls.map((r:any)=>"d20 "+r.natural+" = "+r.attackTotal+(r.hit?" ("+r.damage+" dmg)":" miss")).join(" / ");
       (v.kind==="incoming"?setIncoming:setCombat)({text,until:Date.now()+4500});
     }else{
       text=reasons[v.reason]??"";
