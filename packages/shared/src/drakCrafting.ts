@@ -22,6 +22,13 @@ export const DRAK_CRAFT_RECIPES:readonly DrakCraftRecipe[]=Object.freeze([
  legacyTool("recipe_wood_axe"),legacyTool("recipe_iron_pickaxe"),
  make("recipe_arrows",[{itemId:"wood_log",qty:1},{itemId:"stone_chunk",qty:1}],{itemId:"arrows",qty:5},"woodworking"),
  make("recipe_bolts",[{itemId:"wood_log",qty:1},{itemId:"stone_chunk",qty:1}],{itemId:"bolts",qty:5},"woodworking"),
+ // Keep the whole construction candidate isolated until placement is wired.
+ // Hand crafting allows a level-one shelter outside town.
+ make("recipe_timber_foundation",[{itemId:"wood_log",qty:5},{itemId:"stone_chunk",qty:2}],{itemId:"timber_foundation_kit",qty:1},"hand"),
+ make("recipe_timber_wall",[{itemId:"wood_log",qty:3}],{itemId:"timber_wall_kit",qty:1},"hand"),
+ make("recipe_timber_doorway",[{itemId:"wood_log",qty:3}],{itemId:"timber_doorway_kit",qty:1},"hand"),
+ make("recipe_timber_door",[{itemId:"wood_log",qty:2}],{itemId:"timber_door_kit",qty:1},"hand"),
+ make("recipe_timber_roof",[{itemId:"wood_log",qty:4}],{itemId:"timber_roof_kit",qty:1},"hand"),
 ]);
 const byId=new Map(DRAK_CRAFT_RECIPES.map(r=>[r.id,r]));
 export function drakCraftRecipe(id:unknown){return typeof id==="string"?byId.get(id)??null:null;}

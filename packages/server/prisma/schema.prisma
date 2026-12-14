@@ -123,6 +123,7 @@ model Character {
   drakHitDiceSpent Int @default(0)
   drakLongRestAt DateTime?
   drakLootDrops DrakLootDrop[]
+  drakStructures DrakStructure[]
   hunger    Float  @default(100)
   thirst    Float  @default(100)
   stamina   Float  @default(100)
@@ -193,4 +194,22 @@ model DrakResourceNode {
   revision Int @default(0)
   remaining Int
   respawnAt DateTime?
+}
+
+// Persistent modular pieces; canonical map/slot uniqueness prevents overlapping claims.
+model DrakStructure {
+  id String @id @default(cuid())
+  ownerId String
+  owner Character @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  mapId String
+  kind String
+  ix Int
+  iz Int
+  y Float
+  edge String?
+  supportId String?
+  slot String
+  createdAt DateTime @default(now())
+  @@unique([mapId, slot])
+  @@index([ownerId, mapId])
 }

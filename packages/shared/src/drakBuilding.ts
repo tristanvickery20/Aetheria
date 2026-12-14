@@ -6,6 +6,8 @@
  * occupancy and ownership, server-provided terrain and exclusion checks.
  * LICENSE/NOTICE: docs/third-party/jgengine.
  */
+import {readDrakGear,type GearStateV1,type DrakItemId} from "./drakEquipment.js";
+
 export const DRAK_BUILD_GRID=4;
 export const DRAK_BUILD_HEIGHT=2.6;
 export const DRAK_BUILD_REACH=6;
@@ -89,4 +91,25 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
  if(Math.hypot(t.x-ctx.position.x,t.z-ctx.position.z)>DRAK_BUILD_REACH)return fail("range");
  if(placed.some(p=>p.slot===slot))return fail("occupied");
  return {ok:true,piece};
+}
+
+export const DRAK_BUILD_KITS=Object.freeze({
+ foundation:"timber_foundation_kit",wall:"timber_wall_kit",doorway:"timber_doorway_kit",door:"timber_door_kit",roof:"timber_roof_kit",
+} as const satisfies Record<BuildKind,DrakItemId>);
+export type BuildKitResult={ok:true;piece:Omit<BuildPiece,"id">;gear:GearStateV1;kit:DrakItemId}|{ok:false;reason:Extract<PlanResult,{ok:false}>["reason"]|"stale"|"kit_required"|"conflict"|"unavailable"};
+/** Place exactly one previously crafted kit; a failed placement never spends
+ * it. Knowledge was checked at crafting time, so traded kits also work. */
+export function planDrakBuildKit(input:unknown,gear:GearStateV1,placed:readonly BuildPiece[],ctx:BuildContext):BuildKitResult{
+ const s=readDrakGear(gear);
+ if(!s||!input||typeof input!=="object"||Array.isArray(input))return {ok:false,reason:"invalid"};
+ const cmd=input as Record<string,unknown>;
+ if(cmd.gearRevision!==s.revision)return {ok:false,reason:"stale"};
+ if(s.revision>=Number.MAX_SAFE_INTEGER)return {ok:false,reason:"capacity"};
+ const plan=planDrakBuild(cmd.placement,placed,ctx);
+ if(!plan.ok)return plan;
+ const kit=DRAK_BUILD_KITS[plan.piece.kind],qty=s.bag[kit]??0;
+ if(qty<1)return {ok:false,reason:"kit_required"};
+ if(qty===1)delete s.bag[kit];else s.bag[kit]=qty-1;
+ s.revision++;
+ return {ok:true,piece:plan.piece,gear:s,kit};
 }

@@ -57,6 +57,11 @@ export const DRAK_ITEM_CATALOG={
   crystal:{kind:"supply",name:"Magic crystal",slots:[]},
   wood_axe:{kind:"held",name:"Wooden axe",slots:["main_hand"]},
   iron_pickaxe:{kind:"held",name:"Iron pickaxe",slots:["main_hand"]},
+  timber_foundation_kit:{kind:"supply",name:"Timber foundation kit",slots:[]},
+  timber_wall_kit:{kind:"supply",name:"Timber wall kit",slots:[]},
+  timber_doorway_kit:{kind:"supply",name:"Timber doorway kit",slots:[]},
+  timber_door_kit:{kind:"supply",name:"Timber door kit",slots:[]},
+  timber_roof_kit:{kind:"supply",name:"Timber roof kit",slots:[]},
 } as const satisfies Record<string,DrakItemDef>;
 export type DrakItemId=keyof typeof DRAK_ITEM_CATALOG;
 export function drakItem(id:unknown):DrakItemDef|undefined{
