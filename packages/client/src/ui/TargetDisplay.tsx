@@ -11,7 +11,7 @@ import { useStore } from "../store";
 import { useT } from "../locales/useT";
 
 type TargetInfo =
-  | { kind: "mob"; name: string; level: number; hp: number; maxHp: number; icon: string }
+  | { kind: "mob"; name: string; level: number; hp: number; maxHp: number; icon: string; resource?: boolean }
   | { kind: "player"; name: string; level: number; job: string; hp: number; maxHp: number }
   | { kind: "npc"; name: string; role: string; icon: string }
   | null;
@@ -41,6 +41,7 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
         name: cfg?.name ?? m.kind,
         level: (m as any).level ?? cfg?.level ?? 1,
         hp: m.hp,
+        resource:m.id.startsWith("rn1:"),
         maxHp: m.maxHp,
         icon: cfg?.icon ?? "👾",
       };
@@ -82,7 +83,7 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
         <div className="drak-medallion" aria-hidden="true">{info.kind === "mob" ? "♞" : "♟"}</div>
         <div className="drak-identity-main">
           <div className="drak-name">{info.name}</div>
-          <div className="drak-detail">{info.kind === "npc" ? info.role : `Level ${info.level} · ${info.kind === "player" ? info.job : t("targetDisplay.monster")}`}</div>
+          <div className="drak-detail">{info.kind === "npc" ? info.role : info.kind==="mob"&&info.resource ? "Resource · Attack to gather" : `Level ${info.level} · ${info.kind === "player" ? info.job : t("targetDisplay.monster")}`}</div>
           {info.kind !== "npc" && <div className="drak-vital">
             <i style={{width:`${hpPct}%`,background:`linear-gradient(180deg,${hpColor},#40151b)`}}/>
             <span>{Math.floor(info.hp)} / {info.maxHp}</span>

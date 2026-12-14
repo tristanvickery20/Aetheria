@@ -1,4 +1,4 @@
-import {drakResourceNode,freshDrakResource,planDrakHarvest,readDrakGearJson,projectDrakResource,type DrakHarvestCommand,type DrakHarvestResult,type DrakResourceState} from "@game/shared";
+import {DRAK_RESOURCE_MANIFEST,drakResourceNode,freshDrakResource,planDrakHarvest,readDrakGearJson,projectDrakResource,type DrakHarvestCommand,type DrakHarvestResult,type DrakResourceState} from "@game/shared";
 import {prisma} from "../db.js";
 import {publishDrakGear} from "./DrakGearUpdates.js";
 class RetryHarvest extends Error {}
@@ -35,4 +35,11 @@ export async function harvestDrakResource(characterId:string,mapId:string,nodeId
   if(result.ok)publishDrakGear(characterId,result.gear);
   return result;
  }catch(e){if(e instanceof RetryHarvest)return {ok:false,reason:"conflict"};throw e;}
+}
+
+/** Bounded projection read for the fixed field, including lazy refill. */
+export async function listDrakResourceStates(now=Date.now()){
+ const rows=await prisma.drakResourceNode.findMany({where:{id:{in:DRAK_RESOURCE_MANIFEST.map(n=>n.id)}}});
+ const byId=new Map(rows.map(r=>[r.id,r]));
+ return DRAK_RESOURCE_MANIFEST.map(node=>({id:node.id,state:projectDrakResource(node,byId.has(node.id)?stateOf(byId.get(node.id)!):freshDrakResource(node),now)}));
 }

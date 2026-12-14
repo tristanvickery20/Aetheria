@@ -58,6 +58,8 @@ import { registerGuildHandlers } from "../services/Guild.js";
 import { Combat } from "../services/Combat.js";
 import { DrakRest } from "../services/DrakRest.js";
 import {commitWizardCast} from "../services/DrakWizardCasting.js";
+import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
+import {drakResourceNode,isDrakResourceKind,DRAK_HARVEST_MS,DRAK_HARVEST_REACH,type DrakResourceState} from "@game/shared";
 import {readWizardProfile,deriveWizardProfile,advanceDrakWizard,type WizardProfileV1} from "@game/shared";
 import { Inventory, countItem, removeItem } from "../services/Inventory.js";
 import { Trade, registerTradeHandlers } from "../services/Trade.js";
@@ -101,6 +103,57 @@ export class WorldRoom extends Room<WorldState> {
   private walletBaseline=new WeakMap<Player,number>();
   private merchantBusy=new Set<string>();
   private rangedPending=new Set<string>();
+  private resourceRefreshAt=0;
+  private resourceRefreshing=false;
+  private projectResource(id:string,state:DrakResourceState){
+    const m=this.state.monsters.get(id);
+    if(!m||!drakResourceNode(this.state.mapId,id)||m.resourceRevision>state.revision)return;
+    m.resourceRevision=state.revision;m.hp=state.remaining;m.dead=state.remaining===0;
+  }
+  private async refreshResources(){
+    if(this.state.mapId!=="field"||this.resourceRefreshing)return;
+    this.resourceRefreshing=true;
+    try{
+      for(const row of await listDrakResourceStates())if(row.state)this.projectResource(row.id,row.state);
+    }catch(e){console.error("[Drak resource projection]",e);}
+    finally{this.resourceRefreshing=false;}
+  }
+  /** Existing target + Attack interaction; no new client command or actor. */
+  private async performHarvest(sid:string,id:string){
+    const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const client=this.clients.find(c=>c.sessionId===sid);
+    const feedback=(reason:string)=>{
+      const text:Record<string,string>={range:"Move closer to gather.",blocked:"Resource is obstructed.",tool_required:"Equip an iron pickaxe.",capacity:"Inventory capacity reached.",unavailable:"Gathering unavailable here.",depleted:"Resource depleted.",stale:"Resource changed. Try again.",conflict:"Inventory changed. Try again."};
+      if(text[reason])client?.send("drakRestFeedback",{text:text[reason]});
+      client?.send("drakHarvestFeedback",{ok:false,reason});
+    };
+    if(!p||!cid||!p.drakRulesLevel||p.dead||p.hp<=0||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||!this.checkRateLimit(sid,"drak-harvest",4,1000))return;
+    const node=drakResourceNode(this.state.mapId,id),m=this.state.monsters.get(id);
+    const gear=readDrakGearJson(p.drakVisualGearJson);
+    if(!node||!m||m.resourceRevision<0||!gear){feedback("unavailable");return;}
+    const nodeRevision=m.resourceRevision,gearRevision=gear.revision;
+    const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&this.state.mapId==="field";
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(!current()){feedback("unavailable");return;}
+        const now=Date.now();
+        if(now-(this.lastAttack.get(sid)??0)<DRAK_HARVEST_MS)return;
+        if(Math.hypot(node.x-p.pos.x,node.z-p.pos.z)>DRAK_HARVEST_REACH){feedback("range");return;}
+        if(!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,node.x,node.z)){feedback("blocked");return;}
+        if(m.resourceRevision!==nodeRevision||m.dead){feedback(m.dead?"depleted":"stale");return;}
+        const result=await harvestDrakResource(cid,"field",id,{nodeRevision,gearRevision},{x:p.pos.x,z:p.pos.z},now);
+        if(!result.ok){feedback(result.reason);return;}
+        this.projectResource(id,result.node);
+        if(current()){
+          this.lastAttack.set(sid,Date.now());p.drakOffHandUntil=0;
+          client?.send("drakHarvestFeedback",{ok:true,itemId:result.itemId,qty:result.qty,remaining:result.node.remaining});
+          client?.send("drakRestFeedback",{text:"Gathered "+(drakItem(result.itemId)?.name??result.itemId)+" ×"+result.qty});
+        }
+      });
+    }catch(e){console.error("[Drak harvest]",e);feedback("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
   private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){return this.enqueueCharacterWrites([cid],action);}
   private enqueueCharacterWrites(ids:string[],action:()=>Promise<void>){
     const keys=[...new Set(ids)];
@@ -1854,6 +1907,11 @@ export class WorldRoom extends Room<WorldState> {
     const attacker = this.state.players.get(attackerId);
     const target = this.state.players.get(targetId);
     if (attacker && target) return;
+    const resource=this.state.monsters.get(targetId);
+    if(resource&&isDrakResourceKind(resource.kind)&&(resource.id.startsWith("rn1:")||attacker?.drakRulesLevel)){
+      if(attacker?.drakRulesLevel)void this.performHarvest(attackerId,targetId);
+      return; // no legacy damage/loot bypass on durable nodes
+    }
     if(this.rangedPending.has(attackerId))return;
     if(attacker)this.drakRest.cancel(attacker);
     const fighter=attacker&&this.fighterContext(attacker);
@@ -2378,6 +2436,7 @@ export class WorldRoom extends Room<WorldState> {
       new Map(this.clients.map(c => [c.sessionId, c]))
     );
     this.tickChunkSpawns(dt);
+    if(this.state.mapId==="field"&&this.state.players.size>0&&Date.now()-this.resourceRefreshAt>=2000){this.resourceRefreshAt=Date.now();void this.refreshResources();}
 
     // Periodic autosave — every 20s, save all real players. Prevents data loss on crash.
     this.autoSaveAcc += dt;

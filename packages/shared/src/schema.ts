@@ -87,6 +87,7 @@ export class Player extends Schema {
 }
 
 export class Monster extends Schema {
+  @type("number") resourceRevision = -1; // durable field resource projection
   @type("string") id = "";
   @type("string") kind = "slime";
   @type(Vec3) pos = new Vec3();

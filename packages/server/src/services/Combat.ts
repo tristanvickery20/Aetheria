@@ -405,7 +405,7 @@ export class Combat {
   }
 
   dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false) {
-    if(target.dead||target.hp<=0)return;
+    if(target.id.startsWith("rn1:")||target.dead||target.hp<=0)return;
     target.hp = Math.max(0, target.hp - dmg);
     target.targetId = attacker.id;
     this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit, ...(spell?{spell:true}:{}) });
@@ -507,6 +507,7 @@ export class Combat {
       }
     }
     for (const [, m] of this.state.monsters) {
+      if(m.id.startsWith("rn1:")){m.statuses.clear();continue;}
       for (let i = m.statuses.length - 1; i >= 0; i--) {
         const s = m.statuses[i];
         if (s.endAt <= now) { m.statuses.splice(i, 1); continue; }

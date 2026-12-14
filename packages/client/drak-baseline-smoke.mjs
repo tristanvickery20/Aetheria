@@ -622,6 +622,32 @@ async function main() {
     assert.equal(restoredWizard.spells.revision,1);
     assert.equal(wizardBack.state.players.get(wizardBack.sessionId).maxHp,32);
     console.log("[PASS] real Wizard join, authoritative spell, duplicate rejection and persisted slots after reconnect");
+    const node=await waitFor("fixed near-village tree",()=>Array.from(second.state.monsters.values()).find(m=>m.id==="rn1:field:tree_node:160:-20"&&!m.dead&&m.resourceRevision>=0));
+    await db.drakResourceNode.upsert({where:{id:node.id},create:{id:node.id,revision:99,remaining:1},update:{revision:99,remaining:1,respawnAt:null}});
+    await waitFor("one remaining wood projected to peer",()=>node.hp===1&&node.resourceRevision===99);
+    const gatherers=[];
+    for(const job of ["fighter","wizard"]){
+      const name="ci_"+tag+"_g"+job[0];
+      const user=await post("/api/auth/register",{username:name,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
+      const created=await post("/api/auth/characters",{name,job,appearance:{race:"elf"}},user.token);
+      const account={name,token:user.token,characterId:created.character.id};
+      await db.character.update({where:{id:account.characterId},data:{posX:node.pos.x,posZ:node.pos.z}});
+      const r=await connect(account,roomId),receipts=[];
+      gatherers.push({account,r,receipts});
+      r.onMessage("drakHarvestFeedback",m=>{if(m.ok)receipts.push(m);});
+    }
+    for(const g of gatherers)await waitFor("resource and gatherer replicated",()=>g.r.state.monsters.get(node.id)?.resourceRevision===99&&g.r.state.players.get(g.r.sessionId)?.hp>0);
+    for(const g of gatherers){g.r.send("attack",{targetId:node.id});g.r.send("attack",{targetId:node.id});}
+    await waitFor("one resource grant and depleted peer projection",()=>gatherers.flatMap(g=>g.receipts).length===1&&node.dead&&node.hp===0);
+    const saved=await Promise.all(gatherers.map(g=>loadGear("/api/auth/characters/"+g.account.characterId+"/drak-gear",g.account.token)));
+    assert.equal(saved.reduce((sum,g)=>sum+(g.bag.wood_log??0),0),1);
+    const winner=gatherers.find(g=>g.receipts.length===1);
+    const sid=winner.r.sessionId;await winner.r.leave();rooms.delete(winner.r);
+    await waitFor("harvester disconnected",()=>!second.state.players.get(sid));
+    const back=await connect(winner.account,roomId);
+    assert.equal((await loadGear("/api/auth/characters/"+winner.account.characterId+"/drak-gear",winner.account.token)).bag.wood_log,1);
+    await waitFor("depletion survives reconnect",()=>back.state.monsters.get(node.id)?.dead);
+    console.log("[PASS] existing Attack harvest, two-client last-resource race, duplicate protection and reconnect");
 
 
   }finally{await db.$disconnect();}
