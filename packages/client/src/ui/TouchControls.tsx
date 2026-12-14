@@ -143,6 +143,7 @@ function VirtualJoystick() {
     const base = baseRef.current!;
     const knob = knobRef.current!;
     let pointer: number | null = null;
+    let touchId: number | null = null;
     function move(x: number, y: number) {
       const r = base.getBoundingClientRect();
       const radius = Math.max(16, Math.min(r.width,r.height)*0.36);
@@ -153,7 +154,8 @@ function VirtualJoystick() {
       window.dispatchEvent(new CustomEvent("virtual-stick",{detail:joystickVector(dx,dy,radius)}));
     }
     function end() {
-      pointer=null;
+      const old=pointer;pointer=null;touchId=null;
+      if(old!==null&&base.hasPointerCapture(old)){try{base.releasePointerCapture(old);}catch{/* pointer already ended */}}
       knob.style.transform="translate(-50%,-50%)";
       window.dispatchEvent(new CustomEvent("virtual-stick",{detail:{x:0,y:0}}));
     }
@@ -161,7 +163,7 @@ function VirtualJoystick() {
       if(pointer!==null || e.button!==0)return;
       e.preventDefault(); e.stopPropagation();
       pointer=e.pointerId;
-      base.setPointerCapture(e.pointerId);
+      try{base.setPointerCapture(e.pointerId);}catch{/* window release listeners remain active */}
       move(e.clientX,e.clientY);
     }
     function update(e: PointerEvent) {
@@ -169,6 +171,23 @@ function VirtualJoystick() {
       e.preventDefault();move(e.clientX,e.clientY);
     }
     function up(e: PointerEvent) {if(e.pointerId===pointer)end();}
+    // Safari may cancel implicit capture or miss a release on the original
+    // element during a HUD/layout change. Observe the owning touch as well.
+    function touchStart(e: TouchEvent){
+      if(touchId===null&&e.changedTouches.length===1)touchId=e.changedTouches[0].identifier;
+    }
+    function touchEnd(e: TouchEvent){
+      if(pointer!==null&&(e.touches.length===0||touchId!==null&&!Array.from(e.touches).some(t=>t.identifier===touchId)))end();
+      else if(pointer===null)touchId=null;
+    }
+    function visibility(){if(document.hidden)end();}
+    base.addEventListener("touchstart",touchStart,{passive:true});
+    window.addEventListener("touchend",touchEnd,true);
+    window.addEventListener("touchcancel",touchEnd,true);
+    window.addEventListener("pointerup",up,true);
+    window.addEventListener("pointercancel",up,true);
+    window.addEventListener("pagehide",end);
+    document.addEventListener("visibilitychange",visibility);
     base.addEventListener("pointerdown",down);
     base.addEventListener("pointermove",update);
     base.addEventListener("pointerup",up);
@@ -176,6 +195,13 @@ function VirtualJoystick() {
     base.addEventListener("lostpointercapture",up);
     window.addEventListener("blur",end);
     return ()=>{
+      base.removeEventListener("touchstart",touchStart);
+      window.removeEventListener("touchend",touchEnd,true);
+      window.removeEventListener("touchcancel",touchEnd,true);
+      window.removeEventListener("pointerup",up,true);
+      window.removeEventListener("pointercancel",up,true);
+      window.removeEventListener("pagehide",end);
+      document.removeEventListener("visibilitychange",visibility);
       base.removeEventListener("pointerdown",down);
       base.removeEventListener("pointermove",update);
       base.removeEventListener("pointerup",up);

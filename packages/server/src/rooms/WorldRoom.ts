@@ -90,7 +90,8 @@ import { generateChestSpawns, tryOpenChest, tickChests, CHEST_OPEN_RADIUS } from
 import { ChestSchema } from "@game/shared";
 
 
-type Intent = { mx: number; mz: number; rotY: number };
+type Intent = { mx: number; mz: number; rotY: number; receivedAt?: number };
+const CLIENT_INPUT_LEASE_MS=750; // normal input heartbeat is 50ms
 type CharRow = {
   id: string; userId: string; name: string; job: string;
   level: number; exp: number; hp: number; maxHp: number; mp: number; maxMp: number;
@@ -807,7 +808,7 @@ export class WorldRoom extends Room<WorldState> {
         return;
       }
       if(Math.hypot(v.mx,v.mz)>.01)this.drakRest.cancel(p);
-      this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY });
+      this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY, receivedAt:Date.now() });
     });
 
     this.onMessage("drakPerfProbe",(client,msg:unknown)=>{
@@ -2737,9 +2738,12 @@ export class WorldRoom extends Room<WorldState> {
     this.collisionSvc.setMap(this.state.mapId as MapId);
     this.collisionSvc.updateResources(this.state.monsters.values());
     for (const [sid, p] of this.state.players) {
-      if (p.dead) continue;
+      if (p.dead) {this.intents.delete(sid);continue;}
       const preX=p.pos.x,preZ=p.pos.z;
-      const intent = this.intents.get(sid);
+      let intent = this.intents.get(sid);
+      // No disconnected/suspended client may move forever using an old input.
+      // Bot intents are generated server-side and are not client leases.
+      if(intent&&!this.botIds.has(sid)&&Date.now()-(intent.receivedAt??0)>=CLIENT_INPUT_LEASE_MS){this.intents.delete(sid);intent=undefined;}
       const moving = !!intent && (Math.abs(intent.mx) + Math.abs(intent.mz)) > 0.01;
       // Cancel fishing if player tries to move
       if (moving && this.fishingSvc.cancelFishingForSid(sid)) {
