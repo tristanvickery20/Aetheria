@@ -765,8 +765,8 @@ async function main() {
     console.log("[PASS] crafted construction kits, peer visibility, persisted door state and reconnect");
     // Network control regression using a disposable Fighter. No new account,
     // production spawn endpoint, direct client mode command or fake UI state.
-    const fighterRooms=[...rooms].filter(r=>r.state.players.get(r.sessionId)?.job==="fighter");
-    const priorOrc=fighterRooms.find(r=>r.state.players.get(r.sessionId)?.name===orcAccount.name);
+    const priorOrc=winner.account.characterId===orcAccount.characterId?returned:gatherers.find(g=>g.account.characterId===orcAccount.characterId)?.r;
+    assert.ok(priorOrc,"known Fighter fixture connection");
     if(priorOrc){const oldSid=priorOrc.sessionId;await priorOrc.leave();rooms.delete(priorOrc);await waitFor("fighter left before control fixture",()=>!second.state.players.has(oldSid));}
     const controlWolf=await waitFor("living hostile for controls",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0));
     const controlRow=await db.character.findUniqueOrThrow({where:{id:orcAccount.characterId}});
