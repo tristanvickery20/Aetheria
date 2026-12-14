@@ -39,3 +39,10 @@ describe("preferred weapon draw",()=>{
   expect(planDrakDrawWeapon(g)).toBeNull();
  });
 });
+
+ it("stows an off-hand item atomically for a two-handed preferred weapon",()=>{
+  const g={...emptyDrakGear(),slots:{main_hand:"wood_axe" as const,off_hand:"shield" as const},bag:{greatsword:1},preferredWeapon:"greatsword" as const};
+  const next=planDrakDrawWeapon(g);
+  expect(next).toMatchObject({revision:1,slots:{main_hand:"greatsword"},grip:"two",bag:{wood_axe:1,shield:1}});
+  expect(next?.slots.off_hand).toBeUndefined();
+ });

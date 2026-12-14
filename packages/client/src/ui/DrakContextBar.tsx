@@ -20,6 +20,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  const automatic:DrakBarMode=combat?"combat":"exploration";
  const [override,setOverride]=useState<DrakBarMode|null>(null);
  const [slots,setSlots]=useState(()=>loadQuickbar(id,gear));
+ const [busy,setBusy]=useState(false);
  const [placing,setPlacing]=useState<DrakItemId|null>(null);
  const [notice,setNotice]=useState("");
  const pending=useRef(false),foodRequest=useRef(""),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -33,7 +34,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  useEffect(()=>{
   const off=room.onMessage("drakFoodResult",v=>{
    if(!foodRequest.current||v?.requestId!==foodRequest.current)return;
-   foodRequest.current="";pending.current=false;if(timer.current)clearTimeout(timer.current);
+   foodRequest.current="";pending.current=false;setBusy(false);if(timer.current)clearTimeout(timer.current);
    setNotice(v.ok?"Hunger +"+Math.round(v.restored):String(v.reason??"Food unavailable"));
   });
   return()=>{off?.();if(timer.current)clearTimeout(timer.current);};
@@ -47,20 +48,20 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   if(action.kind==="place"){if(!combat&&owned)setPlacing(v=>v===itemId?null:itemId);return;}
   setPlacing(null);
   if(action.kind==="eat"){
-   if(!owned)return;pending.current=true;const requestId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);foodRequest.current=requestId;
-   timer.current=setTimeout(()=>{if(foodRequest.current===requestId){foodRequest.current="";pending.current=false;setNotice("Food result unavailable. Check inventory.");}},10000);
+   if(!owned)return;pending.current=true;setBusy(true);const requestId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);foodRequest.current=requestId;
+   timer.current=setTimeout(()=>{if(foodRequest.current===requestId){foodRequest.current="";pending.current=false;setBusy(false);setNotice("Food result unavailable. Check inventory.");}},10000);
    room.send("drakFood",{itemId,gearRevision:gear.revision,requestId});return;
   }
   const item=drakItem(itemId),slot=item?.kind==="shield"?"off_hand":"main_hand";
   if(!owned||gear.slots[slot]===itemId)return;
   if(combat&&item?.kind==="held"){setNotice("Tools are unavailable during combat.");return;}
-  pending.current=true;
+  pending.current=true;setBusy(true);
   try{
    const r=await fetch("/api/auth/characters/"+encodeURIComponent(id)+"/drak-gear",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({revision:gear.revision,command:{kind:"equip",slot,itemId}})});
    const d=await r.json(),next=readDrakGear(d.gear);
    if(next){const s=useStore.getState();s.setCharacters((s.characters??[]).map(c=>c.id===id&&(!c.drakGear||next.revision>=c.drakGear.revision)?{...c,drakGear:next}:c));}
    setNotice(r.ok?"Equipped "+(item?.name??itemId):String(d.error??"Equip unavailable"));
-  }catch{setNotice("Unable to equip item.");}finally{pending.current=false;}
+  }catch{setNotice("Unable to equip item.");}finally{pending.current=false;setBusy(false);}
  }
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
@@ -76,7 +77,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   {mode==="combat"?<Hotbar room={room}/>:<>
    <div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
-    return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
+    return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
    })}</div>
    <div className="drak-mode-switch"><button onClick={()=>room.send("drakRecovery","short")}>Short rest</button><button onClick={()=>room.send("drakRecovery","long")}>Long rest</button>{notice&&<span role="status">{notice}</span>}</div>
    {placing&&!combat&&!inventoryOpen&&<div className="drak-place-overlay drak-frame"><button onClick={()=>setPlacing(null)}>Cancel placement</button><DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id}/></div>}

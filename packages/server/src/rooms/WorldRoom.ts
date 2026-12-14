@@ -233,7 +233,7 @@ export class WorldRoom extends Room<WorldState> {
   private recordEngagement(p:Player,m:Monster){
     if(!p.drakRulesLevel||p.dead||m.dead||m.hp<=0||!drakCreature(m.kind)||isDrakResourceKind(m.kind))return;
     let targets=this.hostileEngagement.get(p);if(!targets){targets=new Set();this.hostileEngagement.set(p,targets);}targets.add(m.id);
-    if(!p.drakInCombat){p.drakInCombat=true;void this.drawCombatWeapon(p);}
+    if(!p.drakInCombat){p.drakInCombat=true;const held=readDrakGearJson(p.drakVisualGearJson);if(drakItem(held?.slots.main_hand)?.kind!=="weapon")void this.drawCombatWeapon(p);}
   }
   private async drawCombatWeapon(p:Player){
     const sid=p.id,cid=this.playerCharId.get(sid);if(!cid||this.drawingWeapon.has(p))return;
@@ -323,7 +323,7 @@ export class WorldRoom extends Room<WorldState> {
       if(text[reason])client?.send("drakRestFeedback",{text:text[reason]});
       client?.send("drakHarvestFeedback",{ok:false,reason});
     };
-    if(!p||!cid||!p.drakRulesLevel||p.dead||p.hp<=0||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||!this.checkRateLimit(sid,"drak-harvest",4,1000))return;
+    if(!p||!cid||!p.drakRulesLevel||p.dead||p.hp<=0||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||this.drawingWeapon.has(p)||!this.checkRateLimit(sid,"drak-harvest",4,1000))return;
     const node=drakResourceNode(this.state.mapId,id),m=this.state.monsters.get(id);
     const gear=readDrakGearJson(p.drakVisualGearJson);
     if(!node||!m||m.resourceRevision<0||!gear){feedback("unavailable");return;}
@@ -390,7 +390,7 @@ export class WorldRoom extends Room<WorldState> {
   private async performRangedAttack(sid:string,targetId:string,surge=false){
     const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
     const feedback=(reason:string)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",{reason});
-    if(!p||!cid||p.dead||p.drakRestKind||this.rangedPending.has(sid)||!this.checkRateLimit(sid,"drak-ranged",4,1000))return;
+    if(!p||!cid||p.dead||p.drakRestKind||this.rangedPending.has(sid)||this.drawingWeapon.has(p)||!this.checkRateLimit(sid,"drak-ranged",4,1000))return;
     const remaining=DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0));
     if(!surge&&remaining>0){feedback("action_recovering");return;}
     if(surge&&(p.drakActionSurgeSpent||remaining<=0)){feedback(p.drakActionSurgeSpent?"surge_spent":"surge_requires_recovery");return;}
@@ -418,7 +418,7 @@ export class WorldRoom extends Room<WorldState> {
   private async performWizardCast(client:Client,input:unknown){
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
     const feedback=(reason:string)=>client.send("drakCombatFeedback",{reason});
-    if(!p||!cid||!this.wizardContext(p)||p.dead||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||!this.checkRateLimit(sid,"drak-spell",4,1000))return;
+    if(!p||!cid||!this.wizardContext(p)||p.dead||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||this.drawingWeapon.has(p)||!this.checkRateLimit(sid,"drak-spell",4,1000))return;
     if(!input||typeof input!=="object"||Array.isArray(input)){feedback("invalid_command");return;}
     const command=input as Record<string,unknown>,targetId=command.targetId;
     if(typeof targetId!=="string"||targetId.length>128){feedback("invalid_target");return;}
@@ -2120,6 +2120,13 @@ export class WorldRoom extends Room<WorldState> {
       return; // no legacy damage/loot bypass on durable nodes
     }
     if(this.rangedPending.has(attackerId)||attacker&&this.drawingWeapon.has(attacker))return;
+    if(attacker?.drakRulesLevel&&resource&&!resource.dead&&resource.hp>0&&drakCreature(resource.kind)&&!attacker.dead&&!this.isStunned(attacker)&&!attacker.drakRestKind&&Math.hypot(attacker.pos.x-resource.pos.x,attacker.pos.z-resource.pos.z)<=2.5&&this.collisionSvc.hasRangedLineOfSight(attacker.pos.x,attacker.pos.z,resource.pos.x,resource.pos.z)){
+      // A deliberate close-range engagement draws the preferred weapon first.
+      // Never replay the attack automatically: the next input uses committed gear.
+      const gear=readDrakGearJson(attacker.drakVisualGearJson);
+      const held=drakItem(gear?.slots.main_hand);
+      if(!attacker.drakInCombat&&(held?.kind!=="weapon"||this.wizardContext(attacker))){this.recordEngagement(attacker,resource);return;}
+    }
     if(attacker)this.drakRest.cancel(attacker);
     const fighter=attacker&&this.fighterContext(attacker);
     if(fighter&&fighterWeaponRange(fighter.gear).ranged&&drakCreature(this.state.monsters.get(targetId)?.kind)){

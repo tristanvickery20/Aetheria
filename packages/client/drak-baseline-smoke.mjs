@@ -710,7 +710,7 @@ async function main() {
     let site;
     for(let ix=-18;ix<=18&&!site;ix++)for(let iz=-18;iz<=18&&!site;iz++){
       const ctx=drakBuildWorldContext(winner.account.characterId,"field",{x:ix*4,z:iz*4});
-      if(planDrakBuild({kind:"foundation",ix,iz},[],ctx).ok)site={ix,iz};
+      if(planDrakBuild({kind:"foundation",ix,iz},[],ctx).ok&&!Array.from(second.state.monsters.values()).some(m=>!m.dead&&m.resourceRevision<0&&Math.hypot(m.pos.x-ix*4,m.pos.z-iz*4)<25))site={ix,iz};
     }
     assert.ok(site,"no buildable authored site");
     const savedBuilder=await loadGear(craftPath,winner.account.token);
@@ -758,6 +758,28 @@ async function main() {
     returned.send("drakDoor",{id:door,open:true,revision:1});
     await waitFor("door reopened",()=>Array.from(second.state.structures).find(p=>p.id===door&&p.doorOpen===true&&p.revision===2));
     console.log("[PASS] crafted construction kits, peer visibility, persisted door state and reconnect");
+    // Network control regression using a disposable Fighter. No new account,
+    // production spawn endpoint, direct client mode command or fake UI state.
+    const fighterRooms=[...rooms].filter(r=>r.state.players.get(r.sessionId)?.job==="fighter");
+    const priorOrc=fighterRooms.find(r=>r.state.players.get(r.sessionId)?.name===orcAccount.name);
+    if(priorOrc){const oldSid=priorOrc.sessionId;await priorOrc.leave();rooms.delete(priorOrc);await waitFor("fighter left before control fixture",()=>!second.state.players.has(oldSid));}
+    const controlWolf=await waitFor("living hostile for controls",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0));
+    const controlRow=await db.character.findUniqueOrThrow({where:{id:orcAccount.characterId}});
+    const priorGear=JSON.parse(controlRow.drakGearJson);
+    // Isolated CI fixture gear. Preserve other bag entries; actual draw is a
+    // server transaction and must replicate to the observing peer.
+    const combatGear={...priorGear,grip:"one",slots:{...priorGear.slots,main_hand:"wood_axe"},preferredWeapon:"longsword",bag:{...priorGear.bag,longsword:1}};
+    delete combatGear.bag.wood_axe;
+    await db.character.update({where:{id:orcAccount.characterId},data:{posX:controlWolf.pos.x,posZ:controlWolf.pos.z,hp:controlRow.maxHp,drakGearJson:JSON.stringify(combatGear)}});
+    const controls=await connect(orcAccount,roomId);
+    const self=()=>controls.state.players.get(controls.sessionId);
+    const controlPath="/api/auth/characters/"+orcAccount.characterId+"/drak-gear";
+    await waitFor("authoritative combat entry and preferred weapon draw",()=>self()?.drakInCombat&&JSON.parse(self().drakVisualGearJson).slots.main_hand==="longsword");
+    await waitFor("peer sees combat and drawn weapon",()=>{const p=second.state.players.get(controls.sessionId);return p?.drakInCombat&&JSON.parse(p.drakVisualGearJson).slots.main_hand==="longsword";});
+    const drawn=await loadGear(controlPath,orcAccount.token);
+    assert.equal(drawn.revision,combatGear.revision+1);
+    assert.equal(drawn.bag.wood_axe,1);assert.equal(drawn.bag.longsword,undefined);
+    console.log("[PASS] real hostile engagement automatically draws saved preferred weapon and replicates combat mode");
 
 
   }finally{await db.$disconnect();}

@@ -60,7 +60,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      if (["INPUT","TEXTAREA","SELECT"].includes((e.target as HTMLElement)?.tagName)||useStore.getState().inventoryOpen) return;
       if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
       if(isWizard){const n=Number(e.code.match(/^Digit([1-7])$/)?.[1]);if(Number.isInteger(n)){e.preventDefault();if(n===4||n===5){const kind=n===4?"short":"long";room.send("drakRecovery",me?.drakRestKind===kind?"cancel":kind);}else castWizardSlot(n-1);}return;}
       if(me?.drakRulesLevel){if(e.code==="Digit6"&&targetId){e.preventDefault();room.send("attack",{targetId});return;}if(e.code==="Digit5"&&targetId){e.preventDefault();room.send("drakOffHand",targetId);return;}if(e.code==="Digit4"&&me.drakRulesLevel>=2&&targetId){e.preventDefault();room.send("drakActionSurge",targetId);return;}const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
