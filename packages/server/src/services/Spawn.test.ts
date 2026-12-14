@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Spawn } from "./Spawn";
-import { Monster, Player } from "@game/shared";
+import { Monster, Player, drakCreature, MONSTERS } from "@game/shared";
 
 describe("Spawn service unit tests", () => {
   const mockState = {
@@ -39,5 +39,13 @@ describe("Spawn service unit tests", () => {
     expect(m.kind).toBe("slime");
     expect(m.pos.x).toBe(10);
     expect(m.pos.z).toBe(20);
+    expect(m.maxHp).toBe(drakCreature("slime")?.hp);
+  });
+  it("keeps legacy gathering, passive and boss health unchanged",()=>{
+    for(const kind of ["tree_node","chicken","golem","spider","bat","wolf"] as const){
+      spawnSvc.spawnMonster(kind,0,0);
+      const m=Array.from(mockState.monsters.values()).at(-1)!;
+      expect(m.maxHp).toBe(drakCreature(kind)?.hp??MONSTERS[kind].hp);
+    }
   });
 });

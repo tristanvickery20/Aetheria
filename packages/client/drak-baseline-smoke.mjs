@@ -541,6 +541,19 @@ async function main() {
     assert.equal(dualRoom.state.players.get(dualRoom.sessionId).drakOffHandUntil,0);
     assert.ok(dualRoom.state.players.get(dualRoom.sessionId).drakBonusReadyAt>0);
     console.log("[PASS] real dual-wield main-hand prerequisite, off-hand bonus action and duplicate rejection");
+    const slime=await waitFor("migrated world slime",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="slime"&&!m.dead&&m.hp>0&&m.maxHp===9));
+    const slimeName="ci_"+tag+"_sl";
+    const slimeHero=await post("/api/auth/characters",{name:slimeName,job:"fighter",appearance:{race:"variant_human"}},archerAccount.token);
+    const slimeAccount={...archerAccount,name:slimeName,characterId:slimeHero.character.id};
+    await db.character.update({where:{id:slimeAccount.characterId},data:{posX:slime.pos.x,posZ:slime.pos.z}});
+    const slimeRoom=await connect(slimeAccount,roomId);
+    let slimeRoll;
+    slimeRoom.onMessage("drakCombatFeedback",m=>{if(m.kind==="attack")slimeRoll=m;});
+    const slimeTarget=await waitFor("live slime in melee reach",()=>{const p=position(slimeRoom);return Array.from(slimeRoom.state.monsters.values()).find(m=>m.kind==="slime"&&!m.dead&&m.hp>0&&distance(p,m.pos)<=2.5);});
+    slimeRoom.send("attack",{targetId:slimeTarget.id});
+    await waitFor("non-wolf d20 attack",()=>slimeRoll?.ac===10&&slimeRoll?.natural>=1&&slimeRoll?.natural<=20);
+    assert.ok(slimeRoll.damage<=9);
+    console.log("[PASS] migrated slime HP and real world non-wolf d20 attack");
 
   }finally{await db.$disconnect();}
 

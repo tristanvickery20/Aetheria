@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_MELEE_REACH,DRAK_WOLF,canTwoWeaponAttack,resolveFighterOffHand,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_MELEE_REACH,drakCreature,canTwoWeaponAttack,resolveFighterOffHand,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -125,9 +125,9 @@ export class Combat {
   handleAttack(attackerId: string, targetId: string) {
     const attacker = this.state.players.get(attackerId);
     if (!attacker || attacker.dead) return;
-    const wolf=this.state.monsters.get(targetId);
+    const enemy=this.state.monsters.get(targetId);
     const fighter=this.callbacks.fighterContext?.(attacker);
-    if(fighter&&wolf?.kind==="wolf"){this.handleFighterWolfAttack(attacker,wolf,fighter);return;}
+    if(fighter&&enemy&&drakCreature(enemy.kind)){this.handleFighterCreatureAttack(attacker,enemy,fighter);return;}
     const d = derived({ str: attacker.str, agi: attacker.agi, vit: attacker.vit, int: attacker.int, dex: attacker.dex, luk: attacker.luk }, attacker.level);
     const cooldown = GAME_CONFIG.ATTACK_COOLDOWN_MS * d.aspdMult;
     const now = Date.now();
@@ -180,10 +180,10 @@ export class Combat {
    * Validate before spending; the normal recovery clock is not extended. */
   handleActionSurge(sid:string,targetId:string):boolean{
     const attacker=this.state.players.get(sid),target=this.state.monsters.get(targetId);
-    if(!attacker||attacker.dead||attacker.hp<=0||!target||target.kind!=="wolf"||attacker.drakRestKind)return false;
+    if(!attacker||attacker.dead||attacker.hp<=0||!target||!drakCreature(target.kind)||attacker.drakRestKind)return false;
     const fighter=this.callbacks.fighterContext?.(attacker);
     if(!fighter||!fighterHasActionSurge(fighter.profile.level))return false;
-    return this.handleFighterWolfAttack(attacker,target,fighter,true);
+    return this.handleFighterCreatureAttack(attacker,target,fighter,true);
   }
 
   /** Plan only from an authenticated saved gear snapshot; the room must commit
@@ -192,7 +192,8 @@ export class Combat {
     const attacker=this.state.players.get(sid),target=this.state.monsters.get(targetId);
     const fighter=attacker&&this.callbacks.fighterContext?.(attacker);
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(sid,data);
-    if(!attacker||!target||target.kind!=="wolf"||!fighter||attacker.dead||attacker.hp<=0||target.dead||target.hp<=0||attacker.drakRestKind)return null;
+    const creature=target&&drakCreature(target.kind);
+    if(!attacker||!target||!creature||!fighter||attacker.dead||attacker.hp<=0||target.dead||target.hp<=0||attacker.drakRestKind)return null;
     if(fighter.gear.revision!==gear.revision||!fighterWeaponRange(gear).ranged)return null;
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return null;}
     const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
@@ -209,7 +210,7 @@ export class Combat {
     const planned:NonNullable<ReturnType<typeof resolveFighterWeapon>>[]=[];
     let hp=target.hp;
     for(let i=0;i<count&&hp>0;i++){
-      const roll=resolveFighterWeapon(fighter.profile,gear,DRAK_WOLF,distance,Math.random);
+      const roll=resolveFighterWeapon(fighter.profile,gear,creature,distance,Math.random);
       if(!roll)break;
       planned.push(roll);if(roll.hit)hp-=roll.damage;
     }
@@ -231,7 +232,7 @@ export class Combat {
         else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
         rolls.push({...result,damage});
       }
-      if(rolls.length)feedback({kind:"attack",...rolls[rolls.length-1],rolls,surge,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:surge?Math.max(0,DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0))):DRAK_BASIC_ATTACK_MS,weapon:gear.slots.main_hand,ammoSpent:planned.length});
+      if(rolls.length)feedback({kind:"attack",...rolls[rolls.length-1],rolls,surge,ac:creature.ac,targetHp:target.hp,remainingMs:surge?Math.max(0,DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0))):DRAK_BASIC_ATTACK_MS,weapon:gear.slots.main_hand,ammoSpent:planned.length});
       return true;
     }};
   }
@@ -242,28 +243,30 @@ export class Combat {
     const p=this.state.players.get(sid),target=this.state.monsters.get(targetId);
     const fighter=p&&this.callbacks.fighterContext?.(p);
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(sid,data);
-    if(!p||!target||!fighter||p.dead||p.hp<=0||p.drakRestKind||target.kind!=="wolf"||target.dead||target.hp<=0)return false;
+    const creature=target&&drakCreature(target.kind);
+    if(!p||!target||!fighter||!creature||p.dead||p.hp<=0||p.drakRestKind||target.dead||target.hp<=0)return false;
     if(this.isStunned(p)){feedback({reason:"stunned"});return false;}
     if(!canTwoWeaponAttack(fighter.gear)){feedback({reason:"offhand_equipment"});return false;}
     const now=Date.now(),window=this.offHandWindows.get(p);
     if(!window||window.revision!==fighter.gear.revision||window.attackAt!==this.lastAttack.get(sid)||now>=p.drakOffHandUntil){feedback({reason:"offhand_requires_attack"});return false;}
     if(now<p.drakBonusReadyAt){feedback({reason:"bonus_recovering"});return false;}
     if(Math.hypot(target.pos.x-p.pos.x,target.pos.z-p.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return false;}
-    const roll=resolveFighterOffHand(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
+    const roll=resolveFighterOffHand(fighter.profile,fighter.gear,creature,Math.random);
     if(!roll)return false;
     this.offHandWindows.delete(p);p.drakOffHandUntil=0;p.drakBonusReadyAt=now+DRAK_BASIC_ATTACK_MS;
     const damage=Math.min(roll.damage,target.hp);
     if(roll.hit)this.dealDamageToMonster(target,p,damage,roll.critical);
     else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
-    feedback({kind:"attack",...roll,damage,offHand:true,ac:DRAK_WOLF.ac,targetHp:target.hp,weapon:fighter.gear.slots.off_hand});
+    feedback({kind:"attack",...roll,damage,offHand:true,ac:creature.ac,targetHp:target.hp,weapon:fighter.gear.slots.off_hand});
     return true;
   }
 
-  private handleFighterWolfAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
+  private handleFighterCreatureAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
-    if(attacker.hp<=0||target.dead||target.hp<=0)return false;
+    const creature=drakCreature(target.kind);
+    if(!creature||attacker.hp<=0||target.dead||target.hp<=0)return false;
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return false;}
-    // Ranged wolf attacks must pass through the room's persisted ammo gate.
+    // Ranged migrated creature attacks must pass through the room's persisted ammo gate.
     if(fighterWeaponRange(fighter.gear).ranged){feedback({reason:"ammo_unavailable"});return false;}
     const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
     if(fighterWeaponAttackMode(fighter.gear,distance)===null){feedback({reason:"out_of_range"});return false;}
@@ -284,7 +287,7 @@ export class Combat {
     const count=fighterWeaponAttacksPerAction(fighter.profile.level,fighter.gear);
     const rolls=[];
     for(let i=0;i<count&&!target.dead&&target.hp>0;i++){
-      const result=resolveFighterWeapon(fighter.profile,fighter.gear,DRAK_WOLF,distance,Math.random);
+      const result=resolveFighterWeapon(fighter.profile,fighter.gear,creature,distance,Math.random);
       if(!result)break;
       const damage=Math.min(result.damage,target.hp);
       if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
@@ -293,7 +296,7 @@ export class Combat {
     }
     if(rolls.length){
       const last=rolls[rolls.length-1];
-      feedback({kind:"attack",...last,rolls,surge,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:surge?remaining:DRAK_BASIC_ATTACK_MS,weapon:fighter.gear.slots.main_hand??null});
+      feedback({kind:"attack",...last,rolls,surge,ac:creature.ac,targetHp:target.hp,remainingMs:surge?remaining:DRAK_BASIC_ATTACK_MS,weapon:fighter.gear.slots.main_hand??null});
     }
     return true;
   }
@@ -348,7 +351,7 @@ export class Combat {
     if (skill.aoeRadius) {
       for (const [, m] of this.state.monsters) {
         if (m.id === target.id || m.dead) continue;
-        if(m.kind==="wolf"&&this.callbacks.fighterContext?.(attacker))continue;
+        if(drakCreature(m.kind)&&this.callbacks.fighterContext?.(attacker))continue;
         if (Math.hypot(m.pos.x - target.pos.x, m.pos.z - target.pos.z) <= skill.aoeRadius) {
           this.dealDamageToMonster(m, attacker, Math.floor(dmg * 0.7));
           if (skill.status && (skill.status.chance ?? 1) > Math.random()) {
@@ -400,7 +403,8 @@ export class Combat {
         const mon = this.state.monsters.get(monsterId);
         if (!mon || !spawn) return;
         const md = MONSTERS[spawn.kind];
-        mon.hp = md.hp; mon.maxHp = md.hp; mon.dead = false;
+        const maxHp=drakCreature(spawn.kind)?mon.maxHp:md.hp;
+        mon.hp = maxHp; mon.maxHp = maxHp; mon.dead = false;
         mon.pos.x = spawn.x; mon.pos.z = spawn.z; mon.targetId = "";
         // Server-wide spawn toast for any boss-tier monster respawn.
         // (Dark Lord world-event spawn has its own broadcast in WorldRoom.)
@@ -493,7 +497,8 @@ export class Combat {
               const mon = this.state.monsters.get(monsterId2);
               if (!mon || !spawn) return;
               const md = MONSTERS[spawn.kind];
-              mon.hp = md.hp; mon.maxHp = md.hp; mon.dead = false;
+              const maxHp=drakCreature(spawn.kind)?mon.maxHp:md.hp;
+        mon.hp = maxHp; mon.maxHp = maxHp; mon.dead = false;
               mon.pos.x = spawn.x; mon.pos.z = spawn.z; mon.targetId = "";
               mon.statuses.clear();
             }, GAME_CONFIG.RESPAWN_MS);

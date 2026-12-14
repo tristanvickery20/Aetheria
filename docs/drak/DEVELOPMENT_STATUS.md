@@ -68,3 +68,6 @@ Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render
 
 ### Phase 12D — verification and acceptance handoff
 CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7f93473a930de8c853320a; deployment dep-dcfufr3ncjis73erf250 initiated. See FIGHTER_ACCEPTANCE.md for consolidated owner checks and remaining scope. Recommended next technical milestone: incremental creature/attack routing migration beyond wolves, before new classes; provisional, no additional lore or class choices. This documentation does not change the game.
+
+### Phase 13A — early enemy rules
+12D verified live as dep-dcfufr3ncjis73erf250. Migrated slime, bat and spider through the existing Fighter rules and consistent spawn/respawn HP registry; wolf unchanged. Added tests and real slime network check. 13A CI pending. Provisional stats, legacy nonwolf loot/XP retained; gathering, bosses, remaining creatures unchanged. See FIGHTER_ACCEPTANCE.md for owner checks; no grinding or forced choices. Next verify and deploy, then migrate remaining early-world hostiles and tighten legacy routes.

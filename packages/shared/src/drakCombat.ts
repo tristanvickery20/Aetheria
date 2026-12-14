@@ -111,6 +111,16 @@ export function resolveSecondWind(level:number,hp:number,maxHp:number,rng:Random
 
 /** Temporary wolf attack definition shared by the normal-world bridge. */
 export const DRAK_WOLF={ac:12,affinity:"normal" as const,bonus:3,dice:{count:1,sides:4},modifier:1,recoveryMs:6000};
+/** Provisional first-slice profiles. Preserve existing spawn/reward identity. */
+export const DRAK_CREATURES={
+ wolf:{...DRAK_WOLF,hp:11},
+ slime:{hp:9,ac:10,affinity:"normal",bonus:2,dice:{count:1,sides:4},modifier:0,recoveryMs:4000},
+ bat:{hp:7,ac:12,affinity:"normal",bonus:3,dice:{count:1,sides:4},modifier:0,recoveryMs:5000},
+ spider:{hp:16,ac:13,affinity:"normal",bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000},
+} as const;
+export function drakCreature(kind:unknown):typeof DRAK_CREATURES[keyof typeof DRAK_CREATURES]|null{
+ return typeof kind==="string"&&Object.hasOwn(DRAK_CREATURES,kind)?DRAK_CREATURES[kind as keyof typeof DRAK_CREATURES]:null;
+}
 
 /** V1 persists HP in the same Character.hp/maxHp fields, never a shadow HP pool.
  * Migration preserves the fraction of health remaining, rounding living heroes
@@ -129,7 +139,7 @@ export function restoreFighterHealth(profile:FighterProfileV1,saved:{hp:number;m
  * Keep danger proportional without importing the legacy 100+ damage scale.
  */
 export function drakEnemyAttack(kind:string,legacyAttack:number){
- if(kind==="wolf")return DRAK_WOLF;
+ const creature=drakCreature(kind);if(creature)return creature;
  if(legacyAttack<=5)return {bonus:2,dice:{count:1,sides:4},modifier:0,recoveryMs:4000};
  if(legacyAttack<=12)return {bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000};
  if(legacyAttack<=25)return {bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000};

@@ -1,5 +1,5 @@
 import {
-  Player, Monster, MonsterKind, MONSTERS
+  Player, Monster, MonsterKind, MONSTERS, drakCreature
 } from "@game/shared";
 
 export class Spawn {
@@ -42,7 +42,7 @@ export class Spawn {
     m.id = id; m.kind = kind;
     m.pos.x = x; m.pos.z = z;
     const hpMult = this.monsterHpMultiplier(kind);
-    const scaledHp = Math.floor(def.hp * hpMult);
+    const scaledHp = Math.floor((drakCreature(kind)?.hp??def.hp) * hpMult);
     m.hp = scaledHp; m.maxHp = scaledHp;
     this.state.monsters.set(id, m);
     this.monsterSpawn.set(id, { x, z, kind });

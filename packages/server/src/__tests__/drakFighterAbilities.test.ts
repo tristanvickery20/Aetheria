@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,drakCreature,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {DrakRest} from "../services/DrakRest.js";
 function setup(level:number,starter:string=DEFAULT_FIGHTER_STARTER){
@@ -104,6 +104,19 @@ describe("world Fighter attack actions",()=>{
   rest.secondWind(s.p);expect(s.p.drakSecondWindSpent).toBe(false);expect(s.p.hp).toBe(3);
   s.advance(DRAK_BASIC_ATTACK_MS);rest.secondWind(s.p);expect(s.p.drakSecondWindSpent).toBe(true);
   s.gear.slots.off_hand="shield";expect(resolveFighterOffHand(s.profile,s.gear,DRAK_WOLF,()=>.65)).toBeNull();
+ });
+ it("routes migrated creatures through their own AC and weapon rules",()=>{
+  for(const kind of ["slime","bat","spider"] as const){
+   const s=setup(2);s.m.kind=kind;s.combat.handleAttack(s.p.id,s.m.id);
+   expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({kind:"attack",ac:drakCreature(kind)?.ac,natural:14});
+   expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);
+   const ranged=setup(5,"fighter_archer");ranged.m.kind=kind;ranged.m.pos.x=8;
+   ranged.combat.handleAttack(ranged.p.id,ranged.m.id);expect(ranged.m.hp).toBe(100);
+   const plan=ranged.combat.prepareRangedAttack(ranged.p.id,ranged.m.id,ranged.gear)!;
+   expect(plan.qty).toBe(2);expect(plan.fire()).toBe(true);
+   expect(ranged.feedback.mock.calls.at(-1)?.[1]).toMatchObject({ranged:true,ac:drakCreature(kind)?.ac});
+  }
+  expect(drakCreature("tree_node")).toBeNull();expect(drakCreature("chicken")).toBeNull();expect(drakCreature("darklord")).toBeNull();
  });
  it("restores spent Surge even at full health and does not restore on interruption",()=>{
   const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;

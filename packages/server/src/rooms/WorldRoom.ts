@@ -38,7 +38,7 @@ import { prisma } from "../db.js";
 import {chooseFighterFeature,fighterFeatureHealth,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear,publishDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
-import {drakItem,fighterWeaponRange,spendFighterAmmo,DRAK_BASIC_ATTACK_MS,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
+import {drakItem,drakCreature,fighterWeaponRange,spendFighterAmmo,DRAK_BASIC_ATTACK_MS,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
 import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 import {DrakTrade,exchangeDrakTrade} from "../services/DrakTrade.js";
 import type {DrakTradeOffer} from "@game/shared";
@@ -1794,7 +1794,7 @@ export class WorldRoom extends Room<WorldState> {
     if(this.rangedPending.has(attackerId))return;
     if(attacker)this.drakRest.cancel(attacker);
     const fighter=attacker&&this.fighterContext(attacker);
-    if(fighter&&fighterWeaponRange(fighter.gear).ranged&&this.state.monsters.get(targetId)?.kind==="wolf"){
+    if(fighter&&fighterWeaponRange(fighter.gear).ranged&&drakCreature(this.state.monsters.get(targetId)?.kind)){
       void this.performRangedAttack(attackerId,targetId);return;
     }
     this.combatSvc.handleAttack(attackerId, targetId);
