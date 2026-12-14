@@ -39,6 +39,7 @@ export class Player extends Schema {
   @type("number") drakRulesLevel = 0; // zero = legacy character
   @type("number") drakArmorClass = 0;
   @type("boolean") drakSecondWindSpent = false;
+  @type("boolean") drakActionSurgeSpent = false;
   @type("number") drakHitDiceSpent = 0;
   @type("number") drakLongRestReadyAt = 0;
   @type("string") drakRestKind = "";
