@@ -8,7 +8,7 @@ import {
   plantStage,
   type NpcDef, type JobId,
   type WorldState, type Player, type Monster, type GroundItem, type PlantNode, type MapId,
-  parseAppearance, readDrakGearJson, cameraRelativeMove, drakItem,
+  parseAppearance, readDrakGearJson, cameraRelativeMove, drakItem, selectSceneEntities,
 } from "@game/shared";
 import { useStore } from "../store";
 import { useKeyboard } from "./useKeyboard";
@@ -93,7 +93,6 @@ const READY_FRAME_BUFFER = 10;
 
 function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => void }) {
   const [players, setPlayers] = useState<Player[]>([]);
-  const [monsters, setMonsters] = useState<Monster[]>([]);
   const [drops, setDrops] = useState<GroundItem[]>([]);
   const [plants, setPlants] = useState<PlantNode[]>([]);
   const [companions, setCompanions] = useState<any[]>([]);
@@ -224,18 +223,15 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   useEffect(() => {
     // re-render only on add/remove. Pos/hp updates happen via useFrame in each view.
     const refreshPlayers = () => setPlayers(Array.from(room.state.players.values()));
-    const refreshMonsters = () => setMonsters(Array.from(room.state.monsters.values()));
     const refreshDrops = () => setDrops(Array.from(room.state.drops.values()));
     const refreshPlants = () => setPlants(Array.from(room.state.plants.values()));
     const refreshCompanions = () => setCompanions(Array.from((room.state as any).companions?.values?.() ?? []));
     const refreshChests = () => { setChests(Array.from((room.state as any).chests?.values?.() ?? [])); setChestVersion((v) => v + 1); };
-    refreshPlayers(); refreshMonsters(); refreshDrops(); refreshPlants(); refreshCompanions(); refreshChests();
+    refreshPlayers(); refreshDrops(); refreshPlants(); refreshCompanions(); refreshChests();
     const $ = getStateCallbacks(room);
     const offs = [
       $(room.state).players.onAdd(refreshPlayers),
       $(room.state).players.onRemove(refreshPlayers),
-      $(room.state).monsters.onAdd(refreshMonsters),
-      $(room.state).monsters.onRemove(refreshMonsters),
       $(room.state).drops.onAdd(refreshDrops),
       $(room.state).drops.onRemove(refreshDrops),
       $(room.state).plants.onAdd(refreshPlants),
@@ -532,18 +528,9 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         />
       ))}
 
-      {monsters.map((m) => (
-        <MonsterView
-          key={m.id}
-          m={m}
-          mapId={room.state.mapId}
-          selected={targetId === m.id}
-          onClick={() => { setTarget(m.id); walkTarget.current = null; }}
-          onHoverIn={() => setCursor("sword")}
-          onHoverOut={() => setCursor("auto")}
-          attackPulses={attackPulses.current}
-        />
-      ))}
+      <NearbyMonsters key={room.sessionId} room={room} selectedId={targetId} attackPulses={attackPulses.current}
+        onSelect={id=>{setTarget(id);walkTarget.current=null;}}
+        onHoverIn={()=>setCursor("sword")} onHoverOut={()=>setCursor("auto")} />
 
       {drops.filter(g=>!g.drakOwnerSid||g.drakOwnerSid===sessionId).map((g) => (
         <DropView
@@ -2221,7 +2208,32 @@ function EmoteBubble({ pulses, playerId }: { pulses: Map<string, { emote: string
   );
 }
 
-const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;mapId:string; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
+const MonsterView = React.memo(/** Mount a limited batch of nearby entities each interval. Hidden meshes
+ * still run their child useFrame animations; keeping distant ones unmounted
+ * avoids that CPU cost and the huge synchronous add-patch/model build burst.
+ * Server state and combat/interaction targeting remain unchanged. */
+function NearbyMonsters({room,selectedId,attackPulses,onSelect,onHoverIn,onHoverOut}:{
+ room:Room<WorldState>;selectedId:string|null;attackPulses:Map<string,number>;onSelect:(id:string)=>void;onHoverIn:()=>void;onHoverOut:()=>void;
+}){
+ const [resident,setResident]=useState<Monster[]>([]);
+ const current=useRef<Monster[]>([]);
+ const selected=useRef(selectedId);
+ selected.current=selectedId;
+ const refresh=useCallback(()=>{
+   const me=room.state.players.get(room.sessionId);
+   if(!me)return;
+   const next=selectSceneEntities(room.state.monsters.values(),current.current,me.pos.x,me.pos.z,selected.current,6);
+   if(next===current.current)return;
+   current.current=next;setResident(next);
+ },[room]);
+ useEffect(()=>{refresh();const timer=window.setInterval(refresh,150);return()=>window.clearInterval(timer);},[refresh]);
+ useEffect(()=>{if(selectedId)refresh();},[selectedId,refresh]);
+ return <>{resident.map(m=><MonsterView key={m.id} m={m} mapId={room.state.mapId}
+    selected={selectedId===m.id} onClick={()=>onSelect(m.id)}
+    onHoverIn={onHoverIn} onHoverOut={onHoverOut} attackPulses={attackPulses}/>)}</>;
+}
+
+function MonsterView({ m, mapId,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;mapId:string; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
   const ref = useRef<THREE.Group>(null);
   const modelGroup = useRef<THREE.Group>(null);
   const billboardRef = useRef<THREE.Group>(null);
@@ -2245,6 +2257,9 @@ const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick
   // eliminates the pop-in entirely.
   useLayoutEffect(() => {
     if (ref.current) ref.current.position.set(m.pos.x, groundHeight(mapId,m.pos.x,m.pos.z), m.pos.z);
+    const d=(m.pos.x-sharedSelfPos.x)**2+(m.pos.z-sharedSelfPos.z)**2;
+    if(modelGroup.current)modelGroup.current.visible=selected||d<=MOB_MODEL_RADIUS*MOB_MODEL_RADIUS;
+    if(billboardRef.current)billboardRef.current.visible=selected||d<=MOB_BILLBOARD_RADIUS*MOB_BILLBOARD_RADIUS;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useFrame((_, dt) => {
