@@ -85,3 +85,6 @@ CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7
 
 ### Phase 14A — spellcasting kernel
 13C verified live dep-dcfv3kegekts73egogsg. Added shared deterministic spell planning, full caster slots, learned/prepared validation, action/target/armor/cover gating, cantrip scaling, attack/save/heal/missile resolution and concentration check helper. Tests added; exact CI pending. Wizard/Cleric creation still disabled; no live spell or save changes. Next persistent Wizard profile and world integration with existing combat/recovery path, then resource-gathering and Engram track per SURVIVAL_CRAFTING_BUILDING.md. Provisional rules, no user task.
+
+### Owner design clarification — fixed map and crafting disciplines
+Recorded fixed authored terrain/layout, renewable resources, no digging/terraforming, NPC recruitment not a major mechanic, and approval of specialized crafting benches. No runtime gameplay changes; existing spellcasting -> resource -> recipe -> crafting -> construction dependency order remains. Proposed node persistence/building exclusion and station catalog await implementation and tuning. No player saves touched.

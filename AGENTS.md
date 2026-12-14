@@ -32,3 +32,6 @@ Continue the agreed roadmap without redundant approvals. Diagnose and fix failed
 
 ## Core survival pillar (owner realignment 2026-12-14)
 Read docs/drak/SURVIVAL_CRAFTING_BUILDING.md before any gathering, crafting, building or taming work. Engram-like permanent recipe learning, resource harvesting, actual crafted building kits and snap-based persistent construction are core slice requirements, not optional decoration. Consolidate on existing authoritative Drak inventory, character progression, ownership and world services; do not trust client bench tiers or mutate shared recipe unlock flags. Preserve existing house/pet/gear saves. Do not push crafting/building behind all class/content expansion. Use dependency order and tests specified in the brief, keep tuning provisional and request only real design decisions. No extra budget or fabricated features.
+
+## Fixed-world and station constraints (2026-12-14)
+Do not regenerate authored geography or add digging/terraforming. Keep fixed map manifests and renewable resource state separate. Do not turn NPCs into a recruitment/worker management system; exceptions need owner approval. Specialized functional crafting benches are a core requirement, with server-validated station access and recipe rules. Preserve prior scope and staged delivery; see master design section 18 and SURVIVAL_CRAFTING_BUILDING.md.
