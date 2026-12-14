@@ -12,15 +12,17 @@ export function FrameProbe({readout}:{readout:PerformanceReadout}){
  const frames=useRef<number[]>([]),last=useRef(0),elapsed=useRef(0);
  useEffect(()=>{readout.current=null;return()=>{readout.current=null;};},[readout]);
  useFrame(({gl})=>{
-  const now=performance.now(),dt=now-last.current;last.current=now;
-  if(!dt||dt<0||document.hidden)return;
+  const now=performance.now(),previous=last.current;last.current=now;
+  if(!previous||document.hidden)return;
+  const dt=now-previous;
+  if(dt<=0)return;
   frames.current.push(dt);elapsed.current+=dt;
   if(elapsed.current<4000)return;
   const arr=frames.current.sort((a,b)=>a-b);
   readout.current={fps:Math.round(arr.length*1000/elapsed.current),p95:Math.round(arr[Math.floor((arr.length-1)*.95)]),max:Math.round(arr[arr.length-1]),stalls:arr.filter(v=>v>=50).length,calls:gl.info.render.calls,triangles:gl.info.render.triangles};
   frames.current=[];elapsed.current=0;
  });
- useEffect(()=>{const reset=()=>{last.current=performance.now();frames.current=[];elapsed.current=0;readout.current=null;};document.addEventListener("visibilitychange",reset);reset();return()=>document.removeEventListener("visibilitychange",reset);},[readout]);
+ useEffect(()=>{const reset=()=>{last.current=0;frames.current=[];elapsed.current=0;readout.current=null;};document.addEventListener("visibilitychange",reset);reset();return()=>document.removeEventListener("visibilitychange",reset);},[readout]);
  return null;
 }
 export function DrakPerformance({room,readout}:{room:Room<WorldState>;readout:PerformanceReadout}){
