@@ -21,6 +21,11 @@ describe("Drak spell foundation",()=>{
   expect(readSpellResources(wizard(),{...resources,known:["fire_bolt","fire_bolt"]})).toBeNull();
   expect(readSpellResources(wizard(),{...resources,prepared:["fire_bolt"]})).toBeNull();
   expect(readSpellResources(wizard(),{...resources,spent:[3,0,0]})).toBeNull();
+  for(const invalid of ["__proto__","constructor","not_a_spell",null,7,{}]){
+   expect(readSpellResources(wizard(),{...resources,known:[invalid]})).toBeNull();
+   expect(readSpellResources(wizard(),{...resources,prepared:[invalid]})).toBeNull();
+  }
+  expect(readSpellResources(wizard(),resources)).toEqual(resources);
  });
  it("casts a cantrip without spending slots, scales dice at level five, and respects a natural one",()=>{
   const a=planSpellCast(wizard(5),resources,cast("fire_bolt"),target,ctx,()=>.5);

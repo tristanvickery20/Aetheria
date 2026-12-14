@@ -38,11 +38,15 @@ export function readSpellResources(caster:SpellCaster,input:unknown):SpellResour
  !Array.isArray(s.spent)||s.spent.length!==3||!s.spent.every((v,i)=>Number.isSafeInteger(v)&&v>=0&&v<=max[i])||
  !Array.isArray(s.known)||!Array.isArray(s.prepared)||s.known.length>Object.keys(DRAK_SPELLS).length||s.prepared.length>Object.keys(DRAK_SPELLS).length)return null;
  if(new Set(s.known).size!==s.known.length||new Set(s.prepared).size!==s.prepared.length)return null;
- if(!s.known.every(id=>drakSpell(id)&&belongs(id,caster.classId)))return null;
- if(s.known.filter(id=>DRAK_SPELLS[id].level===0).length>(caster.level>=4?4:3))return null;
- if(!s.prepared.every(id=>s.known.includes(id)&&DRAK_SPELLS[id].level>0))return null;
+ // Array.isArray narrows readonly arrays to any[] in TypeScript. Check
+ // untrusted entries explicitly, then retain the validated spell-id type.
+ const isSpellId=(id:unknown):id is DrakSpellId=>typeof id==="string"&&Object.hasOwn(DRAK_SPELLS,id);
+ const known:readonly unknown[]=s.known,prepared:readonly unknown[]=s.prepared;
+ if(!known.every((id):id is DrakSpellId=>isSpellId(id)&&belongs(id,caster.classId)))return null;
+ if(known.filter(id=>DRAK_SPELLS[id].level===0).length>(caster.level>=4?4:3))return null;
+ if(!prepared.every((id):id is DrakSpellId=>isSpellId(id)&&known.includes(id)&&DRAK_SPELLS[id].level>0))return null;
  if(s.prepared.length>Math.max(1,caster.level+abilityModifier(caster.scores[ability])))return null;
- return {version:1,revision:s.revision,spent:[...s.spent] as [number,number,number],known:[...s.known],prepared:[...s.prepared]};
+ return {version:1,revision:s.revision,spent:[...s.spent] as [number,number,number],known:[...known],prepared:[...prepared]};
 }
 export function restoreFullCasterSlots(caster:SpellCaster,resources:SpellResources,rest:"short"|"long"):SpellResources|null{
  const s=readSpellResources(caster,resources);if(!s)return null;
