@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Canvas} from "@react-three/fiber";
 import {OrbitControls} from "@react-three/drei";
-import {ABILITIES,abilityModifier,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
+import {ABILITIES,abilityModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
 import {SavedHeroModel} from "../scene/models/SavedHeroModel";
 import {type CharacterSummary} from "../store";
 import "./DrakInventory.css";
@@ -20,7 +20,7 @@ function ItemArt({id}:{id?:DrakItemId}){
  {kind==="weapon"?(item.mode==="ranged"?<><path d="M8 6Q35 20 8 34L15 20Z"/><path d="M5 20H35M30 16L35 20L30 24"/></>:<><path d="M8 32L29 7L36 4L33 12L12 34Z" fill="#908b82"/><path d="M7 23L17 33M5 35L9 31"/></>):kind==="armor"?<><path d="M12 5L17 8H23L28 5L35 12L29 21L26 17L28 35H12L14 17L11 21L5 12Z" fill="#514b43"/><path d="M17 8L20 15L23 8M14 24H26"/></>:kind==="shield"?<><path d="M8 7L20 3L32 7V20Q31 30 20 36Q9 30 8 20Z" fill="#534332"/><path d="M20 7V31M12 14H28"/></>:kind==="supply"?<><path d="M8 11H32V34H8Z" fill="#514b43"/><path d="M14 11V6H26V11M8 17H32M18 17V23H22V17"/></>:<><path d="M12 7H28L32 17L27 34H13L8 17Z" fill="#514b43"/><path d="M8 17H32"/></>}
  </svg>;
 }
-export default function DrakInventory({character,token,gold,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
+export default function DrakInventory({character,token,gold,progress,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;progress?:{level:number;xp:number};onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
  const [gear,setGear]=useState<GearStateV1>(character.drakGear!);
  const revision=useRef(gear.revision);
  const [selected,setSelected]=useState<DrakItemId|null>(null);
@@ -33,7 +33,8 @@ export default function DrakInventory({character,token,gold,onClose,onUpdate,onL
  const [error,setError]=useState("");
  const endpoint="/api/auth/characters/"+encodeURIComponent(character.id)+"/drak-gear";
  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
- const profile=character.drakProfile!;
+ const profile={...character.drakProfile!,level:progress?.level??character.drakProfile!.level};
+ const xp=progress?.xp??character.exp??0,xpProgress=drakXpProgress(xp,profile.level);
  const ap=parseAppearance(character.appearance);
  function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
@@ -64,7 +65,7 @@ export default function DrakInventory({character,token,gold,onClose,onUpdate,onL
   <p className="di-notice">Saved Drak equipment and wolf loot · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
   <div className="di-layout">
    <section className="di-panel di-sheet">
-    <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · Fighter</p><p>Level {profile.level} · Draft rules</p>
+    <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · Fighter</p><p>Level {profile.level} · {xpProgress.atCap?"Preview level cap":xp+" / "+xpProgress.next+" total XP"}</p><progress aria-label="Level experience" value={xpProgress.fraction} max={1} style={{width:"100%",accentColor:"#b59353"}}/>
     <div className="di-attributes">{ABILITIES.map(a=><div key={a}><small>{a.toUpperCase()}</small><strong>{profile.scores[a]}</strong><span>{signed(abilityModifier(profile.scores[a]))}</span></div>)}</div>
     <div className="di-statline"><div>AC<strong>{armor.ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(deriveFighterProfile(profile).proficiency)}</strong></div></div>
     <h2>Equipment properties</h2><p>{armor.trained?"Armor proficiency met":"Armor not proficient"}</p><p>{armor.stealthDisadvantage?"Armor imposes stealth disadvantage":"No armor stealth penalty"}</p><p>{armor.strengthRequirementMet?"Strength requirement met":"Strength requirement not met"}</p><p>{canTwoWeaponAttack(gear)?"Eligible for two-weapon attack":"Standard weapon loadout"}</p>
