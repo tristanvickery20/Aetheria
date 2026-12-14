@@ -61,6 +61,7 @@ import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
 import {commitDrakFood} from "../services/DrakFood.js";
+import {planDrakDrawWeapon} from "@game/shared";
 import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
 import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,drakFixtureNearby,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
@@ -164,7 +165,7 @@ export class WorldRoom extends Room<WorldState> {
     const fail=(reason:string)=>client.send("drakBuildResult",{requestId,ok:false,reason});
     if(!p||!cid||!cmd||!requestId)return fail("invalid");
     if(!this.checkRateLimit(sid,"drak-place",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
-    const current=()=>this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    const current=()=>!p.drakInCombat&&this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
     if(!current())return fail("unavailable");
     this.rangedPending.add(sid);
     try{
@@ -226,6 +227,45 @@ export class WorldRoom extends Room<WorldState> {
       });
     }catch(e){console.error("[Drak door]",e);fail("unavailable");}
     finally{this.rangedPending.delete(sid);}
+  }
+  private hostileEngagement=new WeakMap<Player,Set<string>>();
+  private drawingWeapon=new WeakSet<Player>();
+  private recordEngagement(p:Player,m:Monster){
+    if(!p.drakRulesLevel||p.dead||m.dead||m.hp<=0||!drakCreature(m.kind)||isDrakResourceKind(m.kind))return;
+    let targets=this.hostileEngagement.get(p);if(!targets){targets=new Set();this.hostileEngagement.set(p,targets);}targets.add(m.id);
+    if(!p.drakInCombat){p.drakInCombat=true;void this.drawCombatWeapon(p);}
+  }
+  private async drawCombatWeapon(p:Player){
+    const sid=p.id,cid=this.playerCharId.get(sid);if(!cid||this.drawingWeapon.has(p))return;
+    this.drawingWeapon.add(p);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&p.drakInCombat&&!p.dead&&p.hp>0&&!this.wizardDeparting.has(p);
+        if(!current())return;
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakGearJson:true,job:true,drakHealthVersion:true}});
+        const gear=readDrakGearJson(row?.drakGearJson);
+        if(!row||row.drakHealthVersion!==1||!gear||!current())return;
+        const next=planDrakDrawWeapon(gear);if(!next)return;
+        const saved=await prisma.character.updateMany({where:{id:cid,...row},data:{drakGearJson:JSON.stringify(next)}});
+        if(saved.count===1){publishDrakGear(cid,next);this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Combat weapon drawn."});}
+        else this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Equipment changed; draw your weapon manually."});
+      });
+    }catch(e){console.error("[Drak combat draw]",e);}
+    finally{this.drawingWeapon.delete(p);}
+  }
+  private refreshDrakCombat(){
+    for(const m of this.state.monsters.values()){
+      if(!m.dead&&m.hp>0&&m.targetId&&drakCreature(m.kind)&&!isDrakResourceKind(m.kind)){
+        const p=this.state.players.get(m.targetId);if(p)this.recordEngagement(p,m);
+      }
+    }
+    for(const p of this.state.players.values()){
+      if(!p.drakRulesLevel)continue;
+      const targets=this.hostileEngagement.get(p);
+      if(targets)for(const id of targets){const m=this.state.monsters.get(id);if(!m||m.dead||m.hp<=0||Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>24)targets.delete(id);}
+      if((p.dead||p.hp<=0||!targets?.size)&&p.drakInCombat)p.drakInCombat=false;
+      if(p.dead)targets?.clear();
+    }
   }
   private async performDrakFood(client:Client,input:unknown){
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
@@ -571,7 +611,8 @@ export class WorldRoom extends Room<WorldState> {
         fighterContext:p=>this.fighterContext(p),
         wizardContext:p=>this.wizardContext(p),
         rangedLineOfSight:(a,b)=>this.collisionSvc.hasRangedLineOfSight(a.pos.x,a.pos.z,b.pos.x,b.pos.z),
-        sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data)
+        sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data),
+        engaged:(p,m)=>this.recordEngagement(p,m)
       }
     );
 
@@ -2078,7 +2119,7 @@ export class WorldRoom extends Room<WorldState> {
       if(attacker?.drakRulesLevel)void this.performHarvest(attackerId,targetId);
       return; // no legacy damage/loot bypass on durable nodes
     }
-    if(this.rangedPending.has(attackerId))return;
+    if(this.rangedPending.has(attackerId)||attacker&&this.drawingWeapon.has(attacker))return;
     if(attacker)this.drakRest.cancel(attacker);
     const fighter=attacker&&this.fighterContext(attacker);
     if(fighter&&fighterWeaponRange(fighter.gear).ranged&&drakCreature(this.state.monsters.get(targetId)?.kind)){
@@ -2742,6 +2783,7 @@ export class WorldRoom extends Room<WorldState> {
       (e) => this.isStunned(e),
       (e) => this.speedMultOf(e)
     );
+    this.refreshDrakCombat();
     for(const p of this.state.players.values())if(p.drakRestKind)this.drakRest.tick(p,now);
   }
 

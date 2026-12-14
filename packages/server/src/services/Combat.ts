@@ -64,6 +64,7 @@ export class Combat {
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
       wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
       sendCombatFeedback?:(sid:string,data:Record<string,unknown>)=>void;
+      engaged?:(p:Player,m:Monster)=>void;
       rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
     }
   ) {}
@@ -228,6 +229,7 @@ export class Combat {
       // A committed shot is spent even if a peer kills the target or the
       // shooter disconnects before the asynchronous database write returns.
       if(this.state.players.get(sid)!==attacker||attacker.dead||attacker.hp<=0||this.state.monsters.get(targetId)!==target||target.dead||target.hp<=0)return false;
+      this.callbacks.engaged?.(attacker,target);
       const rolls=[];
       for(const result of planned){
         if(target.dead||target.hp<=0)break;
@@ -268,6 +270,7 @@ export class Combat {
       if(this.state.players.get(sid)!==p)return false;
       this.lastAttack.set(sid,Date.now());
       if(p.dead||p.hp<=0||this.state.monsters.get(targetId)!==target||target.dead||target.hp<=0)return false;
+      this.callbacks.engaged?.(p,target);
       const damage=Math.min(plan.damage,target.hp);
       // Visual cue only after durable cast commit. Reuse the existing
       // projectile pool and cast-pulse path, not another simulation.
@@ -295,6 +298,7 @@ export class Combat {
     if(Math.hypot(target.pos.x-p.pos.x,target.pos.z-p.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return false;}
     const roll=resolveFighterOffHand(fighter.profile,fighter.gear,creature,Math.random);
     if(!roll)return false;
+    this.callbacks.engaged?.(p,target);
     this.offHandWindows.delete(p);p.drakOffHandUntil=0;p.drakBonusReadyAt=now+DRAK_BASIC_ATTACK_MS;
     const damage=Math.min(roll.damage,target.hp);
     if(roll.hit)this.dealDamageToMonster(target,p,damage,roll.critical);
@@ -326,6 +330,7 @@ export class Combat {
         attacker.drakOffHandUntil=now+DRAK_BASIC_ATTACK_MS;
       }
     }
+    this.callbacks.engaged?.(attacker,target);
     const count=fighterWeaponAttacksPerAction(fighter.profile.level,fighter.gear);
     const rolls=[];
     for(let i=0;i<count&&!target.dead&&target.hp>0;i++){

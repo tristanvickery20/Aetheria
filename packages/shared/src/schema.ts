@@ -37,6 +37,7 @@ export class Player extends Schema {
   @type([ItemStack]) inventory = new ArraySchema<ItemStack>();
   @type("string") appearance = "{}"; // JSON-encoded Appearance (see shared/appearance.ts)
   @type("number") drakRulesLevel = 0; // zero = legacy character
+  @type("boolean") drakInCombat = false; // authoritative presentation signal; not persisted
   @type("number") drakArmorClass = 0;
   @type("boolean") drakSecondWindSpent = false;
   @type("boolean") drakActionSurgeSpent = false;

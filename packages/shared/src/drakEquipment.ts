@@ -89,7 +89,7 @@ export function weaponTrained(classId:DrakClassId,id:DrakItemId):boolean{
  const item=drakItem(id),t=DRAK_CLASS_TRAINING[classId];
  return !!t&&item?.kind==="weapon"&&(t.weapons.includes(item.category)||t.extra.includes(id));
 }
-export type GearStateV1={version:1;revision:number;bag:Partial<Record<DrakItemId,number>>;slots:Partial<Record<DrakEquipmentSlot,DrakItemId>>;grip:"one"|"two"};
+export type GearStateV1={version:1;revision:number;bag:Partial<Record<DrakItemId,number>>;slots:Partial<Record<DrakEquipmentSlot,DrakItemId>>;grip:"one"|"two";preferredWeapon?:DrakItemId};
 export const emptyDrakGear=():GearStateV1=>({version:1,revision:0,bag:{},slots:{},grip:"one"});
 function canOccupy(item:DrakItemDef,slot:DrakEquipmentSlot){
  return item.kind==="weapon"?slot==="main_hand"||(slot==="off_hand"&&!item.properties.includes("two_handed")):item.kind==="armor"?slot==="chest":item.slots.includes(slot);
@@ -112,9 +112,10 @@ export function readDrakGear(value:unknown):GearStateV1|null{
  const main=drakItem(slots.main_hand);
  if(v.grip==="two"&&(slots.off_hand||main?.kind!=="weapon"||!main.properties.some(p=>p==="two_handed"||p==="versatile")))return null;
  if(main?.kind==="weapon"&&main.properties.includes("two_handed")&&v.grip!=="two")return null;
- return {version:1,revision:v.revision,bag,slots,grip:v.grip};
+ if(v.preferredWeapon!==undefined&&drakItem(v.preferredWeapon)?.kind!=="weapon")return null;
+ return {version:1,revision:v.revision,bag,slots,grip:v.grip,...(v.preferredWeapon?{preferredWeapon:v.preferredWeapon}:{})};
 }
-export type GearCommand={kind:"equip";slot:DrakEquipmentSlot;itemId:DrakItemId}|{kind:"unequip";slot:DrakEquipmentSlot}|{kind:"grip";grip:"one"|"two"};
+export type GearCommand={kind:"prefer_weapon";itemId:DrakItemId}|{kind:"equip";slot:DrakEquipmentSlot;itemId:DrakItemId}|{kind:"unequip";slot:DrakEquipmentSlot}|{kind:"grip";grip:"one"|"two"};
 export type GearResult={ok:true;state:GearStateV1}|{ok:false;reason:"invalid_state"|"stale_revision"|"invalid_command"|"not_owned"|"invalid_slot"|"hands_occupied"|"invalid_grip"|"capacity"};
 /** Server must compare-and-swap revision and persist the returned state atomically.
  * No item grant is exposed by this client-command reducer. Equipped items leave the bag.
@@ -126,7 +127,10 @@ export function changeDrakGear(current:GearStateV1,expectedRevision:number,comma
  if(!command||typeof command!=="object")return {ok:false,reason:"invalid_command"};
  const c=command as GearCommand;
  const oldRevision=s.revision;
- if(c.kind==="grip"){
+ if(c.kind==="prefer_weapon"){
+  if(drakItem(c.itemId)?.kind!=="weapon"||(!(s.bag[c.itemId]??0)&&s.slots.main_hand!==c.itemId))return {ok:false,reason:"not_owned"};
+  s.preferredWeapon=c.itemId;
+ }else if(c.kind==="grip"){
   const main=drakItem(s.slots.main_hand);
   if(c.grip!=="one"&&c.grip!=="two")return {ok:false,reason:"invalid_grip"};
   if(c.grip==="two"&&s.slots.off_hand)return {ok:false,reason:"hands_occupied"};
@@ -146,10 +150,14 @@ export function changeDrakGear(current:GearStateV1,expectedRevision:number,comma
     const n=s.bag[c.itemId]!-1;
     if(n)s.bag[c.itemId]=n;else delete s.bag[c.itemId];
     s.slots[c.slot]=c.itemId;
-    if(c.slot==="main_hand")s.grip=two?"two":"one";
+    if(c.slot==="main_hand"){
+     s.grip=two?"two":"one";
+     if(item.kind==="weapon")s.preferredWeapon=c.itemId;
+     else if(!s.preferredWeapon&&previous&&drakItem(previous)?.kind==="weapon")s.preferredWeapon=previous;
+    }
   }else{
     delete s.slots[c.slot];
-    if(c.slot==="main_hand")s.grip="one";
+    if(c.slot==="main_hand"){s.grip="one";if(!s.preferredWeapon&&previous&&drakItem(previous)?.kind==="weapon")s.preferredWeapon=previous;}
   }
   if(previous){const n=(s.bag[previous]??0)+1;if(n>1000000)return {ok:false,reason:"capacity"};s.bag[previous]=n;}
  }else return {ok:false,reason:"invalid_command"};
