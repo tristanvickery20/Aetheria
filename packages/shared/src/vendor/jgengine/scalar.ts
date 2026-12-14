@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 JGengine authors
 // Source: https://github.com/Noisemaker111/jgengine/blob/9fac6f418af35cafea82685d5e8a794d53c2332f/packages/core/src/math/scalar.ts
-// Vendored implementation; attribution header added.
+// Modified for Tales of Drak: local ESM re-export.
 // See docs/third-party/jgengine/LICENSE and NOTICE.
 // @skill jgengine-world
-export { lerp, clamp01, smoothstep } from "../anim/easing";
+export { lerp, clamp01, smoothstep } from "./easing.js";
 
 /**
  * Length of the vector (x, y) as `sqrt(x*x + y*y)`. `Math.hypot` is not required to round exactly and
