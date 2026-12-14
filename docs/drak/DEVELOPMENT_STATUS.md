@@ -88,3 +88,6 @@ CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7
 
 ### Owner design clarification — fixed map and crafting disciplines
 Recorded fixed authored terrain/layout, renewable resources, no digging/terraforming, NPC recruitment not a major mechanic, and approval of specialized crafting benches. No runtime gameplay changes; existing spellcasting -> resource -> recipe -> crafting -> construction dependency order remains. Proposed node persistence/building exclusion and station catalog await implementation and tuning. No player saves touched.
+
+### Owner roadmap clarification — staged donor acquisition
+Added milestone-by-milestone donor matrix, pinned research inventory and required license/compatibility/test/attribution record in OPEN_SOURCE_REUSE.md; linked master design, survival roadmap and AGENTS. Owner requires evaluation of eligible donor features at the related implementation stage, not a new engine or an extra milestone. No code or assets imported, no dependencies installed, no gameplay/save changes. Current resumption remains Phase 14A exact gameplay verification and first caster, followed by R2–R7 dependency order. Wildwire game-specific copying remains license-gated; unverified repos excluded until permission confirmed. No owner action.
