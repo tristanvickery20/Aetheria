@@ -2,6 +2,7 @@ import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
   caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_MELEE_REACH,drakCreature,canTwoWeaponAttack,resolveFighterOffHand,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
+import {planWizardCast,type WizardProfileV1,type SpellCast,type RandomSource} from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
 // Keys are CaveDef.id from shared/biomes.ts.
@@ -233,6 +234,40 @@ export class Combat {
         rolls.push({...result,damage});
       }
       if(rolls.length)feedback({kind:"attack",...rolls[rolls.length-1],rolls,surge,ac:creature.ac,targetHp:target.hp,remainingMs:surge?Math.max(0,DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0))):DRAK_BASIC_ATTACK_MS,weapon:gear.slots.main_hand,ammoSpent:planned.length});
+      return true;
+    }};
+  }
+
+  /** Plan a Wizard spell against the actual room Monster. The caller must
+   * hold the same per-character write queue as saves, gear and rest, commit
+   * the profile CAS, update its live profile, then invoke fire once.
+   * No network message is enabled until Wizard lifecycle integration. */
+  prepareWizardAttack(sid:string,targetId:string,profile:WizardProfileV1,gear:GearStateV1,command:SpellCast,rng:RandomSource=Math.random){
+    const p=this.state.players.get(sid),target=this.state.monsters.get(targetId);
+    const creature=target&&drakCreature(target.kind);
+    if(!p||p.job!=="wizard"||!target||!creature||target.dead||target.hp<=0)return {ok:false as const,reason:"invalid_target"};
+    const now=Date.now(),distance=Math.hypot(p.pos.x-target.pos.x,p.pos.z-target.pos.z);
+    // Neutral provisional DEX saves until creature ability-score profiles are
+    // authored; do not repurpose the monster's weapon attack bonus as a save.
+    const plan=planWizardCast(profile,gear,command,{relation:"enemy",hp:target.hp,maxHp:target.maxHp,ac:creature.ac,saveModifier:0,affinity:creature.affinity},{
+      now,actionReadyAt:(this.lastAttack.get(sid)??0)+DRAK_BASIC_ATTACK_MS,
+      casterAlive:!p.dead&&p.hp>0,incapacitated:this.isStunned(p),resting:!!p.drakRestKind,
+      distance,lineOfSight:this.callbacks.rangedLineOfSight?.(p,target)===true,
+      attackMode:distance<=DRAK_MELEE_REACH?"disadvantage":"normal",saveMode:"normal"
+    },rng);
+    if(!plan.ok)return plan;
+    let fired=false;
+    return {ok:true as const,profile:plan.profile,fire:()=>{
+      if(fired)return false;fired=true;
+      // A committed cast is spent even if the target disappears before the
+      // durable write returns. Never repeat rolls or resurrect a dead target.
+      if(this.state.players.get(sid)!==p)return false;
+      this.lastAttack.set(sid,Date.now());
+      if(p.dead||p.hp<=0||this.state.monsters.get(targetId)!==target||target.dead||target.hp<=0)return false;
+      const damage=Math.min(plan.damage,target.hp);
+      if(damage>0)this.dealDamageToMonster(target,p,damage,!!plan.roll?.critical);
+      else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
+      this.callbacks.sendCombatFeedback?.(sid,{kind:"spell",spellId:plan.spellId,damage,targetHp:target.hp,roll:plan.roll,remainingMs:DRAK_BASIC_ATTACK_MS});
       return true;
     }};
   }
