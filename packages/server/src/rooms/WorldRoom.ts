@@ -60,6 +60,7 @@ import { DrakRest } from "../services/DrakRest.js";
 import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
+import {commitDrakFood} from "../services/DrakFood.js";
 import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
 import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,drakFixtureNearby,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
@@ -224,6 +225,29 @@ export class WorldRoom extends Room<WorldState> {
         client.send("drakDoorResult",{ok:true,id,open:result.piece.doorOpen,revision:result.piece.revision});
       });
     }catch(e){console.error("[Drak door]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performDrakFood(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakFoodResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId||typeof cmd.itemId!=="string"||cmd.itemId.length>80)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-food",2,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakFood(cid,cmd,()=>current()?p.hunger:null);
+        if(!result.ok){fail(result.reason);return;}
+        // Survival decay can continue during the DB write. Add the committed
+        // delta instead of rolling the live meter back to an older snapshot.
+        p.hunger=Math.min(100,Math.max(0,p.hunger+result.restored));
+        client.send("drakFoodResult",{requestId,ok:true,hunger:p.hunger,restored:result.restored,gearRevision:result.gear.revision});
+        client.send("drakRestFeedback",{text:"Ate "+(drakItem(cmd.itemId)?.name??"food")+" · Hunger +"+Math.round(result.restored)});
+      });
+    }catch(e){console.error("[Drak food]",e);fail("unavailable");}
     finally{this.rangedPending.delete(sid);}
   }
   private async performDrakCraft(client:Client,input:unknown){
@@ -856,6 +880,7 @@ export class WorldRoom extends Room<WorldState> {
     });
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
+    this.onMessage("drakFood",(client,msg:unknown)=>{void this.performDrakFood(client,msg);});
     this.onMessage("drakStorage",(client,msg:unknown)=>{void this.performDrakStorage(client,msg);});
     this.onMessage("drakDoor",(client,msg:unknown)=>{void this.performDrakDoor(client,msg);});
     this.onMessage("drakPlace", (client,msg:unknown)=>{void this.performDrakPlacement(client,msg);});
@@ -1700,8 +1725,10 @@ export class WorldRoom extends Room<WorldState> {
     p.petRare = ((c as any).petRare ?? 0) === 1;
     p.decorationsJson = (c as any).decorationsJson ?? "[]";
     // mercy floor: returning players don't immediately starve. Min 40.
-    if (p.hunger < 40) p.hunger = 40;
-    if (p.thirst < 40) p.thirst = 40;
+    if (!p.drakRulesLevel) {
+      if (p.hunger < 40) p.hunger = 40;
+      if (p.thirst < 40) p.thirst = 40;
+    }
     p.stamina = p.maxStamina;
     try {
       this.playerQuests.set(client.sessionId, JSON.parse((c as any).questsJson || "{\"active\":{},\"completed\":[]}"));
@@ -1954,6 +1981,7 @@ export class WorldRoom extends Room<WorldState> {
           if(!profile)throw Error("missing Drak profile");
           const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,
             drakProfileJson:JSON.stringify(profile),level:profile.level,exp:p.exp,hp:p.hp,maxHp:p.maxHp,
+            hunger:p.hunger,thirst:p.thirst,stamina:p.stamina,maxStamina:p.maxStamina,
             drakSecondWindSpent:p.drakSecondWindSpent,drakActionSurgeSpent:p.drakActionSurgeSpent,drakHitDiceSpent:p.drakHitDiceSpent,
             drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null,
             inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
