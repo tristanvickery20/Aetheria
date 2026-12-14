@@ -459,6 +459,12 @@ export class WorldRoom extends Room<WorldState> {
       else if(msg==="cancel")this.drakRest.cancel(p);
       else if(msg==="short"||msg==="long")this.drakRest.start(p,msg,Date.now());
     });
+    this.onMessage("drakActionSurge",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-surge",4,1000)||typeof msg!=="string"||msg.length>128)return;
+      if(p.drakRestKind)return;
+      if(this.combatSvc.handleActionSurge(p.id,msg))void this.savePlayer(p.id);
+    });
     this.onMessage("attack", (client, msg: AttackMsg) => {
       const payload = validate(schemas.attack, msg);
       if (!payload) return;
@@ -1308,6 +1314,7 @@ export class WorldRoom extends Room<WorldState> {
       p.hp=advanced.hp;p.maxHp=advanced.maxHp;p.drakRulesLevel=advanced.profile.level;p.level=advanced.profile.level;p.exp=advanced.xp;
       this.walletBaseline.set(p,p.zeny);
       p.drakSecondWindSpent=c.drakSecondWindSpent;
+      p.drakActionSurgeSpent=c.drakActionSurgeSpent;
       p.drakHitDiceSpent=Math.max(0,Math.min(advanced.profile.level,c.drakHitDiceSpent));
       p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
       // Existing world has temporary respawn, not permanent death. Rejoining
@@ -1575,7 +1582,7 @@ export class WorldRoom extends Room<WorldState> {
     const core: any = {
       job: p.job,
       hp: p.hp, maxHp: p.maxHp,
-      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION,drakSecondWindSpent:p.drakSecondWindSpent,drakHitDiceSpent:p.drakHitDiceSpent,drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null}:{}),
+      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION,drakSecondWindSpent:p.drakSecondWindSpent,drakActionSurgeSpent:p.drakActionSurgeSpent,drakHitDiceSpent:p.drakHitDiceSpent,drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null}:{}),
       mp: p.mp, maxMp: p.maxMp,
       atk: p.atk, def: p.def,
       level: p.level, exp: p.exp,
@@ -1615,7 +1622,7 @@ export class WorldRoom extends Room<WorldState> {
           if(!profile)throw Error("missing Fighter profile");
           const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,
             drakProfileJson:JSON.stringify(profile),level:profile.level,exp:p.exp,hp:p.hp,maxHp:p.maxHp,
-            drakSecondWindSpent:p.drakSecondWindSpent,drakHitDiceSpent:p.drakHitDiceSpent,
+            drakSecondWindSpent:p.drakSecondWindSpent,drakActionSurgeSpent:p.drakActionSurgeSpent,drakHitDiceSpent:p.drakHitDiceSpent,
             drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null,
             inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
           this.walletBaseline.set(p,gold);p.zeny+=gold-before;
