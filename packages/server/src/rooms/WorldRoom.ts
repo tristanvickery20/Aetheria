@@ -181,7 +181,9 @@ export class WorldRoom extends Room<WorldState> {
           plan:(profile,gear,cast)=>{
             const live=this.wizardContext(p);
             if(!live||live.gear.revision!==gear.revision||live.profile.spells.revision!==profile.spells.revision)return {ok:false as const,reason:"profile_conflict"};
-            return this.combatSvc.prepareWizardAttack(sid,targetId,live.profile,gear,cast);
+            const planned=this.combatSvc.prepareWizardAttack(sid,targetId,live.profile,gear,cast);
+            if(!planned.ok)return planned;
+            return {...planned,fire:()=>!this.wizardDeparting.has(p)&&planned.fire()};
           },
           applyProfile:next=>{
             // Party XP may advance the live profile during the durable write.
