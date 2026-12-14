@@ -36,7 +36,7 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
   return()=>{offProfile?.();offResult?.();};
  },[room]);
  useEffect(()=>{if(open){setFeatureNotice("");room.send("drakProfileRequest",{});}},[room,open]);
- const useDrak=!!(character?.drakGear&&character.drakProfile&&token)&&!legacy;
+ const useDrak=!!(character?.drakGear&&(character.drakProfile||character.drakWizardProfile)&&token)&&!legacy;
  useEffect(()=>{if(!open)setLegacy(false);},[open]);
  useExclusiveModal("inventory",open&&useDrak,()=>{if(useStore.getState().inventoryOpen)toggle();});
  useEffect(()=>{

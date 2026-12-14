@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Canvas} from "@react-three/fiber";
 import {OrbitControls} from "@react-three/drei";
-import {ABILITIES,abilityModifier,chooseFighterFeature,type Ability,type FighterFeatureChoice,fighterArmorClass,fighterWeaponDamageModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
+import {ABILITIES,abilityModifier,chooseFighterFeature,type Ability,type FighterFeatureChoice,fighterArmorClass,fighterWeaponDamageModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,deriveWizardProfile,fullCasterSlots,DRAK_SPELLS,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
 import {SavedHeroModel} from "../scene/models/SavedHeroModel";
 import {type CharacterSummary} from "../store";
 import "./DrakInventory.css";
@@ -34,10 +34,14 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const [asiFirst,setAsiFirst]=useState<Ability>("str"),[asiSecond,setAsiSecond]=useState<Ability>("con");
  const endpoint="/api/auth/characters/"+encodeURIComponent(character.id)+"/drak-gear";
  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
- const profile={...character.drakProfile!,level:progress?.level??character.drakProfile!.level};
+ const fighter=character.drakProfile?{...character.drakProfile,level:progress?.level??character.drakProfile.level}:null;
+ const wizard=character.drakWizardProfile?{...character.drakWizardProfile,level:progress?.level??character.drakWizardProfile.level}:null;
+ const profile=(fighter??wizard)!;
+ const classId=wizard?"wizard":"fighter";
+ const wizardStats=wizard?deriveWizardProfile(wizard,gear):null;
  const xp=progress?.xp??character.exp??0,xpProgress=drakXpProgress(xp,profile.level);
  const asiChoice:FighterFeatureChoice={kind:"asi",choice:[asiFirst,asiSecond]};
- const asiPreview=chooseFighterFeature(profile,asiChoice);
+ const asiPreview=fighter?chooseFighterFeature(fighter,asiChoice):null;
  const ap=parseAppearance(character.appearance);
  function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
@@ -55,8 +59,9 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
    accept(d.gear);setSelected(null);setSlot(null);
   }catch(e){setError(e instanceof Error?e.message:"Unable to change gear");}finally{setBusy(false);}
  }
- const armor=deriveDrakArmor(gear,"fighter",profile.scores),weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
- const hp=deriveFighterProfile(profile).maxHp,ac=fighterArmorClass(profile,gear),damageMod=fighterWeaponDamageModifier(profile,gear);
+ const armor=deriveDrakArmor(gear,classId,profile.scores),weapon=deriveDrakWeapon(gear,classId,profile.scores,profile.level,"main_hand");
+ const hp=wizardStats?.maxHp??deriveFighterProfile(fighter!).maxHp,ac=wizardStats?.ac??fighterArmorClass(fighter!,gear),damageMod=fighter?fighterWeaponDamageModifier(fighter,gear):weapon?.damageModifier??0;
+ const proficiency=wizardStats?.proficiency??deriveFighterProfile(fighter!).proficiency;
  const damage=weapon?Math.max(0,weapon.dice.count+damageMod)+"–"+Math.max(0,weapon.dice.count*weapon.dice.sides+damageMod):"—";
  const items=Object.entries(gear.bag).filter(([id])=>{const def=drakItem(id);return def&&(filter==="all"||def.kind===filter)&&def.name.toLowerCase().includes(query.toLowerCase());}) as [DrakItemId,number][];
  const selectedItem=drakItem(selected);
@@ -68,21 +73,21 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
   <p className="di-notice">Saved Drak equipment and wolf loot · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
   <div className="di-layout">
    <section className="di-panel di-sheet">
-    <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · Fighter</p><p>Level {profile.level} · {xpProgress.atCap?"Preview level cap":xp+" / "+xpProgress.next+" total XP"}</p><progress aria-label="Level experience" value={xpProgress.fraction} max={1} style={{width:"100%",accentColor:"#b59353"}}/>
+    <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · {wizard?"Wizard":"Fighter"}</p><p>Level {profile.level} · {xpProgress.atCap?"Preview level cap":xp+" / "+xpProgress.next+" total XP"}</p><progress aria-label="Level experience" value={xpProgress.fraction} max={1} style={{width:"100%",accentColor:"#b59353"}}/>
     <div className="di-attributes">{ABILITIES.map(a=><div key={a}><small>{a.toUpperCase()}</small><strong>{profile.scores[a]}</strong><span>{signed(abilityModifier(profile.scores[a]))}</span></div>)}</div>
-    <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(deriveFighterProfile(profile).proficiency)}</strong></div></div>
+    <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(proficiency)}</strong></div></div>
     <h2>Equipment properties</h2><p>{armor.trained?"Armor proficiency met":"Armor not proficient"}</p><p>{armor.stealthDisadvantage?"Armor imposes stealth disadvantage":"No armor stealth penalty"}</p><p>{armor.strengthRequirementMet?"Strength requirement met":"Strength requirement not met"}</p><p>{canTwoWeaponAttack(gear)?"Eligible for two-weapon attack":"Standard weapon loadout"}</p>
     <h2>Class features</h2>
-    <p>Fighting style: {profile.fightingStyle?label(profile.fightingStyle):"Unchosen"}</p>
-    {!profile.fightingStyle&&onFeatureChoice&&<div className="di-inspect"><p>Choose one style. This choice is permanent in the current preview.</p>{[
+    {fighter?<><p>Fighting style: {fighter.fightingStyle?label(fighter.fightingStyle):"Unchosen"}</p>
+    {!fighter.fightingStyle&&onFeatureChoice&&<div className="di-inspect"><p>Choose one style. This choice is permanent in the current preview.</p>{[
      ["defense","Defense · +1 AC while wearing armor"],
      ["dueling","Dueling · +2 damage with one melee weapon"],
      ["great_weapon_fighting","Great Weapon Fighting · reroll damage dice of 1 or 2 once"]
     ].map(([id,name])=><button key={id} disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose "+label(id)+"?"))onFeatureChoice({kind:"style",choice:id});}}>{name}</button>)}</div>}
-    <p>Subclass: {profile.subclass?label(profile.subclass):profile.level<3?"Unlocks at level 3":"Unchosen"}</p>
-    {profile.level>=3&&!profile.subclass&&onFeatureChoice&&<div className="di-inspect"><p>Champion: weapon critical hits on natural 19–20. Other subclasses are not available yet; you can leave this choice open.</p><button disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose Champion? Other subclasses are still pending."))onFeatureChoice({kind:"subclass",choice:"champion"});}}>Choose Champion</button></div>}
-    <p>Ability score improvement: {profile.asiTaken?"Selected":profile.level<4?"Unlocks at level 4":"Available"}</p>
-     {profile.level>=4&&!profile.asiTaken&&onFeatureChoice&&<div className="di-inspect">
+    <p>Subclass: {fighter.subclass?label(fighter.subclass):profile.level<3?"Unlocks at level 3":"Unchosen"}</p>
+    {profile.level>=3&&!fighter.subclass&&onFeatureChoice&&<div className="di-inspect"><p>Champion: weapon critical hits on natural 19–20. Other subclasses are not available yet; you can leave this choice open.</p><button disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose Champion? Other subclasses are still pending."))onFeatureChoice({kind:"subclass",choice:"champion"});}}>Choose Champion</button></div>}
+    <p>Ability score improvement: {fighter.asiTaken?"Selected":profile.level<4?"Unlocks at level 4":"Available"}</p>
+     {profile.level>=4&&!fighter.asiTaken&&onFeatureChoice&&<div className="di-inspect">
       <p>Increase one ability by 2 or two abilities by 1. Maximum score 20. This choice is permanent in the current preview.</p>
       <label>First point <select value={asiFirst} onChange={e=>setAsiFirst(e.target.value as Ability)}>{ABILITIES.map(a=><option key={a} value={a}>{a.toUpperCase()} ({profile.scores[a]})</option>)}</select></label>
       <label>Second point <select value={asiSecond} onChange={e=>setAsiSecond(e.target.value as Ability)}>{ABILITIES.map(a=><option key={a} value={a}>{a.toUpperCase()} ({profile.scores[a]})</option>)}</select></label>
@@ -90,6 +95,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
       <button disabled={!asiPreview||featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently apply these two ability points?"))onFeatureChoice(asiChoice);}}>Apply ability points</button>
      </div>}
      {featureNotice&&<p role="status">{featureNotice}</p>}<p>Second Wind · short/long rest</p><p>Action Surge · {profile.level>=2?"Unlocked":"Level 2"}</p><p>Extra Attack · {profile.level>=5?"Two strikes per attack action":"Level 5"}</p>
+    </>:wizard&&wizardStats?<><p>Spell attack {signed(wizardStats.spellAttack)} · Save DC {wizardStats.spellDC}</p><p>Spell slots: {fullCasterSlots(wizard.level).map((max,i)=>max?("Tier "+(i+1)+": "+(max-wizard.spells.spent[i])+"/"+max):null).filter(Boolean).join(" · ")}</p><p>Known spells: {wizard.spells.known.map(id=>DRAK_SPELLS[id].name).join(", ")}</p><p>Prepared: {wizard.spells.prepared.map(id=>DRAK_SPELLS[id].name).join(", ")}</p><p className="di-muted">Fixed preview spellbook. Spell selection and Wizard weapon attacks are not yet available.</p></>:null}
     <h2>Conditions & resistances</h2><p className="di-muted">Encounter integration pending.</p>
     <h2>Passive stats</h2><p>Initiative modifier {signed(abilityModifier(profile.scores.dex))}</p><p>Passive Perception {10+abilityModifier(profile.scores.wis)} (untrained baseline)</p>
    </section>
@@ -99,7 +105,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
     <div className="di-slots">{right.map(equipSlot)}</div>
    </div>
    <p className="di-muted">Drag to rotate · Supported modular models only; other equipment may not be visible.</p>
-   <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>Attack<strong>{weapon?signed(weapon.attackBonus):"—"}</strong></div><div>Damage<strong>{damage}</strong></div></div>
+   <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>{wizard?"Spell attack":"Attack"}<strong>{wizardStats?signed(wizardStats.spellAttack):weapon?signed(weapon.attackBonus):"—"}</strong></div><div>{wizard?"Save DC":"Damage"}<strong>{wizardStats?wizardStats.spellDC:damage}</strong></div></div>
    {main?.kind==="weapon"&&main.properties.includes("versatile")&&<button disabled={busy} onClick={()=>command({kind:"grip",grip:gear.grip==="one"?"two":"one"})}>Grip: {gear.grip==="one"?"One hand":"Two hands"}</button>}
    {slot&&<div className="di-inspect"><strong>{label(slot)}</strong><p>{drakItem(gear.slots[slot])?.name??"Empty slot"}</p><button disabled={busy||!gear.slots[slot]} onClick={()=>command({kind:"unequip",slot})}>Unequip</button></div>}
    </section>

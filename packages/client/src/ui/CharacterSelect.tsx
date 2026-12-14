@@ -56,7 +56,7 @@ export function CharacterSelect() {
   const list = characters ?? [];
   const selected = list.find((c) => c.id === selectedId) ?? null;
   if(practice&&selected?.drakGear&&selected.drakProfile&&token)return <Suspense fallback={<div className="drak-select">Loading Fighter practice…</div>}><DrakPractice key={selected.id} character={selected} token={token} onBack={()=>setPractice(false)}/></Suspense>;
-  if(inventory&&selected?.drakGear&&selected.drakProfile&&token)return <Suspense fallback={<div className="drak-select">Loading inventory…</div>}><DrakInventory key={selected.id} character={selected} token={token} onClose={()=>setInventory(false)} onUpdate={gear=>setCharacters((useStore.getState().characters??[]).map(c=>c.id===selected.id?{...c,drakGear:gear}:c))}/></Suspense>;
+  if(inventory&&selected?.drakGear&&(selected.drakProfile||selected.drakWizardProfile)&&token)return <Suspense fallback={<div className="drak-select">Loading inventory…</div>}><DrakInventory key={selected.id} character={selected} token={token} onClose={()=>setInventory(false)} onUpdate={gear=>setCharacters((useStore.getState().characters??[]).map(c=>c.id===selected.id?{...c,drakGear:gear}:c))}/></Suspense>;
 
   async function onDelete(id: string) {
     if (!confirm(t("charsel.deleteConfirm"))) return;
@@ -147,7 +147,7 @@ export function CharacterSelect() {
                 {Object.entries(selected.drakGear.bag).map(([id,qty])=><DetailRow key={id} label={drakItem(id)?.name??id} value={String(qty)}/>)}
               </>}
               <p>Not active in live combat. Existing HP, equipment and level remain unchanged.</p>
-            </div> : <p className="drak-select-note">Legacy playtest character. Your existing progression is preserved.</p>}
+            </div> : selected.drakWizardProfile?<div className="drak-select-note"><strong>Wizard · Level {selected.drakWizardProfile.level}</strong><p>Known spells: {selected.drakWizardProfile.spells.known.map(id=>id.replaceAll("_"," ")).join(", ")}</p><p>Saved spell slots and equipment.</p></div>:<p className="drak-select-note">Legacy playtest character. Your existing progression is preserved.</p>}
           </> : <p className="drak-select-note">No character selected.</p>}
         </section>
       </div>
@@ -155,7 +155,7 @@ export function CharacterSelect() {
         {err && <p role="alert" className="drak-select-error">{err}</p>}
         <button type="button" className="drak-select-play" disabled={!selected||busy} onClick={onPlay}>Enter game</button>
         <div className="drak-select-secondary">
-          {selected?.drakGear&&selected.drakProfile&&<><button type="button" disabled={busy} onClick={()=>setPractice(true)}>Fighter practice</button><button type="button" disabled={busy} onClick={()=>setInventory(true)}>Character &amp; inventory</button></>}
+          {selected?.drakGear&&(selected.drakProfile||selected.drakWizardProfile)&&<>{selected.drakProfile&&<button type="button" disabled={busy} onClick={()=>setPractice(true)}>Fighter practice</button>}<button type="button" disabled={busy} onClick={()=>setInventory(true)}>Character &amp; inventory</button></>}
           <button type="button" disabled={busy} onClick={logout}>Log out</button>
           {selected && <button type="button" className="drak-select-delete" disabled={busy} onClick={()=>onDelete(selected.id)}>Delete character</button>}
         </div>

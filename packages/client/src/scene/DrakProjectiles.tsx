@@ -7,6 +7,7 @@ import {groundHeight} from "./chunkWorld";
 
 type Flight={ax:number;ay:number;az:number;bx:number;by:number;bz:number;start:number;duration:number};
 const CAP=12;
+const SPELL_COLORS:Readonly<Record<string,string>>={fire_bolt:"#e68c38",acid_splash:"#89b84d",magic_missile:"#a99cf0"};
 const UP=new THREE.Vector3(0,1,0);
 /** Bounded visual-only projectile pool. Server has already resolved the hit.
  * No per-frame React updates, mesh creation, or unbounded particles. */
@@ -26,7 +27,7 @@ export function DrakProjectiles({room}:{room:Room<WorldState>}){
    const index=cursor.current++%CAP;
    flights.current[index]={ax:m.from.x,ay:groundHeight(room.state.mapId,m.from.x,m.from.z)+1.2,az:m.from.z,
     bx:m.to.x,by:groundHeight(room.state.mapId,m.to.x,m.to.z)+.65,bz:m.to.z,start:performance.now(),duration:Math.max(100,Math.min(450,d*20))};
-   const mesh=meshes.current[index];if(mesh){mesh.scale.set(1,m.bolt ? .65 : 1,1);}
+   const mesh=meshes.current[index];if(mesh){const color=typeof m.spellId==="string"&&Object.hasOwn(SPELL_COLORS,m.spellId)?SPELL_COLORS[m.spellId]:null;mesh.scale.set(color?3:1,color?.length? .45:m.bolt?.65:1,color?3:1);(mesh.material as THREE.MeshBasicMaterial).color.set(color??"#bca17b");}
   });
  },[room]);
  useFrame(()=>{

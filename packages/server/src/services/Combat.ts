@@ -269,8 +269,11 @@ export class Combat {
       this.lastAttack.set(sid,Date.now());
       if(p.dead||p.hp<=0||this.state.monsters.get(targetId)!==target||target.dead||target.hp<=0)return false;
       const damage=Math.min(plan.damage,target.hp);
-      if(damage>0)this.dealDamageToMonster(target,p,damage,!!plan.roll?.critical);
-      else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
+      // Visual cue only after durable cast commit. Reuse the existing
+      // projectile pool and cast-pulse path, not another simulation.
+      this.callbacks.broadcast("drakProjectile",{from:{x:p.pos.x,z:p.pos.z},to:{x:target.pos.x,z:target.pos.z},casterId:sid,spellId:plan.spellId});
+      if(damage>0)this.dealDamageToMonster(target,p,damage,!!plan.roll?.critical,true);
+      else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid,spell:true});
       this.callbacks.sendCombatFeedback?.(sid,{kind:"spell",spellId:plan.spellId,damage,targetHp:target.hp,roll:plan.roll,remainingMs:DRAK_BASIC_ATTACK_MS});
       return true;
     }};
@@ -401,11 +404,11 @@ export class Combat {
     }
   }
 
-  dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false) {
+  dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false) {
     if(target.dead||target.hp<=0)return;
     target.hp = Math.max(0, target.hp - dmg);
     target.targetId = attacker.id;
-    this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit });
+    this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit, ...(spell?{spell:true}:{}) });
     if (target.hp === 0 && !target.dead) {
       target.dead = true;
       // Clear any stale status-tick accumulators for this monster — without

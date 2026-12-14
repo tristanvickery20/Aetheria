@@ -160,17 +160,18 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   const emotePulses = useRef(new Map<string, { emote: string; at: number }>());
   useEffect(() => {
     const off = room.onMessage("damage", (m: any) => {
-      attackPulses.current.set(m.from, performance.now());
+      if(!m.spell)attackPulses.current.set(m.from, performance.now());
     });
     const off2 = room.onMessage("skillCast" as any, (m: any) => {
       castPulses.current.set(m.fromId, performance.now());
     });
+    const offSpell=room.onMessage("drakProjectile",m=>{if(typeof m?.casterId==="string"&&["fire_bolt","acid_splash","magic_missile"].includes(m?.spellId)){attackPulses.current.delete(m.casterId);castPulses.current.set(m.casterId,performance.now());}});
     const off3 = room.onMessage("emote" as any, (m: any) => {
       emotePulses.current.set(m.playerId, { emote: m.emote, at: performance.now() });
     });
     const onLocalCast = () => castPulses.current.set(room.sessionId, performance.now());
     window.addEventListener("local-cast", onLocalCast);
-    return () => { off?.(); off2?.(); off3?.(); window.removeEventListener("local-cast", onLocalCast); };
+    return () => { off?.(); off2?.(); off3?.(); offSpell?.(); window.removeEventListener("local-cast", onLocalCast); };
   }, [room]);
 
   // right-click drag to orbit, wheel to zoom
