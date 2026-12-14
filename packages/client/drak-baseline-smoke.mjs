@@ -364,7 +364,7 @@ async function main() {
   await waitFor("merchant gear persisted",()=>visual(boughtBack,boughtBack.sessionId)?.revision===3);
   console.log("[PASS] real merchant purchase, rejected replay, owner/peer synchronization and saved gold");
   // A second real Fighter trades in the ordinary field room.
-  const tradingCharacter=await post("/api/auth/characters",{name:b.name+"_trade",job:"fighter",appearance:{race:"dwarf"}},b.token);
+  const tradingCharacter=await post("/api/auth/characters",{name:b.name+"_t",job:"fighter",appearance:{race:"dwarf"}},b.token);
   const partnerAccount={...b,characterId:tradingCharacter.character.id};
   const partner=await connect(partnerAccount,roomId);
   let tradeSeq=0;
