@@ -2,7 +2,7 @@ import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
   caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_MELEE_REACH,drakCreature,canTwoWeaponAttack,resolveFighterOffHand,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
-import {planWizardCast,type WizardProfileV1,type SpellCast,type RandomSource} from "@game/shared";
+import {planWizardCast,deriveWizardProfile,type WizardProfileV1,type SpellCast,type RandomSource} from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
 // Keys are CaveDef.id from shared/biomes.ts.
@@ -62,6 +62,7 @@ export class Combat {
       dropLoot: (m: Monster, killer?: Player) => void;
       monsterSpawn: Map<string, { kind: MonsterKind; x: number; z: number }>;
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
+      wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
       sendCombatFeedback?:(sid:string,data:Record<string,unknown>)=>void;
       rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
     }
@@ -109,6 +110,8 @@ export class Combat {
   recalcStats(p: Player, fullHeal = false) {
     const fighter=this.callbacks.fighterContext?.(p);
     if(fighter){p.maxHp=fighterMaxHp(fighter.profile);p.hp=Math.max(0,Math.min(p.maxHp,p.hp));p.drakArmorClass=fighterArmorClass(fighter.profile,fighter.gear);p.drakRulesLevel=fighter.profile.level;return;}
+    const wizard=this.callbacks.wizardContext?.(p);
+    if(wizard){const stats=deriveWizardProfile(wizard.profile,wizard.gear);p.maxHp=stats.maxHp;p.hp=Math.max(0,Math.min(p.maxHp,p.hp));p.drakArmorClass=stats.ac;p.drakRulesLevel=wizard.profile.level;p.mp=0;p.maxMp=0;return;}
     const job = JOBS[p.job as JobId] ?? JOBS.novice;
     const d = derived({ str: p.str, agi: p.agi, vit: p.vit, int: p.int, dex: p.dex, luk: p.luk }, p.level);
     const baseHp = GAME_CONFIG.PLAYER_BASE_HP + job.hpPerLevel * (p.level - 1);
@@ -126,6 +129,7 @@ export class Combat {
   handleAttack(attackerId: string, targetId: string) {
     const attacker = this.state.players.get(attackerId);
     if (!attacker || attacker.dead) return;
+    if(this.callbacks.wizardContext?.(attacker)){this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"use_spell"});return;}
     const enemy=this.state.monsters.get(targetId);
     const fighter=this.callbacks.fighterContext?.(attacker);
     if(fighter&&enemy&&drakCreature(enemy.kind)){this.handleFighterCreatureAttack(attacker,enemy,fighter);return;}
@@ -340,7 +344,7 @@ export class Combat {
     const attacker = this.state.players.get(attackerId);
     if (!attacker || attacker.dead) return;
     if (this.isStunned(attacker)) return;
-    if(this.callbacks.fighterContext?.(attacker)){this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"legacy_skill_unavailable"});return;}
+    if(this.callbacks.fighterContext?.(attacker)||this.callbacks.wizardContext?.(attacker)){this.callbacks.sendCombatFeedback?.(attacker.id,{reason:"legacy_skill_unavailable"});return;}
     const job = JOBS[attacker.job as JobId];
     const skill = job.skills.find((s) => s.id === skillId);
     if (!skill) return;

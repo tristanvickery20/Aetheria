@@ -3,7 +3,7 @@
  * Handles PvP attack and monster AI tick logic.
  */
 import {
-  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,drakEnemyAttack,resolveFighterIncoming,type FighterProfileV1,type GearStateV1,
+  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,drakEnemyAttack,resolveFighterIncoming,resolveDrakIncoming,deriveDrakArmor,type WizardProfileV1,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 import { estimateHeight, clamp } from "./MovementService.js";
 
@@ -15,6 +15,7 @@ export class CombatService {
       broadcast: (type: string, data: any) => void;
       sendToSid?: (sid: string, type: string, data: any) => void;
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
+      wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
       /** Room clock so respawn timeouts pause correctly with simulationInterval. */
       clock?: { setTimeout: (cb: () => void, ms: number) => any };
     }
@@ -148,11 +149,12 @@ export class CombatService {
         } else {
           const last = this.lastAttack.get(m.id) ?? 0;
           const fighter=this.callbacks.fighterContext?.(nearest);
+          const wizard=this.callbacks.wizardContext?.(nearest);
           const attack=drakEnemyAttack(m.kind,def.atk);
-          if (now - last >= (fighter?attack.recoveryMs:GAME_CONFIG.ATTACK_COOLDOWN_MS)) {
+          if (now - last >= (fighter||wizard?attack.recoveryMs:GAME_CONFIG.ATTACK_COOLDOWN_MS)) {
             this.lastAttack.set(m.id, now);
             const nightMult = this.state.isNight ? 1.5 : 1;
-            const result=fighter?resolveFighterIncoming(fighter.profile,fighter.gear,attack,Math.random):null;
+            const result=fighter?resolveFighterIncoming(fighter.profile,fighter.gear,attack,Math.random):wizard?resolveDrakIncoming(deriveDrakArmor(wizard.gear,"wizard",wizard.profile.scores).ac,attack,Math.random):null;
             const dmg = Math.min(nearest.hp,result?result.damage:Math.max(1, Math.floor((def.atk - nearest.def) * nightMult)));
             nearest.hp = Math.max(0, nearest.hp - dmg);
             this.callbacks.broadcast("damage", { targetId: nearest.id, amount: dmg, from: m.id,crit:result?.critical??false });

@@ -1,4 +1,4 @@
-import {ABILITIES,abilityModifier,maximumHitPoints,proficiencyBonus,testModifier,spellSaveDc,type AbilityScores} from "./drakRules.js";
+import {ABILITIES,abilityModifier,maximumHitPoints,proficiencyBonus,testModifier,spellSaveDc,applyHpDelta,die,type AbilityScores} from "./drakRules.js";
 import {isDrakRace,type DrakRace} from "./appearance.js";
 import {readDrakGear,deriveDrakArmor,type GearStateV1} from "./drakEquipment.js";
 import {getDrakStarter,makeDrakStarterGear} from "./drakStarterGear.js";
@@ -67,4 +67,13 @@ export function advanceDrakWizard(profile:WizardProfileV1,gear:GearStateV1,xp:nu
  const oldMax=maximumHitPoints(p.level,6,p.scores.con),maxHp=maximumHitPoints(level,6,p.scores.con);
  const nextHp=hp===0?0:Math.min(maxHp,Math.min(hp,oldMax)+maxHp-oldMax);
  return {profile:{...p,level},xp:total,hp:nextHp,maxHp,levelsGained:level-p.level,proficiency:proficiencyBonus(level)};
+}
+
+/** Same first-slice rest rules as Fighter, with a d6 and caster slots. */
+export function resolveWizardRest(profile:WizardProfileV1,gear:GearStateV1,hp:number,maxHp:number,hitDiceSpent:number,kind:"short"|"long",rng:RandomSource){
+ const next=restoreWizardProfileSlots(profile,gear,kind);
+ if(!next||!Number.isSafeInteger(hp)||hp<=0||!Number.isSafeInteger(maxHp)||maxHp<hp||!Number.isSafeInteger(hitDiceSpent)||hitDiceSpent<0||hitDiceSpent>profile.level)return null;
+ if(kind==="long")return {profile:next,hp:maxHp,hitDiceSpent:Math.max(0,hitDiceSpent-Math.max(1,Math.floor(profile.level/2)))};
+ const spend=hp<maxHp&&hitDiceSpent<profile.level;
+ return {profile:next,hp:spend?applyHpDelta(hp,maxHp,Math.max(0,die(6,rng)+abilityModifier(profile.scores.con))):hp,hitDiceSpent:hitDiceSpent+(spend?1:0)};
 }

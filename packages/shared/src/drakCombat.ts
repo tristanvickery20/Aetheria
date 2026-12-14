@@ -101,7 +101,11 @@ export function resolveFighterOffHand(profile:FighterProfileV1,gear:GearStateV1,
  return {natural:roll.natural,attackTotal:roll.total,hit,critical,damage:applyDamageAffinity(damage,target.affinity)};
 }
 export function resolveFighterIncoming(profile:FighterProfileV1,gear:GearStateV1,attack:{bonus:number;dice:Dice;modifier:number},rng:RandomSource,mode:RollMode="normal"){
- const ac=fighterArmorClass(profile,gear),roll=attackRoll(attack.bonus,ac,mode,rng);
+ return resolveDrakIncoming(fighterArmorClass(profile,gear),attack,rng,mode);
+}
+/** One shared incoming D20 resolver for every class; class supplies live AC. */
+export function resolveDrakIncoming(ac:number,attack:{bonus:number;dice:Dice;modifier:number},rng:RandomSource,mode:RollMode="normal"){
+ const roll=attackRoll(attack.bonus,ac,mode,rng);
  return {ac,natural:roll.natural,attackTotal:roll.total,hit:roll.hit,critical:roll.critical,damage:roll.hit?rollDamage(attack.dice,attack.modifier,roll.critical,rng).total:0};
 }
 export function resolveSecondWind(level:number,hp:number,maxHp:number,rng:RandomSource){

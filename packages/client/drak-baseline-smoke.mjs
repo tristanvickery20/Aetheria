@@ -561,13 +561,15 @@ async function main() {
     const orcAccount={name:orcName,token:orcUser.token,characterId:orcHero.character.id};
     const orc=await waitFor("migrated field orc",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="orc"&&!m.dead&&m.hp>0&&m.maxHp===30));
     const orcGear={...orcHero.character.drakGear,bag:{...orcHero.character.drakGear.bag,arrows:1}};
-    await db.character.update({where:{id:orcAccount.characterId},data:{posX:orc.pos.x,posZ:orc.pos.z,drakGearJson:JSON.stringify(orcGear)}});
+    await db.character.update({where:{id:orcAccount.characterId},data:{posX:orc.pos.x,posZ:orc.pos.z,drakGearJson:JSON.stringify(orcGear),level:5,exp:6500,hp:44,maxHp:44,drakProfileJson:JSON.stringify({...orcHero.character.drakProfile,level:5})}});
     const orcRoom=await connect(orcAccount,roomId);
-    let orcRoll;
-    orcRoom.onMessage("drakCombatFeedback",m=>{if(m.kind==="attack")orcRoll=m;});
+    // A disposable level-five archer survives an immediate hostile hit on join.
+    // Exactly one arrow still bounds the attack to one shot even with Extra Attack.
+    let orcRoll,orcFeedback;
+    orcRoom.onMessage("drakCombatFeedback",m=>{orcFeedback=m;if(m.kind==="attack")orcRoll=m;});
     const orcTarget=await waitFor("living orc in range",()=>{const p=position(orcRoom);return p&&Array.from(orcRoom.state.monsters.values()).find(m=>m.kind==="orc"&&!m.dead&&m.hp>0&&distance(p,m.pos)<=2.5);});
     orcRoom.send("attack",{targetId:orcTarget.id});
-    await waitFor("orc ranged d20 attack with ammo debit",()=>orcRoll?.ac===14&&orcRoll?.ammoSpent===1&&orcRoll?.ranged);
+    try{await waitFor("orc ranged d20 attack with ammo debit",()=>orcRoll?.ac===14&&orcRoll?.ammoSpent===1&&orcRoll?.ranged);}catch(e){const p=orcRoom.state.players.get(orcRoom.sessionId);console.error("[orc fixture]",JSON.stringify({hp:p?.hp,dead:p?.dead,feedback:orcFeedback,position:position(orcRoom),targetHp:orcTarget.hp,targetDead:orcTarget.dead}));throw e;}
     const orcSaved=await loadGear("/api/auth/characters/"+orcAccount.characterId+"/drak-gear",orcAccount.token);
     assert.equal(orcSaved.bag.arrows,undefined);
     assert.equal(orcSaved.revision,orcGear.revision+1);

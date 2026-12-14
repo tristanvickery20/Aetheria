@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,ItemStack,createFighterProfile,DRAK_SHORT_REST_MS,DRAK_LONG_REST_MS,DRAK_LONG_REST_INTERVAL_MS} from "@game/shared";
+import {Player,Monster,ItemStack,createFighterProfile,createWizardProfile,makeDrakStarterGear,DRAK_SHORT_REST_MS,DRAK_LONG_REST_MS,DRAK_LONG_REST_INTERVAL_MS} from "@game/shared";
 import {DrakRest} from "../services/DrakRest.js";
 import {Inventory} from "../services/Inventory.js";
 function setup(){
@@ -50,5 +50,19 @@ describe("world recovery",()=>{
   inventory.handleUseItem(p.id,0);expect(p.hp).toBe(11);expect(stack.qty).toBe(2);
   now+=6000;inventory.handleUseItem(p.id,0);expect(p.hp).toBe(12);expect(stack.qty).toBe(1);
   now+=6000;inventory.handleUseItem(p.id,0);expect(stack.qty).toBe(1);
+ });
+});
+
+describe("Wizard rest channel",()=>{
+ it("short rest spends a d6 without restoring slots; long rest restores slots and HP",()=>{
+  const p=new Player();p.job="wizard";p.hp=1;p.maxHp=8;
+  let profile=createWizardProfile("elf");profile.spells={...profile.spells,spent:[2,0,0],revision:2};
+  const gear=makeDrakStarterGear("wizard","wizard_staff")!,persist=vi.fn();
+  const rest=new DrakRest({profile:()=>undefined,wizard:()=>({profile,gear}),applyWizard:(_p,next)=>{profile=next;},monsters:()=>[],mapId:()=>"field",moving:()=>false,recentAttack:()=>false,feedback:vi.fn(),persist},()=>.5);
+  rest.secondWind(p);expect(p.hp).toBe(1);
+  rest.start(p,"short",1000);rest.tick(p,1000+DRAK_SHORT_REST_MS);
+  expect(p.hp).toBe(7);expect(p.drakHitDiceSpent).toBe(1);expect(profile.spells.spent).toEqual([2,0,0]);
+  rest.start(p,"long",200000);rest.tick(p,200000+DRAK_LONG_REST_MS);
+  expect(p.hp).toBe(8);expect(p.drakHitDiceSpent).toBe(0);expect(profile.spells.spent).toEqual([0,0,0]);expect(profile.spells.revision).toBe(3);expect(persist).toHaveBeenCalledTimes(2);
  });
 });
