@@ -32,7 +32,7 @@ describe("Drak craft adapter",()=>{
  });
  it("rejects unknown and unimplemented recipes, missing materials and overflow atomically",()=>{
   const k=freshDrakKnowledge(),g=bag();
-  expect(planDrakCraft(g,k,1,cmd("recipe_campfire",k),false)).toMatchObject({ok:false,reason:"unknown_recipe"});
+  expect(planDrakCraft(g,k,1,cmd("recipe_hp_potion",k),false)).toMatchObject({ok:false,reason:"unknown_recipe"});
   expect(planDrakCraft(emptyDrakGear(),k,1,cmd("recipe_wood_axe",k),false)).toMatchObject({ok:false,reason:"materials"});
   const full={...g,bag:{...g.bag,wood_axe:1000000}};
   expect(planDrakCraft(full,k,1,cmd("recipe_wood_axe",k),false)).toMatchObject({ok:false,reason:"capacity"});
