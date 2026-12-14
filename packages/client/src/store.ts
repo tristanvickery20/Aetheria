@@ -20,6 +20,7 @@ export type CharacterSummary = {
   name: string;
   job: string;
   level: number;
+  exp?: number;
   mapId: string;
   appearance: string;
   drakProfile?: FighterProfileV1 | null;
