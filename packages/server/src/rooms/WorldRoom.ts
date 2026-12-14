@@ -35,7 +35,7 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
-import {chooseFighterFeature,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {chooseFighterFeature,fighterFeatureHealth,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
 import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
@@ -147,17 +147,24 @@ export class WorldRoom extends Room<WorldState> {
         if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead||p.drakRestKind){reply(false,"Feature choice unavailable.");return;}
         const current=this.fighterProfiles.get(p);
         if(!current||!chooseFighterFeature(current,command)){reply(false,"Choice already made or not unlocked.");this.sendFighterProfile(sid);return;}
-        const row=await prisma.character.findUnique({where:{id:cid},select:{drakProfileJson:true}});
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakProfileJson:true,hp:true,maxHp:true}});
         const stored=readDrakProfile(row?.drakProfileJson);
         const next=stored&&chooseFighterFeature(stored,command);
-        if(!row||!next){reply(false,"Saved choice unavailable. Reconnect to refresh.");return;}
-        const updated=await prisma.character.updateMany({where:{id:cid,drakProfileJson:row.drakProfileJson},data:{drakProfileJson:JSON.stringify(next)}});
+        if(!row||!stored||!next){reply(false,"Saved choice unavailable. Reconnect to refresh.");return;}
+        const asi=next.asiTaken&&!stored.asiTaken;
+        const updated=await prisma.character.updateMany({
+          where:{id:cid,drakProfileJson:row.drakProfileJson,...(asi?{hp:row.hp,maxHp:row.maxHp}:{})},
+          data:{drakProfileJson:JSON.stringify(next),...(asi?fighterFeatureHealth(stored,next,row.hp):{})}
+        });
         if(updated.count!==1){reply(false,"Character changed. Reconnect to refresh.");return;}
         // A party XP award may arrive during the DB await. Retain that newer level.
         const live=this.fighterProfiles.get(p)??current;
-        this.fighterProfiles.set(p,{...live,fightingStyle:next.fightingStyle,subclass:next.subclass});
+        const liveNext={...live,fightingStyle:next.fightingStyle,subclass:next.subclass,scores:next.scores,asiTaken:next.asiTaken};
+        if(asi){const health=fighterFeatureHealth(live,liveNext,p.hp);p.hp=health.hp;p.maxHp=health.maxHp;}
+        this.fighterProfiles.set(p,liveNext);
         this.combatSvc.recalcStats(p);
         this.sendFighterProfile(sid);reply(true,"Fighter feature saved.");
+        if(asi&&this.state.players.get(sid)===p)void this.savePlayer(sid);
       });
     }catch(e){console.error("[Drak feature choice]",e);reply(false,"Unable to save choice.");}
   }

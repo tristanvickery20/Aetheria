@@ -464,6 +464,31 @@ async function main() {
     const styleBack=await connect(xpAccount,roomId);
     await waitFor("style AC persists",()=>styleBack.state.players.get(styleBack.sessionId)?.drakArmorClass===19);
     console.log("[PASS] real Fighter style choice, level gating, no replacement and persistent defense AC");
+    const styleBackSid=styleBack.sessionId;await styleBack.leave();rooms.delete(styleBack);
+    await waitFor("style reconnect saved",()=>!second.state.players.has(styleBackSid));
+    // Disposable fixture only: use the real join reconciliation to reach level 4.
+    await db.character.update({where:{id:xpAccount.characterId},data:{exp:2700}});
+    const asiRoom=await connect(xpAccount,roomId);
+    const asiSelf=()=>asiRoom.state.players.get(asiRoom.sessionId);
+    await waitFor("ASI level unlock",()=>asiSelf()?.drakRulesLevel===4&&asiSelf()?.maxHp===36);
+    let asiReplies=[],asiProfile;
+    asiRoom.onMessage("drakFeatureResult",m=>asiReplies.push(m));
+    asiRoom.onMessage("drakPrivateProfile",m=>{asiProfile=m.profile;});
+    const beforeHp=asiSelf().hp;
+    asiRoom.send("drakFeatureChoice",{kind:"asi",choice:["con","con"]});
+    await waitFor("ASI applied",()=>asiReplies.length===1&&asiProfile?.asiTaken&&asiSelf()?.maxHp===40);
+    assert.equal(asiReplies[0].ok,true);assert.equal(asiProfile.scores.con,16);
+    assert.equal(asiSelf().hp,Math.min(40,beforeHp+4));
+    asiRoom.send("drakFeatureChoice",{kind:"asi",choice:["str","str"]});
+    await waitFor("ASI replay rejected",()=>asiReplies.length===2);
+    assert.equal(asiReplies[1].ok,false);
+    const asiSid=asiRoom.sessionId;await asiRoom.leave();rooms.delete(asiRoom);
+    await waitFor("ASI saved",()=>!second.state.players.has(asiSid));
+    const savedAsi=await db.character.findUniqueOrThrow({where:{id:xpAccount.characterId}});
+    assert.equal(JSON.parse(savedAsi.drakProfileJson).asiTaken,true);assert.equal(savedAsi.maxHp,40);
+    const asiBack=await connect(xpAccount,roomId);
+    await waitFor("ASI HP persists",()=>asiBack.state.players.get(asiBack.sessionId)?.maxHp===40);
+    console.log("[PASS] real level 4 ASI, Constitution HP adjustment, replay rejection and reconnect");
 
   }finally{await db.$disconnect();}
 

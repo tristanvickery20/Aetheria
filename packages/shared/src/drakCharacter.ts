@@ -10,11 +10,13 @@ export type FighterProfileV1 = {
   level: number;
   fightingStyle?: FighterStyle;
   subclass?: "champion";
+  asiTaken?: true;
   scores: AbilityScores;
   equipment: { weapon: FighterWeapon; armor: FighterArmor; shield: boolean };
 };
 export const FIGHTER_STYLES = ["defense","dueling","great_weapon_fighting"] as const;
 export type FighterStyle = typeof FIGHTER_STYLES[number];
+export type FighterFeatureChoice = {kind:"style"|"subclass";choice:string}|{kind:"asi";choice:[Ability,Ability]};
 export type FighterWeapon = "longsword" | "greatsword" | "longbow";
 export type FighterArmor = "unarmored" | "leather" | "chain_mail";
 export const FIGHTER_SAVES: readonly Ability[] = ["str","con"];
@@ -53,11 +55,13 @@ export function readDrakProfile(json:unknown):FighterProfileV1|null {
       typeof p.equipment.shield!=="boolean")return null;
     if(p.fightingStyle!==undefined&&!FIGHTER_STYLES.includes(p.fightingStyle))return null;
     if(p.subclass!==undefined&&(p.subclass!=="champion"||p.level<3))return null;
+    if(p.asiTaken!==undefined&&(p.asiTaken!==true||p.level<4))return null;
     const weapon=p.equipment.weapon as FighterWeapon;
     const armor=p.equipment.armor as FighterArmor;
     if(FIGHTER_WEAPONS[weapon].twoHanded&&p.equipment.shield)return null;
     return {version:1,classId:"fighter",race:p.race,level:p.level,
       ...(p.fightingStyle?{fightingStyle:p.fightingStyle as FighterStyle}:{}),...(p.subclass?{subclass:"champion" as const}:{}),
+      ...(p.asiTaken?{asiTaken:true as const}:{}),
       scores:{str:p.scores.str,dex:p.scores.dex,con:p.scores.con,int:p.scores.int,wis:p.scores.wis,cha:p.scores.cha},
       equipment:{weapon,armor,shield:p.equipment.shield}};
   }catch{return null;}
@@ -85,5 +89,22 @@ export function chooseFighterFeature(profile:FighterProfileV1,input:unknown):Fig
  const c=input as {kind?:unknown;choice?:unknown};
  if(c.kind==="style"&&!p.fightingStyle&&FIGHTER_STYLES.includes(c.choice as FighterStyle))return {...p,fightingStyle:c.choice as FighterStyle};
  if(c.kind==="subclass"&&!p.subclass&&p.level>=3&&c.choice==="champion")return {...p,subclass:"champion"};
+ // First-slice level 4 ASI: two points in one or two abilities, capped at 20.
+ if(c.kind==="asi"&&p.level>=4&&!p.asiTaken&&Array.isArray(c.choice)&&c.choice.length===2){
+  const scores={...p.scores};
+  for(const a of c.choice){
+   if(!(ABILITIES as readonly unknown[]).includes(a))return null;
+   const ability=a as Ability;
+   if(scores[ability]>=20)return null;
+   scores[ability]++;
+  }
+  return {...p,scores,asiTaken:true};
+ }
  return null;
+}
+
+/** Keep missing HP unchanged when Constitution raises the maximum. Never revive a dead character. */
+export function fighterFeatureHealth(before:FighterProfileV1,after:FighterProfileV1,hp:number){
+ const oldMax=maximumHitPoints(before.level,10,before.scores.con),maxHp=maximumHitPoints(after.level,10,after.scores.con);
+ return {maxHp,hp:hp<=0?0:Math.max(1,Math.min(maxHp,Math.min(hp,oldMax)+maxHp-oldMax))};
 }

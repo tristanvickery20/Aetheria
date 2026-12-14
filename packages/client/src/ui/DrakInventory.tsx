@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Canvas} from "@react-three/fiber";
 import {OrbitControls} from "@react-three/drei";
-import {ABILITIES,abilityModifier,fighterArmorClass,fighterWeaponDamageModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
+import {ABILITIES,abilityModifier,chooseFighterFeature,type Ability,type FighterFeatureChoice,fighterArmorClass,fighterWeaponDamageModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
 import {SavedHeroModel} from "../scene/models/SavedHeroModel";
 import {type CharacterSummary} from "../store";
 import "./DrakInventory.css";
@@ -20,7 +20,7 @@ function ItemArt({id}:{id?:DrakItemId}){
  {kind==="weapon"?(item.mode==="ranged"?<><path d="M8 6Q35 20 8 34L15 20Z"/><path d="M5 20H35M30 16L35 20L30 24"/></>:<><path d="M8 32L29 7L36 4L33 12L12 34Z" fill="#908b82"/><path d="M7 23L17 33M5 35L9 31"/></>):kind==="armor"?<><path d="M12 5L17 8H23L28 5L35 12L29 21L26 17L28 35H12L14 17L11 21L5 12Z" fill="#514b43"/><path d="M17 8L20 15L23 8M14 24H26"/></>:kind==="shield"?<><path d="M8 7L20 3L32 7V20Q31 30 20 36Q9 30 8 20Z" fill="#534332"/><path d="M20 7V31M12 14H28"/></>:kind==="supply"?<><path d="M8 11H32V34H8Z" fill="#514b43"/><path d="M14 11V6H26V11M8 17H32M18 17V23H22V17"/></>:<><path d="M12 7H28L32 17L27 34H13L8 17Z" fill="#514b43"/><path d="M8 17H32"/></>}
  </svg>;
 }
-export default function DrakInventory({character,token,gold,progress,featureNotice,onFeatureChoice,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;progress?:{level:number;xp:number};featureNotice?:string;onFeatureChoice?:(choice:{kind:"style"|"subclass";choice:string})=>void;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
+export default function DrakInventory({character,token,gold,progress,featureNotice,onFeatureChoice,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;progress?:{level:number;xp:number};featureNotice?:string;onFeatureChoice?:(choice:FighterFeatureChoice)=>void;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
  const [gear,setGear]=useState<GearStateV1>(character.drakGear!);
  const revision=useRef(gear.revision);
  const [selected,setSelected]=useState<DrakItemId|null>(null);
@@ -31,10 +31,13 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const [tab,setTab]=useState<"inventory"|"crafting">("inventory");
  const [busy,setBusy]=useState(true);
  const [error,setError]=useState("");
+ const [asiFirst,setAsiFirst]=useState<Ability>("str"),[asiSecond,setAsiSecond]=useState<Ability>("con");
  const endpoint="/api/auth/characters/"+encodeURIComponent(character.id)+"/drak-gear";
  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
  const profile={...character.drakProfile!,level:progress?.level??character.drakProfile!.level};
  const xp=progress?.xp??character.exp??0,xpProgress=drakXpProgress(xp,profile.level);
+ const asiChoice:FighterFeatureChoice={kind:"asi",choice:[asiFirst,asiSecond]};
+ const asiPreview=chooseFighterFeature(profile,asiChoice);
  const ap=parseAppearance(character.appearance);
  function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
@@ -78,7 +81,15 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
     ].map(([id,name])=><button key={id} disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose "+label(id)+"?"))onFeatureChoice({kind:"style",choice:id});}}>{name}</button>)}</div>}
     <p>Subclass: {profile.subclass?label(profile.subclass):profile.level<3?"Unlocks at level 3":"Unchosen"}</p>
     {profile.level>=3&&!profile.subclass&&onFeatureChoice&&<div className="di-inspect"><p>Champion: weapon critical hits on natural 19–20. Other subclasses are not available yet; you can leave this choice open.</p><button disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose Champion? Other subclasses are still pending."))onFeatureChoice({kind:"subclass",choice:"champion"});}}>Choose Champion</button></div>}
-    {featureNotice&&<p role="status">{featureNotice}</p>}<p>Second Wind · short/long rest</p><p>Action Surge · {profile.level>=2?"Unlocked":"Level 2"}</p><p>Extra Attack · {profile.level>=5?"Two strikes per attack action":"Level 5"}</p>
+    <p>Ability score improvement: {profile.asiTaken?"Selected":profile.level<4?"Unlocks at level 4":"Available"}</p>
+     {profile.level>=4&&!profile.asiTaken&&onFeatureChoice&&<div className="di-inspect">
+      <p>Increase one ability by 2 or two abilities by 1. Maximum score 20. This choice is permanent in the current preview.</p>
+      <label>First point <select value={asiFirst} onChange={e=>setAsiFirst(e.target.value as Ability)}>{ABILITIES.map(a=><option key={a} value={a}>{a.toUpperCase()} ({profile.scores[a]})</option>)}</select></label>
+      <label>Second point <select value={asiSecond} onChange={e=>setAsiSecond(e.target.value as Ability)}>{ABILITIES.map(a=><option key={a} value={a}>{a.toUpperCase()} ({profile.scores[a]})</option>)}</select></label>
+      {asiPreview?<p>{ABILITIES.filter(a=>asiPreview.scores[a]!==profile.scores[a]).map(a=>a.toUpperCase()+" "+profile.scores[a]+" → "+asiPreview.scores[a]).join(" · ")}</p>:<p>Choose abilities that remain at or below 20.</p>}
+      <button disabled={!asiPreview||featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently apply these two ability points?"))onFeatureChoice(asiChoice);}}>Apply ability points</button>
+     </div>}
+     {featureNotice&&<p role="status">{featureNotice}</p>}<p>Second Wind · short/long rest</p><p>Action Surge · {profile.level>=2?"Unlocked":"Level 2"}</p><p>Extra Attack · {profile.level>=5?"Two strikes per attack action":"Level 5"}</p>
     <h2>Conditions & resistances</h2><p className="di-muted">Encounter integration pending.</p>
     <h2>Passive stats</h2><p>Initiative modifier {signed(abilityModifier(profile.scores.dex))}</p><p>Passive Perception {10+abilityModifier(profile.scores.wis)} (untrained baseline)</p>
    </section>
