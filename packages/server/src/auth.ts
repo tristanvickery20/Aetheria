@@ -151,14 +151,16 @@ export function validatePassword(password: string): string | null {
 }
 
 function summarizeCharacter(c: any) {
+  const profile=readDrakProfile(c.drakProfileJson);
   return {
     id: c.id,
     name: c.name,
     job: c.job,
-    level: c.level,
+    level: profile?.level??c.level,
+    exp: c.exp,
     mapId: c.mapId,
     appearance: c.appearance,
-    drakProfile: readDrakProfile(c.drakProfileJson),
+    drakProfile: profile,
     drakGear: readDrakGearJson(c.drakGearJson),
     createdAt: c.createdAt,
   };
