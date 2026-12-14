@@ -2,6 +2,7 @@
 // Run only against the disposable CI database and server on localhost.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import { Client } from "colyseus.js";
 
 const HTTP = "http://127.0.0.1:2567";
@@ -414,6 +415,36 @@ async function main() {
   console.log("[PASS] real two-Fighter trade, changed-offer reconfirmation, persisted gold and bag, replay rejection");
   const bId=await trialCombat(a,b);
   await practiceCombat(a,b,bId);
+  // Seed only a disposable CI character close to a threshold, then use the
+  // ordinary authenticated quest turn-in, never a production XP grant endpoint.
+  assert.ok(process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?"),"progression fixture requires isolated CI DB");
+  const fixture=await post("/api/auth/characters",{name:a.name+"_xp",job:"fighter",appearance:{race:"variant_human"}},a.token);
+  const xpAccount={...a,characterId:fixture.character.id};
+  const requireServer=createRequire(new URL("../server/package.json",import.meta.url));
+  const {PrismaClient}=requireServer("@prisma/client");
+  const db=new PrismaClient();
+  try{
+    await db.character.update({where:{id:xpAccount.characterId},data:{exp:295,hp:7,maxHp:12,posX:-5,posZ:-2,drakSecondWindSpent:true,drakHitDiceSpent:1,questsJson:JSON.stringify({active:{q_slime_starter:5},completed:[]})}});
+    const xpRoom=await connect(xpAccount,roomId);
+    const self=()=>xpRoom.state.players.get(xpRoom.sessionId);
+    await waitFor("pre-level XP",()=>self()?.exp===295&&self()?.drakRulesLevel===1);
+    let rewardCount=0;
+    xpRoom.onMessage("questReward",()=>rewardCount++);
+    xpRoom.send("questTurnIn",{questId:"q_slime_starter"});
+    xpRoom.send("questTurnIn",{questId:"q_slime_starter"});
+    await waitFor("real quest advances Fighter",()=>self()?.exp===345&&self()?.drakRulesLevel===2&&self()?.level===2&&self()?.maxHp===20);
+    assert.equal(self().drakSecondWindSpent,true);assert.equal(self().drakHitDiceSpent,1);
+    await waitFor("one quest receipt",()=>rewardCount===1);
+    const xpSid=xpRoom.sessionId;await xpRoom.leave();rooms.delete(xpRoom);
+    await waitFor("progression session saved",()=>!second.state.players.has(xpSid));
+    const stored=await db.character.findUniqueOrThrow({where:{id:xpAccount.characterId}});
+    assert.equal(stored.exp,345);assert.equal(stored.level,2);assert.equal(JSON.parse(stored.drakProfileJson).level,2);assert.equal(stored.maxHp,20);
+    assert.ok(JSON.parse(stored.questsJson).completed.includes("q_slime_starter"));
+    const xpBack=await connect(xpAccount,roomId);
+    await waitFor("level and XP persisted",()=>xpBack.state.players.get(xpBack.sessionId)?.exp===345&&xpBack.state.players.get(xpBack.sessionId)?.drakRulesLevel===2);
+    console.log("[PASS] real quest XP, duplicate reward rejection, level-up, HP/rest resources and reconnect");
+  }finally{await db.$disconnect();}
+
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
 }
 
