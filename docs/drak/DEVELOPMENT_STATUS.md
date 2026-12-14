@@ -60,3 +60,5 @@ Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render
 
 ### Phase 12C — ranged cover and presentation
 12B passed CI 49289522966 and assets 49289522950; deployment dep-dcfub7t6e07s73e3gagg initiated. Added conservative terrain/registered-obstacle line of sight, bounded cosmetic projectile pool and a dedicated ranged ammunition network fixture. 12C CI pending. Dedicated bow draw/release animation remains incomplete and must not be reported as working. Next verify/deploy and off-hand integration; existing manual acceptance/performance remain pending.
+
+12C first CI run 49290146199 passed builds, type checks and unit tests but failed before ranged network exercise: the fixture attempted a fourth character on a capped account. Use a separate disposable registered archer account; no production limit change. Off-hand candidate 53576e8 is retained separately on drak/phase-12d-offhand until 12C passes and deploys. Rerun required.

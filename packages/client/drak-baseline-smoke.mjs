@@ -491,8 +491,11 @@ async function main() {
     console.log("[PASS] real level 4 ASI, Constitution HP adjustment, replay rejection and reconnect");
     // Use a disposable archer at an actual wolf location, not a production teleport or spawn API.
     const liveWolf=await waitFor("world wolf for ranged fixture",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0));
-    const archer=await post("/api/auth/characters",{name:a.name+"_ar",job:"fighter",appearance:{race:"variant_human"},starterId:"fighter_archer"},a.token);
-    const archerAccount={...a,characterId:archer.character.id};
+    // The main CI account already owns three characters (the server cap).
+    const archerName="ci_"+tag+"_ar";
+    const archerUser=await post("/api/auth/register",{username:archerName,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
+    const archer=await post("/api/auth/characters",{name:archerName,job:"fighter",appearance:{race:"variant_human"},starterId:"fighter_archer"},archerUser.token);
+    const archerAccount={name:archerName,token:archerUser.token,characterId:archer.character.id};
     const archerGear={...archer.character.drakGear,bag:{...archer.character.drakGear.bag,arrows:1}};
     await db.character.update({where:{id:archerAccount.characterId},data:{exp:6500,posX:liveWolf.pos.x,posZ:liveWolf.pos.z,drakGearJson:JSON.stringify(archerGear)}});
     const archerRoom=await connect(archerAccount,roomId);
@@ -507,12 +510,12 @@ async function main() {
     await waitFor("one ammo shot and private inventory notification",()=>attackReceipt?.ammoSpent===1&&privateGear?.revision===archerGear.revision+1&&projectile);
     assert.equal(attackReceipt.rolls.length,1);
     assert.equal(privateGear.bag.arrows,undefined);
-    const spent=await loadGear(archerPath,a.token);
+    const spent=await loadGear(archerPath,archerAccount.token);
     assert.equal(spent.bag.arrows,undefined);assert.equal(spent.revision,archerGear.revision+1);
     const archerSid=archerRoom.sessionId;await archerRoom.leave();rooms.delete(archerRoom);
     await waitFor("archer saved",()=>!second.state.players.has(archerSid));
     const archerBack=await connect(archerAccount,roomId);
-    assert.deepEqual(await loadGear(archerPath,a.token),spent);
+    assert.deepEqual(await loadGear(archerPath,archerAccount.token),spent);
     // Empty ammo rejection is independently covered by deterministic server tests.
     console.log("[PASS] network ranged shot, private inventory debit, peer projectile and persisted ammo after reconnect");
 
