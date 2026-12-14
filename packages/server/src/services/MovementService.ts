@@ -5,7 +5,7 @@
  */
 import type { WorldState, Player } from "@game/shared";
 import type { MapId } from "@game/shared";
-import { GAME_CONFIG } from "@game/shared";
+import { GAME_CONFIG, drakTerrain } from "@game/shared";
 
 // ---------- util ----------
 
@@ -17,14 +17,7 @@ export function clamp(v: number, lo: number, hi: number): number {
 
 /** Deterministic server-side terrain height (mirrors client chunkWorld.getHeight). */
 export function estimateHeight(x: number, z: number): number {
-  const d = Math.sqrt(x * x + z * z);
-  if (d < 18) return 0; // flat spawn ring
-  const n = (Math.sin(x * 0.05) * Math.cos(z * 0.05) +
-             Math.sin(x * 0.11) * 0.3 + Math.cos(z * 0.09) * 0.3) * 0.5 + 0.5;
-  const ramp = Math.min(1, (d - 18) / 10);
-  let h = Math.pow(Math.max(0, n), 1.5) * 18 * ramp;
-  h = Math.floor(h / 1.2) * 1.2;
-  return h;
+  return drakTerrain.getSmoothHeight(x,z);
 }
 
 // ---------- portal ----------

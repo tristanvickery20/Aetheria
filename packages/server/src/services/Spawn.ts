@@ -1,5 +1,5 @@
 import {
-  Player, Monster, MonsterKind, MONSTERS
+  Player, Monster, MonsterKind, MONSTERS, drakCreature, DRAK_RESOURCE_MANIFEST, DRAK_RESOURCE_DEFS, isDrakResourceKind
 } from "@game/shared";
 
 export class Spawn {
@@ -37,13 +37,17 @@ export class Spawn {
   spawnMonster(kind: MonsterKind, x: number, z: number) {
     const def = MONSTERS[kind];
     if (!def) return;
-    const id = `m_${Math.random().toString(36).slice(2, 9)}`;
+    const fixed=this.state.mapId==="field"&&isDrakResourceKind(kind)?DRAK_RESOURCE_MANIFEST.find(n=>n.kind===kind&&n.x===x&&n.z===z):undefined;
+    if(this.state.mapId==="field"&&isDrakResourceKind(kind)&&!fixed)return;
+    const id = fixed?.id??`m_${Math.random().toString(36).slice(2, 9)}`;
+    if(this.state.monsters.has(id))return;
     const m = new Monster();
     m.id = id; m.kind = kind;
     m.pos.x = x; m.pos.z = z;
     const hpMult = this.monsterHpMultiplier(kind);
-    const scaledHp = Math.floor(def.hp * hpMult);
-    m.hp = scaledHp; m.maxHp = scaledHp;
+    const scaledHp = Math.floor((drakCreature(kind)?.hp??def.hp) * hpMult);
+    m.hp = fixed?0:scaledHp; m.maxHp = fixed?DRAK_RESOURCE_DEFS[fixed.kind].budget:scaledHp;
+    if(fixed)m.dead=true; // fail closed until persisted state loads
     this.state.monsters.set(id, m);
     this.monsterSpawn.set(id, { x, z, kind });
   }
@@ -69,7 +73,7 @@ export class Spawn {
     if (anchors.length === 0) return;
 
     for (const [id, m] of this.state.monsters) {
-      if (m.dead) continue;
+      if (m.dead||m.id.startsWith("rn1:")) continue;
       const cfg = (MONSTERS as any)[m.kind];
       if (!cfg || cfg.aggroRange === -2) continue;
       let nearest = Infinity;
@@ -144,32 +148,7 @@ export class Spawn {
       if (Math.random() < 0.35) this.spawnMonster(kind, sx, sz);
     }
 
-    for (const k of candidates) {
-      if (this.spawnedResourceChunks.has(k)) continue;
-      const [cx, cz] = k.split(",").map(Number);
-      const chunkCx = (cx + 0.5) * CHUNK_SIZE;
-      const chunkCz = (cz + 0.5) * CHUNK_SIZE;
-      const distToOrigin = Math.hypot(chunkCx, chunkCz);
-      if (distToOrigin < SPAWN_RADIUS + 6) {
-        this.spawnedResourceChunks.add(k);
-        continue;
-      }
-      const nodeCount = 2 + Math.floor(Math.random() * 3);
-      const biome = biomeAtServer(chunkCx, chunkCz);
-      const nodeKinds: MonsterKind[] = biome === "forest" ? ["tree_node", "tree_node", "berry_bush"]
-        : biome === "snow" ? ["rock_node", "rock_node", "ore_node"]
-        : biome === "desert" ? ["rock_node", "rock_node", "crystal_node"]
-        : ["tree_node", "rock_node", "berry_bush"];
-      for (let n = 0; n < nodeCount; n++) {
-        const sx = (cx + 0.1 + Math.random() * 0.8) * CHUNK_SIZE;
-        const sz = (cz + 0.1 + Math.random() * 0.8) * CHUNK_SIZE;
-        if (Math.hypot(sx, sz) < SPAWN_RADIUS + 4) continue;
-        const kind = nodeKinds[Math.floor(Math.random() * nodeKinds.length)];
-        this.spawnMonster(kind, sx, sz);
-      }
-      this.spawnedResourceChunks.add(k);
-    }
-
+    // Field resources use the fixed authored manifest; never randomize them on chunk entry.
     for (const k of candidates) {
       if (this.spawnedChestChunks.has(k)) continue;
       const [cx, cz] = k.split(",").map(Number);

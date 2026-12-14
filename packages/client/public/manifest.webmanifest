@@ -1,12 +1,12 @@
 {
-  "name": "Aetheria — Cute MMORPG",
-  "short_name": "Aetheria",
-  "description": "ผจญภัย ตกปลา ปลูกผัก เลี้ยงสัตว์ ในโลกบล็อก",
+  "name": "Tales of Drak",
+  "short_name": "Tales of Drak",
+  "description": "Private cooperative dark-fantasy RPG playtest",
   "start_url": "/",
   "display": "fullscreen",
   "orientation": "any",
   "background_color": "#0c1024",
-  "theme_color": "#22d3ee",
+  "theme_color": "#181414",
   "icons": [
     {
       "src": "/assets/icons/icon-72.png",

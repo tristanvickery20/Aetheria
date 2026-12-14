@@ -28,11 +28,11 @@ type Palette = {
 const PALETTES: Record<MapId, Palette> = {
   field: {
     // Pagonia-style saturated palette
-    groundA: "#7ed957", groundB: "#9fea4e", groundC: "#4f9e2e",
-    rock: "#c2b8aa", rockDark: "#7c6f5d",
-    trunk: "#6b3917", leavesA: "#3fb555", leavesB: "#6bd66e",
-    river: "#7dd3fc", riverDeep: "#0c7eb8",
-    flowerA: "#ec4899", flowerB: "#fde047",
+    groundA: "#687650", groundB: "#7b825a", groundC: "#5c6845",
+    rock: "#8b8981", rockDark: "#625a4f",
+    trunk: "#544335", leavesA: "#465a3a", leavesB: "#576b46",
+    river: "#64808a", riverDeep: "#3b5661",
+    flowerA: "#87605e", flowerB: "#c2a06a",
   },
   dungeon: {
     groundA: "#4a3568", groundB: "#5b4286", groundC: "#3a2854",
@@ -51,7 +51,7 @@ const PALETTES: Record<MapId, Palette> = {
   dungeon_frost: {
     groundA: "#3a6ea5", groundB: "#4a82bc", groundC: "#2a5888",
     rock: "#6b8bae", rockDark: "#4a6580",
-    trunk: "#1a3a5c", leavesA: "#38bdf8", leavesB: "#7dd3fc",
+    trunk: "#1a3a5c", leavesA: "#38bdf8", leavesB: "#64808a",
     river: "#0ea5e9", riverDeep: "#0369a1",
     flowerA: "#e0f2fe", flowerB: "#bae6fd",
   },
@@ -138,19 +138,15 @@ function buildField(mapId: MapId, size: number, pal: Palette) {
     ];
     for (const h of huts) {
       // base walls
-      village.push({ x: h.x, y: 1, z: h.z, sx: 3, sy: 2, sz: 3, color: "#9a7e5c" });
-      // roof
-      village.push({ x: h.x, y: 2.4, z: h.z, sx: 3.4, sy: 0.4, sz: 3.4, color: "#7c2d12" });
-      village.push({ x: h.x, y: 2.8, z: h.z, sx: 2.6, sy: 0.4, sz: 2.6, color: "#7c2d12" });
-      village.push({ x: h.x, y: 3.15, z: h.z, sx: 1.6, sy: 0.3, sz: 1.6, color: "#7c2d12" });
+      village.push({ x: h.x, y: 1, z: h.z, sx: 3, sy: 2, sz: 3, color: "#a39a86" });
       // door
-      village.push({ x: h.x, y: 0.6, z: h.z + 1.51, sx: 0.6, sy: 1.2, sz: 0.05, color: "#3a2618" });
+      village.push({ x: h.x, y: 0.6, z: h.z + 1.51, sx: 0.6, sy: 1.2, sz: 0.05, color: "#44372e" });
       // window
-      village.push({ x: h.x + 1.0, y: 1.2, z: h.z + 1.51, sx: 0.4, sy: 0.4, sz: 0.05, color: "#fde047" });
+      village.push({ x: h.x + 1.0, y: 1.2, z: h.z + 1.51, sx: 0.4, sy: 0.4, sz: 0.05, color: "#c2a06a" });
     }
     // central fountain
     village.push({ x: 0, y: 0.2, z: 0, sx: 2.5, sy: 0.3, sz: 2.5, color: "#71717a" });
-    village.push({ x: 0, y: 0.45, z: 0, sx: 2.0, sy: 0.2, sz: 2.0, color: "#3aa0d8" });
+    village.push({ x: 0, y: 0.45, z: 0, sx: 2.0, sy: 0.2, sz: 2.0, color: "#4d6870" });
   }
 
   return { groundPatches, mountains, decor, village };
@@ -191,6 +187,7 @@ export function Environment({ mapId, room, onTerrainReady }: { mapId: MapId; roo
           {room && <ChunkedTerrain room={room} onInitialReady={onTerrainReady} />}
           {/* Village buildings (at center) */}
           <InstancedBlocks blocks={data.village} />
+          <MedievalVillage walls={data.village.filter(v=>v.sy===2 && v.sx===3 && v.sz===3)} />
         </>
       ) : (
         <>
@@ -212,9 +209,42 @@ export function Environment({ mapId, room, onTerrainReady }: { mapId: MapId; roo
           so terrain/decor popping in and out at the edge of render distance
           reads as haze instead of an obviously empty gap; dungeons keep the
           tighter, moodier 40-90 fog since those maps are small. */}
-      <fog attach="fog" args={[mapId === "dungeon" ? "#1a0f2c" : "#a8d8f0", mapId === "field" ? 28 : 40, mapId === "field" ? 62 : 90]} />
+      <fog attach="fog" args={[mapId === "dungeon" ? "#25242a" : "#a2a9a4", mapId === "field" ? 28 : 40, mapId === "field" ? 62 : 90]} />
     </group>
   );
+}
+
+/** Pitched slate roofs and exposed timber facades. House footprints and
+ * original obstacle registration stay unchanged. Shared instanced trim.
+ */
+function MedievalVillage({walls}:{walls:Block[]}) {
+  const roof=useMemo(()=>{
+    const shape=new THREE.Shape();
+    shape.moveTo(-1.72,0);shape.lineTo(1.72,0);shape.lineTo(0,1.18);shape.closePath();
+    return new THREE.ExtrudeGeometry(shape,{depth:3.44,bevelEnabled:false,steps:1});
+  },[]);
+  useEffect(()=>()=>roof.dispose(),[roof]);
+  const trim=useMemo(()=>{
+    const blocks:Block[]=[];
+    for(const w of walls){
+      for(const side of [-1,1]){
+        const z=w.z+side*1.53;
+        for(const offset of [-1.40,1.40]){
+          blocks.push({x:w.x+offset,y:1,z,sx:0.13,sy:2,sz:0.08,color:"#48382d"});
+        }
+        for(const y of [0.12,1.90]){
+          blocks.push({x:w.x,y,z,sx:2.94,sy:0.14,sz:0.08,color:"#48382d"});
+        }
+      }
+    }
+    return blocks;
+  },[walls]);
+  return <group>
+    {walls.map(w=><mesh key={w.x+","+w.z} geometry={roof} position={[w.x,2,w.z-1.72]} dispose={null}>
+      <meshLambertMaterial color="#484a48"/>
+    </mesh>)}
+    <InstancedBlocks blocks={trim}/>
+  </group>;
 }
 
 /** Renders many same-colored boxes via grouping by color (cheap-ish) */

@@ -52,7 +52,7 @@ export function AutoPotionPoller({ room }: { room: Room<WorldState> }) {
     const id = setInterval(() => {
       if (!cfg.enabled) return;
       const me = room.state.players.get(room.sessionId) as Player | undefined;
-      if (!me || me.dead) return;
+      if (!me || me.dead || me.drakRulesLevel) return;
       const now = performance.now();
       if (now - lastUseAt.current < 1500) return;
       const hpPct = (me.hp / me.maxHp) * 100;

@@ -1,0 +1,42 @@
+name: Drak character asset compatibility
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/drak-character-asset-probe.yml'
+      - 'packages/client/drak-character-asset-probe.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Retrieve pinned MIT character source into temporary directory
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/drak-character-source"
+          git init "$source"
+          git -C "$source" remote add origin https://github.com/holokat/game-assets.git
+          git -C "$source" sparse-checkout init --cone
+          git -C "$source" sparse-checkout set site/fantasy-studio
+          git -C "$source" fetch --depth=1 --filter=blob:none origin 3d07a13c4c300c5e5b19388f77ae90346b4568d2
+          git -C "$source" checkout --detach FETCH_HEAD
+          test "$(git -C "$source" rev-parse HEAD)" = "3d07a13c4c300c5e5b19388f77ae90346b4568d2"
+          ln -s "$GITHUB_WORKSPACE/packages/client/node_modules" "$source/node_modules"
+          echo "DRAK_ASSET_SOURCE=$source" >> "$GITHUB_ENV"
+      - name: Exercise character factories using Drak's installed Three.js
+        run: node packages/client/drak-character-asset-probe.mjs

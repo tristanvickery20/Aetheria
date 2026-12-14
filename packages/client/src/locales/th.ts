@@ -521,9 +521,9 @@ export const th = {
   "loading.preparingScene": "กำลังเตรียมฉาก...",
 
   // ── Onboarding ────────────────────────────────────────────────
-  "onboard.welcome": "ยินดีต้อนรับสู่ AETHERIA",
+  "onboard.welcome": "ยินดีต้อนรับสู่ TALES OF DRAK",
   "onboard.step": "",
-  "onboard.step1Title": "🌸 ยินดีต้อนรับสู่ Aetheria",
+  "onboard.step1Title": "🌸 ยินดีต้อนรับสู่ Tales of Drak",
   "onboard.step1Body": "เลื่อนซ้ายเพื่อเคลื่อนที่ · ลากนิ้วหรือกด WASD",
   "onboard.step2Title": "⚔ โจมตี",
   "onboard.step2Body": "แตะมอนสเตอร์เพื่อเลือกเป้าหมาย แล้วกดดาบขวาล่าง",
@@ -795,7 +795,7 @@ export const th = {
   "levelup.improved": "เก่งขึ้นแล้ว!",
 
   // ── Hint System ──────────────────────────────────────────
-  "hint.meetTutor": "ยินดีต้อนรับสู่ Aetheria! ไปคุยกับ Sera เพื่อเรียนรู้พื้นฐาน",
+  "hint.meetTutor": "ยินดีต้อนรับสู่ Tales of Drak! ไปคุยกับ Sera เพื่อเรียนรู้พื้นฐาน",
   "hint.seraGuide": "Sera ผู้นำทาง",
   "hint.drinkWater": "กระหายน้ำแล้ว! ไปดื่มน้ำที่ทะเลสาบ",
   "hint.lake": "ทะเลสาบ",

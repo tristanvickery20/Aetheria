@@ -1,5 +1,5 @@
 export type JobId =
-  | "novice"
+  | "novice" | "fighter"
   | "swordsman" | "mage" | "archer" | "acolyte" | "thief"
   | "knight" | "wizard" | "sniper" | "priest" | "assassin"
   | "lord_knight" | "high_wizard" | "sniper_t2" | "high_priest" | "assassin_t2";
@@ -45,7 +45,28 @@ export type JobDef = {
   baseLuk?: number;
 };
 
+// The approved roster. Only Fighter has a current prototype combat implementation.
+export const DRAK_CLASSES = [
+  {id:"fighter",name:"Fighter",available:true,description:"Martial melee combat and endurance."},
+  {id:"wizard",name:"Wizard",available:false,description:"Arcane spellcasting."},
+  {id:"cleric",name:"Cleric",available:false,description:"Divine magic and support."},
+  {id:"warlock",name:"Warlock",available:false,description:"Pact magic."},
+  {id:"rogue",name:"Rogue",available:false,description:"Precision and stealth."},
+  {id:"barbarian",name:"Barbarian",available:false,description:"Rage and close combat."},
+  {id:"ranger",name:"Ranger",available:false,description:"Wilderness and ranged combat."},
+] as const;
+
 export const JOBS: Record<JobId, JobDef> = {
+  fighter: {
+    id:"fighter",name:"Fighter",hpPerLevel:30,atkPerLevel:5,baseMaxMp:30,mpPerLevel:2,
+    // Transitional real-time abilities use existing server-validated damage,
+    // status and cooldown systems. Not final D&D action-economy rules.
+    skills:[
+      {id:"drak_power_strike",name:"Power Strike",manaCost:5,cooldownMs:1800,range:2.5,damageMult:1.8,hotkey:1,icon:"⚔",desc:"Heavy melee strike."},
+      {id:"drak_cleave",name:"Cleave",manaCost:10,cooldownMs:4500,range:3,damageMult:1.25,aoeRadius:2.5,hotkey:2,icon:"🗡",desc:"Strike nearby foes."},
+      {id:"drak_shield_bash",name:"Shield Bash",manaCost:8,cooldownMs:6000,range:2.5,damageMult:1.0,hotkey:3,icon:"🛡",desc:"Strike and briefly stun a foe.",status:{kind:"stun",durationMs:1000}},
+    ],
+  },
   novice: {
     id: "novice",
     name: "Novice",

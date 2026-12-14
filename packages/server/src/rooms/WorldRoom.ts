@@ -35,6 +35,13 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
+import {chooseFighterFeature,fighterFeatureHealth,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {subscribeDrakGear,publicDrakGear,publishDrakGear} from "../services/DrakGearUpdates.js";
+import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
+import {drakItem,drakCreature,fighterWeaponRange,spendFighterAmmo,DRAK_BASIC_ATTACK_MS,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
+import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
+import {DrakTrade,exchangeDrakTrade} from "../services/DrakTrade.js";
+import type {DrakTradeOffer} from "@game/shared";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
 import { SpatialHash } from "../services/SpatialHash.js";
@@ -49,6 +56,18 @@ import { Auction } from "../services/Auction.js";
 import { Guild } from "../services/Guild.js";
 import { registerGuildHandlers } from "../services/Guild.js";
 import { Combat } from "../services/Combat.js";
+import { DrakRest } from "../services/DrakRest.js";
+import {commitWizardCast} from "../services/DrakWizardCasting.js";
+import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
+import {commitDrakCraft} from "../services/DrakCrafting.js";
+import {commitDrakFood} from "../services/DrakFood.js";
+import {planDrakDrawWeapon,drakPendingPreferredWeapon} from "@game/shared";
+import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
+import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
+import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,drakFixtureNearby,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
+import {drakWoodworkingNearby} from "@game/shared";
+import {drakResourceNode,isDrakResourceKind,DRAK_HARVEST_MS,DRAK_HARVEST_REACH,type DrakResourceState} from "@game/shared";
+import {readWizardProfile,deriveWizardProfile,advanceDrakWizard,type WizardProfileV1} from "@game/shared";
 import { Inventory, countItem, removeItem } from "../services/Inventory.js";
 import { Trade, registerTradeHandlers } from "../services/Trade.js";
 import { Quest } from "../services/Quest.js";
@@ -71,7 +90,8 @@ import { generateChestSpawns, tryOpenChest, tickChests, CHEST_OPEN_RADIUS } from
 import { ChestSchema } from "@game/shared";
 
 
-type Intent = { mx: number; mz: number; rotY: number };
+type Intent = { mx: number; mz: number; rotY: number; receivedAt?: number };
+const CLIENT_INPUT_LEASE_MS=750; // normal input heartbeat is 50ms
 type CharRow = {
   id: string; userId: string; name: string; job: string;
   level: number; exp: number; hp: number; maxHp: number; mp: number; maxMp: number;
@@ -82,6 +102,409 @@ type CharRow = {
 const INVENTORY_SIZE = 200;
 
 export class WorldRoom extends Room<WorldState> {
+  private unsubscribeDrakGear?:()=>void;
+  private fighterProfiles=new WeakMap<Player,FighterProfileV1>();
+  private wizardProfiles=new WeakMap<Player,WizardProfileV1>();
+  private wizardDeparting=new WeakSet<Player>();
+  private drakRest!:DrakRest;
+  private saveQueue=new Map<string,Promise<void>>();
+  private walletBaseline=new WeakMap<Player,number>();
+  private merchantBusy=new Set<string>();
+  private rangedPending=new Set<string>();
+  private resourceRefreshAt=0;
+  private resourceRefreshing=false;
+  private projectResource(id:string,state:DrakResourceState){
+    const m=this.state.monsters.get(id);
+    if(!m||!drakResourceNode(this.state.mapId,id)||m.resourceRevision>state.revision)return;
+    m.resourceRevision=state.revision;m.hp=state.remaining;m.dead=state.remaining===0;
+  }
+  private async refreshResources(){
+    if(this.state.mapId!=="field"||this.resourceRefreshing)return;
+    this.resourceRefreshing=true;
+    try{
+      for(const row of await listDrakResourceStates())if(row.state)this.projectResource(row.id,row.state);
+    }catch(e){console.error("[Drak resource projection]",e);}
+    finally{this.resourceRefreshing=false;}
+  }
+  /** Existing target + Attack interaction; no new client command or actor. */
+  private buildingReady=false;
+  private buildingRefreshAt=0;
+  private buildingRefreshing=false;
+  private buildingEpoch=0;
+  private buildings:BuildPiece[]=[];
+  private syncBuildings(pieces:BuildPiece[]){
+    this.buildings=pieces;
+    const prior=new Map(Array.from(this.state.structures).filter(s=>s.buildKind).map(s=>[s.id,s]));
+    const keep=new Set(pieces.map(p=>p.id));
+    for(let i=this.state.structures.length-1;i>=0;i--){
+      const s=this.state.structures[i];if(s.buildKind&&!keep.has(s.id))this.state.structures.splice(i,1);
+    }
+    for(const p of pieces){
+      const existing=prior.get(p.id);
+      if(existing){existing.doorOpen=p.doorOpen!==false;existing.revision=p.revision??0;continue;}
+      const t=drakBuildTransform(p),s=new StructureSchema();
+      s.id=p.id;s.itemId=DRAK_BUILD_KITS[p.kind];s.ownerId=p.ownerId;s.buildKind=p.kind;
+      s.doorOpen=p.doorOpen!==false;s.revision=p.revision??0;
+      s.ix=p.ix;s.iz=p.iz;s.y=p.y;s.x=t.x;s.z=t.z;s.edge=p.edge??"";s.supportId=p.supportId??"";s.slot=p.slot;
+      this.state.structures.push(s);
+    }
+    this.collisionSvc.updateDrakStructures(pieces);
+  }
+  private async refreshBuildings(){
+    if(this.state.mapId!=="field"||this.buildingRefreshing)return;
+    this.buildingRefreshing=true;const epoch=this.buildingEpoch;
+    try{
+      const pieces=await listDrakStructures("field");
+      if(this.state.mapId==="field"&&epoch===this.buildingEpoch){this.syncBuildings(pieces);this.buildingReady=true;}
+    }catch(e){this.buildingReady=false;console.error("[Drak structures]",e);}
+    finally{this.buildingRefreshing=false;}
+  }
+  private async performDrakPlacement(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakBuildResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-place",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const current=()=>!p.drakInCombat&&this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakPlacement(cid,cmd,()=>{
+          if(!current())return null;
+          const ctx=drakBuildWorldContext(cid,this.state.mapId,{x:p.pos.x,z:p.pos.z});
+          return {...ctx,actorBlocked:piece=>drakBuildObstacles(piece).some(o=>Array.from(this.state.players.values()).some(a=>!a.dead&&Math.hypot(a.pos.x-o.x,a.pos.z-o.z)<o.r+.3))};
+        });
+        if(!result.ok){fail(result.reason);return;}
+        this.buildingEpoch++;
+        if(this.state.mapId==="field")this.syncBuildings([...this.buildings.filter(s=>s.id!==result.structure.id),result.structure]);
+        client.send("drakBuildResult",{requestId,ok:true,structureId:result.structure.id,gearRevision:result.gear.revision});
+      });
+    }catch(e){console.error("[Drak placement]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performDrakStorage(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakStorageResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId||typeof cmd.id!=="string"||cmd.id.length>128||(cmd.action!=="read"&&cmd.action!=="transfer"))return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-storage",6,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const id=cmd.id;
+    const access=()=>this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p))?{x:p.pos.x,z:p.pos.z,visible:(x:number,z:number)=>this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,x,z)}:null;
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(cmd.action==="read"){
+          const storage=await loadDrakStorage(cid,id,access);
+          if(!storage){fail("unavailable");return;}
+          client.send("drakStorageResult",{requestId,id,ok:true,storage});return;
+        }
+        const result=await commitDrakStorage(cid,id,cmd,access);
+        if(!result.ok){fail(result.reason);return;}
+        client.send("drakStorageResult",{requestId,id,ok:true,storage:result.storage,gearRevision:result.gear.revision});
+      });
+    }catch(e){console.error("[Drak storage]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performDrakDoor(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const fail=(reason:string)=>client.send("drakDoorResult",{ok:false,reason});
+    if(!p||!cid||!cmd||typeof cmd.id!=="string"||cmd.id.length>128)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-door",4,1000)||this.rangedPending.has(sid))return fail("busy");
+    const current=()=>this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    const id=cmd.id;
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakDoor(cid,id,cmd,()=>current()?{position:{x:p.pos.x,z:p.pos.z},blocked:piece=>drakBuildObstacles(piece).some(o=>Array.from(this.state.players.values()).some(a=>!a.dead&&Math.hypot(a.pos.x-o.x,a.pos.z-o.z)<o.r+.3))}:null);
+        if(!result.ok){fail(result.reason);return;}
+        this.buildingEpoch++;
+        if(this.state.mapId==="field")this.syncBuildings([...this.buildings.filter(s=>s.id!==id),result.piece]);
+        client.send("drakDoorResult",{ok:true,id,open:result.piece.doorOpen,revision:result.piece.revision});
+      });
+    }catch(e){console.error("[Drak door]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private hostileEngagement=new WeakMap<Player,Set<string>>();
+  private drawingWeapon=new WeakSet<Player>();
+  // Keep the owner-only preference separate from public visual gear.
+  private pendingPreferredWeapon=new WeakMap<Player,NonNullable<GearStateV1["preferredWeapon"]>>();
+  private rememberPendingWeapon(p:Player,gear:GearStateV1){const id=drakPendingPreferredWeapon(gear);if(id)this.pendingPreferredWeapon.set(p,id);else this.pendingPreferredWeapon.delete(p);}
+  private recordEngagement(p:Player,m:Monster){
+    if(!p.drakRulesLevel||p.dead||m.dead||m.hp<=0||!drakCreature(m.kind)||isDrakResourceKind(m.kind))return;
+    let targets=this.hostileEngagement.get(p);if(!targets){targets=new Set();this.hostileEngagement.set(p,targets);}targets.add(m.id);
+    if(!p.drakInCombat){p.drakInCombat=true;if(this.pendingPreferredWeapon.has(p))void this.drawCombatWeapon(p);}
+  }
+  private async drawCombatWeapon(p:Player){
+    const sid=p.id,cid=this.playerCharId.get(sid);if(!cid||this.drawingWeapon.has(p))return;
+    this.drawingWeapon.add(p);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&p.drakInCombat&&!p.dead&&p.hp>0&&!this.wizardDeparting.has(p);
+        if(!current())return;
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakGearJson:true,job:true,drakHealthVersion:true}});
+        const gear=readDrakGearJson(row?.drakGearJson);
+        if(!row||row.drakHealthVersion!==1||!gear||!current())return;
+        const next=planDrakDrawWeapon(gear);if(!next)return;
+        const saved=await prisma.character.updateMany({where:{id:cid,...row},data:{drakGearJson:JSON.stringify(next)}});
+        if(saved.count===1){publishDrakGear(cid,next);this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Combat weapon drawn."});}
+        else this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Equipment changed; draw your weapon manually."});
+      });
+    }catch(e){console.error("[Drak combat draw]",e);}
+    finally{this.drawingWeapon.delete(p);}
+  }
+  private refreshDrakCombat(){
+    for(const m of this.state.monsters.values()){
+      if(!m.dead&&m.hp>0&&m.targetId&&drakCreature(m.kind)&&!isDrakResourceKind(m.kind)){
+        const p=this.state.players.get(m.targetId);if(p)this.recordEngagement(p,m);
+      }
+    }
+    for(const p of this.state.players.values()){
+      if(!p.drakRulesLevel)continue;
+      const targets=this.hostileEngagement.get(p);
+      if(targets)for(const id of targets){const m=this.state.monsters.get(id);if(!m||m.dead||m.hp<=0||Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>24)targets.delete(id);}
+      if((p.dead||p.hp<=0||!targets?.size)&&p.drakInCombat)p.drakInCombat=false;
+      if(p.dead)targets?.clear();
+    }
+  }
+  private async performDrakFood(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakFoodResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId||typeof cmd.itemId!=="string"||cmd.itemId.length>80)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-food",2,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakFood(cid,cmd,()=>current()?p.hunger:null);
+        if(!result.ok){fail(result.reason);return;}
+        // Survival decay can continue during the DB write. Add the committed
+        // delta instead of rolling the live meter back to an older snapshot.
+        p.hunger=Math.min(100,Math.max(0,p.hunger+result.restored));
+        client.send("drakFoodResult",{requestId,ok:true,hunger:p.hunger,restored:result.restored,gearRevision:result.gear.revision});
+        client.send("drakRestFeedback",{text:"Ate "+(drakItem(cmd.itemId)?.name??"food")+" · Hunger +"+Math.round(result.restored)});
+      });
+    }catch(e){console.error("[Drak food]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performDrakCraft(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakCraftResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId||typeof cmd.recipeId!=="string"||cmd.recipeId.length>80)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-craft",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakCraft(cid,cmd,()=>{
+          if(!current())return null;
+          const near=(kind:"workbench"|"campfire"|"forge")=>this.buildingReady&&drakFixtureNearby(this.buildings,kind,cid,this.state.mapId,p.pos.x,p.pos.z,(x,z)=>this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,x,z));
+          const woodworking=drakWoodworkingNearby(this.state.mapId,p.pos.x,p.pos.z)||near("workbench");
+          return {woodworking,leatherworking:woodworking,cooking:near("campfire"),smithing:near("forge")};
+        });
+        if(!result.ok){fail(result.reason);return;}
+        client.send("drakCraftResult",{requestId,ok:true,recipeId:result.recipeId,output:result.output,gearRevision:result.gear.revision});
+        client.send("drakRestFeedback",{text:"Crafted "+(drakItem(result.output.itemId)?.name??result.output.itemId)+" ×"+result.output.qty});
+      });
+    }catch(e){console.error("[Drak craft]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performHarvest(sid:string,id:string){
+    const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const client=this.clients.find(c=>c.sessionId===sid);
+    const feedback=(reason:string)=>{
+      const text:Record<string,string>={range:"Move closer to gather.",blocked:"Resource is obstructed.",tool_required:"Equip an iron pickaxe.",capacity:"Inventory capacity reached.",unavailable:"Gathering unavailable here.",depleted:"Resource depleted.",stale:"Resource changed. Try again.",conflict:"Inventory changed. Try again."};
+      if(text[reason])client?.send("drakRestFeedback",{text:text[reason]});
+      client?.send("drakHarvestFeedback",{ok:false,reason});
+    };
+    if(!p||!cid||!p.drakRulesLevel||p.dead||p.hp<=0||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||this.drawingWeapon.has(p)||!this.checkRateLimit(sid,"drak-harvest",4,1000))return;
+    const node=drakResourceNode(this.state.mapId,id),m=this.state.monsters.get(id);
+    const gear=readDrakGearJson(p.drakVisualGearJson);
+    if(!node||!m||m.resourceRevision<0||!gear){feedback("unavailable");return;}
+    const nodeRevision=m.resourceRevision,gearRevision=gear.revision;
+    const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&this.state.mapId==="field";
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(!current()){feedback("unavailable");return;}
+        const now=Date.now();
+        if(now-(this.lastAttack.get(sid)??0)<DRAK_HARVEST_MS)return;
+        if(Math.hypot(node.x-p.pos.x,node.z-p.pos.z)>DRAK_HARVEST_REACH){feedback("range");return;}
+        if(!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,node.x,node.z)){feedback("blocked");return;}
+        if(m.resourceRevision!==nodeRevision||m.dead){feedback(m.dead?"depleted":"stale");return;}
+        const result=await harvestDrakResource(cid,"field",id,{nodeRevision,gearRevision},{x:p.pos.x,z:p.pos.z},now);
+        if(!result.ok){feedback(result.reason);return;}
+        this.projectResource(id,result.node);
+        if(current()){
+          this.lastAttack.set(sid,Date.now());p.drakOffHandUntil=0;
+          client?.send("drakHarvestFeedback",{ok:true,itemId:result.itemId,qty:result.qty,remaining:result.node.remaining});
+          client?.send("drakRestFeedback",{text:"Gathered "+(drakItem(result.itemId)?.name??result.itemId)+" ×"+result.qty});
+        }
+      });
+    }catch(e){console.error("[Drak harvest]",e);feedback("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){return this.enqueueCharacterWrites([cid],action);}
+  private enqueueCharacterWrites(ids:string[],action:()=>Promise<void>){
+    const keys=[...new Set(ids)];
+    const queued=Promise.all(keys.map(id=>(this.saveQueue.get(id)??Promise.resolve()).catch(()=>{}))).then(action);
+    for(const id of keys)this.saveQueue.set(id,queued);
+    return queued.finally(()=>{for(const id of keys)if(this.saveQueue.get(id)===queued)this.saveQueue.delete(id);});
+  }
+  private drakTrade=new DrakTrade({
+    player:sid=>this.state.players.get(sid),
+    character:sid=>this.playerCharId.get(sid),
+    send:(sid,type,data)=>this.clients.find(c=>c.sessionId===sid)?.send(type,data),
+    commit:(a,b,ao,bo,valid)=>this.commitDrakTrade(a,b,ao,bo,valid),
+  });
+  private tradeSweepAt=0;
+  private async commitDrakTrade(a:string,b:string,ao:DrakTradeOffer,bo:DrakTradeOffer,valid:()=>boolean){
+    const ac=this.playerCharId.get(a),bc=this.playerCharId.get(b),ap=this.state.players.get(a),bp=this.state.players.get(b);
+    if(!ac||!bc||!ap||!bp||ac===bc||this.merchantBusy.has(a)||this.merchantBusy.has(b))return {ok:false as const,reason:"busy"};
+    this.merchantBusy.add(a);this.merchantBusy.add(b);
+    let result:Awaited<ReturnType<typeof exchangeDrakTrade>>={ok:false,reason:"unavailable"};
+    try{
+      await this.enqueueCharacterWrites([ac,bc],async()=>{
+        if(!valid()||this.state.players.get(a)!==ap||this.state.players.get(b)!==bp||this.playerCharId.get(a)!==ac||this.playerCharId.get(b)!==bc){result={ok:false,reason:"range"};return;}
+        const ab=this.walletBaseline.get(ap),bb=this.walletBaseline.get(bp),ag=ap.zeny,bg=bp.zeny;
+        if(ab===undefined||bb===undefined){result={ok:false,reason:"unavailable"};return;}
+        if(ag<ao.gold||bg<bo.gold){result={ok:false,reason:"funds"};return;}
+        this.drakRest.cancel(ap);this.drakRest.cancel(bp);
+        ap.zeny-=ao.gold;bp.zeny-=bo.gold;
+        try{result=await exchangeDrakTrade({id:ac,offer:ao,delta:ag-ab},{id:bc,offer:bo,delta:bg-bb});}
+        catch(e){console.error("[Drak trade commit]",e);result={ok:false,reason:"unavailable"};}
+        if(result.ok){
+          this.walletBaseline.set(ap,result.a.gold);this.walletBaseline.set(bp,result.b.gold);
+          ap.zeny+=result.a.gold-(ag-ao.gold);bp.zeny+=result.b.gold-(bg-bo.gold);
+        }else{ap.zeny+=ao.gold;bp.zeny+=bo.gold;}
+      });
+      return result;
+    }finally{this.merchantBusy.delete(a);this.merchantBusy.delete(b);}
+  }
+  private async performRangedAttack(sid:string,targetId:string,surge=false){
+    const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const feedback=(reason:string)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",{reason});
+    if(!p||!cid||p.dead||p.drakRestKind||this.rangedPending.has(sid)||this.drawingWeapon.has(p)||!this.checkRateLimit(sid,"drak-ranged",4,1000))return;
+    const remaining=DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0));
+    if(!surge&&remaining>0){feedback("action_recovering");return;}
+    if(surge&&(p.drakActionSurgeSpent||remaining<=0)){feedback(p.drakActionSurgeSpent?"surge_spent":"surge_requires_recovery");return;}
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead)return;
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakGearJson:true,job:true,drakHealthVersion:true}});
+        const gear=readDrakGearJson(row?.drakGearJson);
+        if(!row||row.job!=="fighter"||row.drakHealthVersion!==1||!gear){feedback("ammo_unavailable");return;}
+        const plan=this.combatSvc.prepareRangedAttack(sid,targetId,gear,surge);
+        if(!plan)return;
+        const next=spendFighterAmmo(gear,plan.qty);
+        if(!next){feedback("no_ammo");return;}
+        const updated=await prisma.character.updateMany({
+          where:{id:cid,job:"fighter",drakHealthVersion:1,drakGearJson:row.drakGearJson,...(surge?{drakActionSurgeSpent:false}:{})},
+          data:{drakGearJson:JSON.stringify(next),...(surge?{drakActionSurgeSpent:true}:{})}
+        });
+        if(updated.count!==1){feedback("ammo_conflict");return;}
+        plan.fire();publishDrakGear(cid,next);
+      });
+    }catch(e){console.error("[Drak ranged ammo]",e);feedback("ammo_unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performWizardCast(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const feedback=(reason:string)=>client.send("drakCombatFeedback",{reason});
+    if(!p||!cid||!this.wizardContext(p)||p.dead||p.drakRestKind||this.wizardDeparting.has(p)||this.rangedPending.has(sid)||this.drawingWeapon.has(p)||!this.checkRateLimit(sid,"drak-spell",4,1000))return;
+    if(!input||typeof input!=="object"||Array.isArray(input)){feedback("invalid_command");return;}
+    const command=input as Record<string,unknown>,targetId=command.targetId;
+    if(typeof targetId!=="string"||targetId.length>128){feedback("invalid_target");return;}
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitWizardCast(cid,command,{
+          current:()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind,
+          plan:(profile,gear,cast)=>{
+            const live=this.wizardContext(p);
+            if(!live||live.gear.revision!==gear.revision||live.profile.spells.revision!==profile.spells.revision)return {ok:false as const,reason:"profile_conflict"};
+            const planned=this.combatSvc.prepareWizardAttack(sid,targetId,live.profile,gear,cast);
+            if(!planned.ok)return planned;
+            return {...planned,fire:()=>!this.wizardDeparting.has(p)&&planned.fire()};
+          },
+          applyProfile:next=>{
+            // Party XP may advance the live profile during the durable write.
+            const live=this.wizardProfiles.get(p)??next;
+            this.wizardProfiles.set(p,{...live,spells:next.spells});
+          }
+        });
+        this.sendFighterProfile(sid);
+        if(!result.ok)feedback(result.reason);else if(!result.applied)feedback("cast_committed_target_unavailable");
+      });
+    }catch(e){console.error("[Drak Wizard cast]",e);feedback("spell_unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private sendFighterProfile(sid:string){
+    const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const profile=p&&(this.fighterProfiles.get(p)??this.wizardProfiles.get(p));
+    if(cid&&profile)this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateProfile",{characterId:cid,profile});
+  }
+  private async chooseFighterFeature(client:Client,command:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    if(!p||!cid||!this.fighterContext(p))return;
+    const reply=(ok:boolean,text:string)=>client.send("drakFeatureResult",{ok,text});
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead||p.drakRestKind){reply(false,"Feature choice unavailable.");return;}
+        const current=this.fighterProfiles.get(p);
+        if(!current||!chooseFighterFeature(current,command)){reply(false,"Choice already made or not unlocked.");this.sendFighterProfile(sid);return;}
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakProfileJson:true,hp:true,maxHp:true}});
+        const stored=readDrakProfile(row?.drakProfileJson);
+        const next=stored&&chooseFighterFeature(stored,command);
+        if(!row||!stored||!next){reply(false,"Saved choice unavailable. Reconnect to refresh.");return;}
+        const asi=next.asiTaken&&!stored.asiTaken;
+        const updated=await prisma.character.updateMany({
+          where:{id:cid,drakProfileJson:row.drakProfileJson,...(asi?{hp:row.hp,maxHp:row.maxHp}:{})},
+          data:{drakProfileJson:JSON.stringify(next),...(asi?fighterFeatureHealth(stored,next,row.hp):{})}
+        });
+        if(updated.count!==1){reply(false,"Character changed. Reconnect to refresh.");return;}
+        // A party XP award may arrive during the DB await. Retain that newer level.
+        const live=this.fighterProfiles.get(p)??current;
+        const liveNext={...live,fightingStyle:next.fightingStyle,subclass:next.subclass,scores:next.scores,asiTaken:next.asiTaken};
+        if(asi){const health=fighterFeatureHealth(live,liveNext,p.hp);p.hp=health.hp;p.maxHp=health.maxHp;}
+        this.fighterProfiles.set(p,liveNext);
+        this.combatSvc.recalcStats(p);
+        this.sendFighterProfile(sid);reply(true,"Fighter feature saved.");
+        if(asi&&this.state.players.get(sid)===p)void this.savePlayer(sid);
+      });
+    }catch(e){console.error("[Drak feature choice]",e);reply(false,"Unable to save choice.");}
+  }
+  private claimingLoot=new Set<string>();
+  private fighterContext(p:Player){
+    const profile=this.fighterProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
+    return p.job==="fighter"&&profile&&gear?{profile,gear}:null;
+  }
+  private wizardContext(p:Player){
+    const profile=this.wizardProfiles.get(p),gear=readDrakGearJson(p.drakVisualGearJson);
+    return p.job==="wizard"&&profile&&gear?{profile,gear}:null;
+  }
+  private applyDrakVisualGear(characterId:string,gear:GearStateV1){
+    for(const [sid,id] of this.playerCharId){
+      if(id!==characterId)continue;
+      const p=this.state.players.get(sid);
+      if(!p)continue;
+      const current=readDrakGearJson(p.drakVisualGearJson);
+      if(!current||gear.revision>current.revision){this.rememberPendingWeapon(p,gear);p.drakOffHandUntil=0;p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
+    }
+  }
+  onDispose(){this.unsubscribeDrakGear?.();}
+
   intents = new Map<string, Intent>();
   lastAttack = new Map<string, number>();
   lastSkill = new Map<string, number>(); // key = sid+":"+skillId
@@ -156,12 +579,24 @@ export class WorldRoom extends Room<WorldState> {
     const mapId: MapId = (opts?.mapId ?? "field") as MapId;
     const state = new WorldState();
     this.setState(state);
+    this.unsubscribeDrakGear=subscribeDrakGear((id,gear)=>this.applyDrakVisualGear(id,gear));
     this.state.mapId = mapId;
     // Single shared room — no per-world player cap. 50 matches the
     // load-tested/validated safe target in docs/SERVER_SIZING_50_PLAYERS.md
     // (p95 49ms at 50 bots, still under 200ms target at 100 stretch).
     this.maxClients = 50;
 
+    this.drakRest=new DrakRest({
+      profile:p=>this.fighterContext(p)?.profile,
+      wizard:p=>this.wizardContext(p),
+      applyWizard:(p,profile)=>{this.wizardProfiles.set(p,profile);this.sendFighterProfile(p.id);},
+      monsters:()=>this.state.monsters.values(),mapId:()=>this.state.mapId,
+      campfire:p=>this.buildingReady&&drakFixtureNearby(this.buildings,"campfire",this.playerCharId.get(p.id)??"",this.state.mapId,p.pos.x,p.pos.z,(x,z)=>this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,x,z)),
+      moving:p=>{const i=this.intents.get(p.id);return !!i&&Math.hypot(i.mx,i.mz)>.01;},
+      recentAttack:(p,now)=>now-(this.lastAttack.get(p.id)??-Infinity)<6000,
+      feedback:(p,text)=>this.clients.find(c=>c.sessionId===p.id)?.send("drakRestFeedback",{text}),
+      persist:p=>{void this.savePlayer(p.id);},
+    });
     this.combatSvc = new Combat(
       this.state,
       this.lastAttack,
@@ -175,8 +610,13 @@ export class WorldRoom extends Room<WorldState> {
         onMonsterKilled: (sid, kind) => this.questSvc.onMonsterKilled(sid, kind),
         bumpAchievement: (sid, counter, amount) => this.bumpAchievement(sid, counter, amount),
         bumpDailyChallenge: (sid, kind, amount) => this.bumpDailyChallenge(sid, kind, amount),
-        dropLoot: (m) => this.dropLoot(m),
-        monsterSpawn: this.monsterSpawn
+        dropLoot: (m,killer) => this.dropLoot(m,killer),
+        monsterSpawn: this.monsterSpawn,
+        fighterContext:p=>this.fighterContext(p),
+        wizardContext:p=>this.wizardContext(p),
+        rangedLineOfSight:(a,b)=>this.collisionSvc.hasRangedLineOfSight(a.pos.x,a.pos.z,b.pos.x,b.pos.z),
+        sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data),
+        engaged:(p,m)=>this.recordEngagement(p,m)
       }
     );
 
@@ -190,6 +630,8 @@ export class WorldRoom extends Room<WorldState> {
           c?.send(type as any, data);
         },
         clock: this.clock,
+        fighterContext:p=>this.fighterContext(p),
+        wizardContext:p=>this.wizardContext(p),
       }
     );
 
@@ -365,9 +807,41 @@ export class WorldRoom extends Room<WorldState> {
         }
         return;
       }
-      this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY });
+      if(Math.hypot(v.mx,v.mz)>.01)this.drakRest.cancel(p);
+      this.intents.set(client.sessionId, { mx: v.mx, mz: v.mz, rotY: v.rotY, receivedAt:Date.now() });
     });
 
+    this.onMessage("drakPerfProbe",(client,msg:unknown)=>{
+      if(!this.state.players.has(client.sessionId)||!this.checkRateLimit(client.sessionId,"drak-perf",1,1000)||typeof msg!=="number"||!Number.isSafeInteger(msg)||msg<0)return;
+      client.send("drakPerfReply",{seq:msg,tick:this.getTickStats(),gap:this.summarizeTimings(this.tickGaps),players:this.state.players.size,monsters:this.state.monsters.size});
+    });
+    this.onMessage("drakRecovery",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||(!this.fighterContext(p)&&!this.wizardContext(p))||this.rangedPending.has(client.sessionId)||!this.checkRateLimit(client.sessionId,"drak-recovery",4,1000))return;
+      if(msg==="second_wind")this.drakRest.secondWind(p);
+      else if(msg==="cancel")this.drakRest.cancel(p);
+      else if(msg==="short"||msg==="long")this.drakRest.start(p,msg,Date.now());
+    });
+    this.onMessage("drakCastSpell",(client,msg:unknown)=>{void this.performWizardCast(client,msg);});
+    this.onMessage("drakProfileRequest",client=>{
+      if(this.checkRateLimit(client.sessionId,"drak-profile",4,1000))this.sendFighterProfile(client.sessionId);
+    });
+    this.onMessage("drakFeatureChoice",(client,msg:unknown)=>{
+      if(this.checkRateLimit(client.sessionId,"drak-feature",3,1000))void this.chooseFighterFeature(client,msg);
+    });
+    this.onMessage("drakOffHand",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||this.rangedPending.has(p.id)||!this.checkRateLimit(p.id,"drak-offhand",4,1000)||typeof msg!=="string"||msg.length>128)return;
+      this.combatSvc.handleOffHandAttack(p.id,msg);
+    });
+    this.onMessage("drakActionSurge",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-surge",4,1000)||typeof msg!=="string"||msg.length>128)return;
+      if(p.drakRestKind||this.rangedPending.has(p.id))return;
+      const fighter=this.fighterContext(p);
+      if(fighter&&fighterWeaponRange(fighter.gear).ranged){void this.performRangedAttack(p.id,msg,true);return;}
+      if(this.combatSvc.handleActionSurge(p.id,msg))void this.savePlayer(p.id);
+    });
     this.onMessage("attack", (client, msg: AttackMsg) => {
       const payload = validate(schemas.attack, msg);
       if (!payload) return;
@@ -398,9 +872,18 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("openChest", (client, msg: any) => this.handleOpenChest(client.sessionId, String(msg?.chestId ?? "")));
     this.onMessage("changeJob", (client, msg: ChangeJobMsg) => this.handleChangeJob(client.sessionId, msg.job));
     this.onMessage("allocStat", (client, msg: AllocStatMsg) => this.handleAllocStat(client.sessionId, msg.stat));
-    this.onMessage("shopBuy", (client, msg: ShopBuyMsg) => this.npcSvc.handleShopBuy(this.state, client, msg, this.addToInventory.bind(this)));
-    this.onMessage("shopSell", (client, msg: ShopSellMsg) => this.npcSvc.handleShopSell(this.state, client, msg));
-    this.onMessage("shopSellMany", (client, msg: any) => this.npcSvc.handleShopSellMany(this.state, client, msg));
+    this.onMessage("drakMerchant",(client,msg:unknown)=>{void this.handleDrakMerchant(client,msg);});
+    this.onMessage("shopBuy", (client, msg: ShopBuyMsg) => {
+      const p=this.state.players.get(client.sessionId);
+      if(p?.drakRulesLevel){
+        if(p.dead||msg?.itemId!=="hp_potion"||!drakMerchantNearby(msg?.npcId,this.state.mapId,p.pos.x,p.pos.z)){client.send("shopError",{reason:"Use Mira's Drak merchant for equipment."});return;}
+        if(this.merchantBusy.has(client.sessionId)){client.send("shopError",{reason:"Transaction in progress."});return;}
+      }
+      this.npcSvc.handleShopBuy(this.state, client, msg, this.addToInventory.bind(this));
+      if(p?.drakRulesLevel)void this.savePlayer(client.sessionId);
+    });
+    this.onMessage("shopSell", (client, msg: ShopSellMsg) => {if(this.state.players.get(client.sessionId)?.drakRulesLevel)return;this.npcSvc.handleShopSell(this.state, client, msg);});
+    this.onMessage("shopSellMany", (client, msg: any) => {if(this.state.players.get(client.sessionId)?.drakRulesLevel)return;this.npcSvc.handleShopSellMany(this.state, client, msg);});
     this.onMessage("questAccept", (client, msg: QuestAcceptMsg) => this.handleQuestAccept(client, msg.questId));
     this.onMessage("questTurnIn", (client, msg: QuestTurnInMsg) => this.handleQuestTurnIn(client, msg.questId));
     // ── Party system (standalone function) ───────────────────────────────────
@@ -442,7 +925,12 @@ export class WorldRoom extends Room<WorldState> {
     });
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
+    this.onMessage("drakFood",(client,msg:unknown)=>{void this.performDrakFood(client,msg);});
+    this.onMessage("drakStorage",(client,msg:unknown)=>{void this.performDrakStorage(client,msg);});
+    this.onMessage("drakDoor",(client,msg:unknown)=>{void this.performDrakDoor(client,msg);});
+    this.onMessage("drakPlace", (client,msg:unknown)=>{void this.performDrakPlacement(client,msg);});
     this.onMessage("craft", (client, msg: any) => {
+      if(this.state.players.get(client.sessionId)?.drakRulesLevel){void this.performDrakCraft(client,msg);return;}
       const payload = validate(schemas.craft, msg);
       if (!payload) return;
       this.craftingSvc.handleCraft(client, payload.recipeId, payload.benchTier ?? 0);
@@ -526,6 +1014,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("sendMail", async (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel&&(Number(msg?.zeny)>0||typeof msg?.itemInvIdx==="number")){client.send("system",{text:"Drak mail attachments are not available yet."});return;}
       const toName = String(msg?.to ?? "").trim();
       // Reject self-mail. The trade and inventory systems exist for self-managed
       // transfers; allowing self-mail enables a deduction-then-claim window where
@@ -574,6 +1063,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("claimMail", async (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Mail rewards are retained until Drak attachment support is ready."});return;}
       const reward = await this.mailboxSvc.claim(String(msg?.id ?? ""), p.name);
       if (!reward) return; // race lost or invalid
       if (reward.zeny > 0) p.zeny += reward.zeny;
@@ -711,6 +1201,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("researchDiscover", async (client) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("drakRestFeedback",{text:"Learn recipes in the Gothic crafting tab."});return;}
       const { Research } = await import("../services/Research.js");
       const research = new Research();
       const found = research.attemptDiscovery(p);
@@ -887,7 +1378,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("advanceJob", async (client, msg: any) => {
       const me = this.state.players.get(client.sessionId);
       const charId = this.sessionToCharId.get(client.sessionId);
-      if (!me || !charId) return;
+      if (!me || !charId || me.drakRulesLevel) return;
       if (me.level < 30) return client.send("system", { text: "ต้องถึงเลเวล 30 ก่อนเปลี่ยนอาชีพ" });
       const newJob = String(msg?.job ?? "").trim();
       const options = (JOB_ADVANCEMENT as any)[me.job] as string[] | undefined;
@@ -917,10 +1408,15 @@ export class WorldRoom extends Room<WorldState> {
       (action, opts) => (auditService as any).log(action, opts),
     );
     for (const [type, handler] of Object.entries(auctionHandlers)) {
-      this.onMessage(type, handler as any);
+      this.onMessage(type,(client,msg)=>{if(this.state.players.get(client.sessionId)?.drakRulesLevel){client.send("system",{text:"Drak auction trading is not available yet."});return;}(handler as any)(client,msg);});
     }
 
     // ── P2P Trading (standalone function) ────────────────────────────────────
+    this.onMessage("drakTrade:request",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))this.drakTrade.request(client.sessionId,msg?.toSid);});
+    this.onMessage("drakTrade:accept",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))this.drakTrade.accept(client.sessionId,msg?.id);});
+    this.onMessage("drakTrade:offer",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))this.drakTrade.offer(client.sessionId,msg);});
+    this.onMessage("drakTrade:confirm",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))void this.drakTrade.confirm(client.sessionId,msg);});
+    this.onMessage("drakTrade:cancel",(client,msg:any)=>{if(typeof msg?.id==="string")this.drakTrade.cancel(client.sessionId,"cancelled",msg.id);});
     const tradeHandlers = registerTradeHandlers({ tradeSvc: this.tradeSvc });
     for (const [type, handler] of Object.entries(tradeHandlers)) {
       this.onMessage(type, handler as any);
@@ -929,6 +1425,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("togglePvp", (client) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Fighter PvP is not available yet."});return;}
       p.pvpFlag = !p.pvpFlag;
       client.send("system", { text: p.pvpFlag ? "⚔ เปิด PvP — ผู้เล่นอื่นที่เปิด PvP ตีเราได้" : "🕊 ปิด PvP — ปลอดภัยจากผู้เล่นอื่น" });
     });
@@ -936,10 +1433,10 @@ export class WorldRoom extends Room<WorldState> {
     // PvP attack — only succeeds if BOTH attacker and target have pvpFlag.
     this.onMessage("pvpAttack", (client, msg: any) => {
       const attacker = this.state.players.get(client.sessionId);
-      if (!attacker || attacker.dead || !attacker.pvpFlag) return;
+      if (!attacker || attacker.dead || attacker.drakRulesLevel || !attacker.pvpFlag) return;
       const targetSid = String(msg?.targetSid ?? "");
       const target = this.state.players.get(targetSid);
-      if (!target || target.dead || !target.pvpFlag) {
+      if (!target || target.dead || target.drakRulesLevel || !target.pvpFlag) {
         return client.send("system", { text: target ? "เป้าหมายไม่เปิด PvP" : "ไม่พบเป้าหมาย" });
       }
       const result = this.combatService.handlePvpAttack(attacker, target, Date.now());
@@ -1132,7 +1629,7 @@ export class WorldRoom extends Room<WorldState> {
     if (!characterId) throw new Error("missing characterId");
     const payload = verifyToken(token);
     if (!payload) throw new Error("invalid token");
-    const c = await prisma.character.findUnique({ where: { id: characterId } });
+    let c = await prisma.character.findUnique({ where: { id: characterId } });
     if (!c) throw new Error("no character");
     if (c.userId !== payload.uid) throw new Error("unauthorized character");
     // If the same character is still in this room (lingering reconnect / second tab),
@@ -1140,15 +1637,21 @@ export class WorldRoom extends Room<WorldState> {
     for (const [sid, cid] of this.playerCharId) {
       if (cid === characterId && sid !== client.sessionId) {
         console.log(`[room ${this.state.mapId}] kicking old session ${sid} so ${c.name} can reconnect`);
+        this.drakTrade.cancel(sid,"disconnect");
+        const previous=this.state.players.get(sid);if(previous){this.wizardDeparting.add(previous);this.drakRest.cancel(previous,false);}
         try { await this.savePlayer(sid); } catch {}
         const oldClient = this.clients.find((cc) => cc.sessionId === sid);
         try { oldClient?.leave(1000); } catch {}
+        this.clearLootProjection(sid);
         this.state.players.delete(sid);
         this.intents.delete(sid);
         this.lastAttack.delete(sid);
         this.playerUserId.delete(sid);
         this.playerCharId.delete(sid);
         this.playerQuests.delete(sid);
+        // Do not restore the stale pre-kick database snapshot.
+        c=await prisma.character.findUnique({where:{id:characterId}});
+        if(!c||c.userId!==payload.uid)throw Error("character unavailable");
         break;
       }
     }
@@ -1178,8 +1681,51 @@ export class WorldRoom extends Room<WorldState> {
     p.statPoints = (c as any).statPoints ?? 0;
     p.zeny = (c as any).zeny ?? 0;
     p.appearance = (c as any).appearance ?? "{}";
+    const drakGear=readDrakGearJson(c.drakGearJson);
+    if(drakGear){p.drakVisualGearJson=publicDrakGear(drakGear);this.rememberPendingWeapon(p,drakGear);}
+    const drakProfile=readDrakProfile(c.drakProfileJson);
+    if(drakProfile&&drakGear&&p.job==="fighter"){
+      const health=restoreFighterHealth(drakProfile,{hp:c.hp,maxHp:c.maxHp,version:c.drakHealthVersion});
+      // Convert retained XP once, without granting free healing or resetting
+      // equipment/rest resources. Profile level, XP and health move together.
+      const advanced=advanceDrakFighter(drakProfile,c.exp,health.hp,0);
+      if(c.drakHealthVersion!==health.version||advanced.profile.level!==drakProfile.level||c.level!==advanced.profile.level||c.exp!==advanced.xp||c.hp!==advanced.hp||c.maxHp!==advanced.maxHp){
+        const converted=await prisma.character.updateMany({where:{id:c.id,userId:payload.uid,drakHealthVersion:c.drakHealthVersion,drakProfileJson:c.drakProfileJson,level:c.level,exp:c.exp,hp:c.hp,maxHp:c.maxHp},data:{hp:advanced.hp,maxHp:advanced.maxHp,drakHealthVersion:health.version,drakProfileJson:JSON.stringify(advanced.profile),level:advanced.profile.level,exp:advanced.xp}});
+        if(converted.count!==1)throw Error("character progression changed; reconnect");
+      }
+      this.fighterProfiles.set(p,advanced.profile);
+      p.hp=advanced.hp;p.maxHp=advanced.maxHp;p.drakRulesLevel=advanced.profile.level;p.level=advanced.profile.level;p.exp=advanced.xp;
+      this.walletBaseline.set(p,p.zeny);
+      p.drakSecondWindSpent=c.drakSecondWindSpent;
+      p.drakActionSurgeSpent=c.drakActionSurgeSpent;
+      p.drakHitDiceSpent=Math.max(0,Math.min(advanced.profile.level,c.drakHitDiceSpent));
+      p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
+      // Existing world has temporary respawn, not permanent death. Rejoining
+      // at zero HP completes the pending respawn at origin instead of leaving
+      // an immobile zero-HP actor with no active timer.
+      if(p.hp===0){p.hp=p.maxHp;p.pos.x=0;p.pos.z=0;}
+    }
+    // Only explicitly versioned Wizard rows enter the new rules path.
+    // Legacy Wizard rows with no Drak profile remain untouched.
+    if(p.job==="wizard"&&(c.drakProfileJson!==null||c.drakHealthVersion===DRAK_HEALTH_VERSION)){
+      const wizard=drakGear&&readWizardProfile(c.drakProfileJson,drakGear);
+      if(!wizard||!drakGear||c.drakHealthVersion!==DRAK_HEALTH_VERSION)throw Error("invalid saved Wizard profile");
+      const stats=deriveWizardProfile(wizard,drakGear);
+      const advanced=advanceDrakWizard(wizard,drakGear,c.exp,Math.min(stats.maxHp,Math.max(0,c.hp)),0);
+      if(c.level!==advanced.profile.level||c.exp!==advanced.xp||c.hp!==advanced.hp||c.maxHp!==advanced.maxHp||wizard.level!==advanced.profile.level){
+        const converted=await prisma.character.updateMany({where:{id:c.id,userId:payload.uid,job:"wizard",drakHealthVersion:DRAK_HEALTH_VERSION,drakProfileJson:c.drakProfileJson,drakGearJson:c.drakGearJson,level:c.level,exp:c.exp,hp:c.hp,maxHp:c.maxHp},data:{drakProfileJson:JSON.stringify(advanced.profile),level:advanced.profile.level,exp:advanced.xp,hp:advanced.hp,maxHp:advanced.maxHp}});
+        if(converted.count!==1)throw Error("Wizard progression changed; reconnect");
+      }
+      this.wizardProfiles.set(p,advanced.profile);
+      p.hp=advanced.hp;p.maxHp=advanced.maxHp;p.drakRulesLevel=advanced.profile.level;p.level=advanced.profile.level;p.exp=advanced.xp;
+      this.walletBaseline.set(p,p.zeny);
+      p.drakSecondWindSpent=false;p.drakActionSurgeSpent=false;
+      p.drakHitDiceSpent=Math.max(0,Math.min(advanced.profile.level,c.drakHitDiceSpent));
+      p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
+      if(p.hp===0){p.hp=p.maxHp;p.pos.x=0;p.pos.z=0;}
+    }
     p.achievementsJson = (c as any).achievementsJson ?? "{}";
-    p.pvpFlag = !!(c as any).pvpFlag;
+    p.pvpFlag = !p.drakRulesLevel&&!!(c as any).pvpFlag;
     // Restore daily challenge state (service handles stale-date + corrupt-JSON cases)
     this.daily.restore(client.sessionId, (c as any).dailyJson);
     p.title = (c as any).title ?? "";
@@ -1224,8 +1770,10 @@ export class WorldRoom extends Room<WorldState> {
     p.petRare = ((c as any).petRare ?? 0) === 1;
     p.decorationsJson = (c as any).decorationsJson ?? "[]";
     // mercy floor: returning players don't immediately starve. Min 40.
-    if (p.hunger < 40) p.hunger = 40;
-    if (p.thirst < 40) p.thirst = 40;
+    if (!p.drakRulesLevel) {
+      if (p.hunger < 40) p.hunger = 40;
+      if (p.thirst < 40) p.thirst = 40;
+    }
     p.stamina = p.maxStamina;
     try {
       this.playerQuests.set(client.sessionId, JSON.parse((c as any).questsJson || "{\"active\":{},\"completed\":[]}"));
@@ -1253,6 +1801,12 @@ export class WorldRoom extends Room<WorldState> {
     this.sessionToCharId.set(client.sessionId, c.id);
     this.playerUserId.set(client.sessionId, payload.uid);
     this.playerCharId.set(client.sessionId, c.id);
+    if(p.drakRulesLevel)void this.restoreLoot(client.sessionId,c.id);
+    // Reconcile a gear commit that may have occurred while joining.
+    if(drakGear)void prisma.character.findUnique({where:{id:c.id},select:{drakGearJson:true}}).then(row=>{
+      const current=readDrakGearJson(row?.drakGearJson);
+      if(current)this.applyDrakVisualGear(characterId,current);
+    }).catch(e=>console.error("[Drak gear join reconciliation]",e));
     console.log(`[room ${this.state.mapId}] ${c.name} joined`);
     auditService.log("player.join", { userId: payload.uid, characterId: c.id, metadata: { charName: c.name, mapId: this.state.mapId } });
     // send quest state to this client
@@ -1266,10 +1820,12 @@ export class WorldRoom extends Room<WorldState> {
 
   async onLeave(client: Client) {
     const sid = client.sessionId;
+    this.drakTrade.cancel(sid,"disconnect");
     // Cancel any in-flight trade so partner gets notified before save
     if (this.tradeSessions.has(sid)) this.cancelTrade(sid);
     const userId = this.playerUserId.get(sid);
     const characterId = this.playerCharId.get(sid);
+    const departing=this.state.players.get(sid);if(departing){this.wizardDeparting.add(departing);this.drakRest.cancel(departing,false);}
     await this.savePlayer(sid);
     this.partySvc.leave(sid);
     auditService.log("player.leave", { userId, characterId, metadata: { charName: this.state.players.get(sid)?.name } });
@@ -1280,6 +1836,7 @@ export class WorldRoom extends Room<WorldState> {
         if (c.ownerId === leavingPlayer.id) this.state.companions.delete(cid);
       }
     }
+    this.clearLootProjection(sid);
     this.state.players.delete(sid);
     this.intents.delete(sid);
     this.lastAttack.delete(sid);
@@ -1429,6 +1986,7 @@ export class WorldRoom extends Room<WorldState> {
     const core: any = {
       job: p.job,
       hp: p.hp, maxHp: p.maxHp,
+      ...(p.drakRulesLevel?{drakHealthVersion:DRAK_HEALTH_VERSION,drakSecondWindSpent:p.drakSecondWindSpent,drakActionSurgeSpent:p.drakActionSurgeSpent,drakHitDiceSpent:p.drakHitDiceSpent,drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null}:{}),
       mp: p.mp, maxMp: p.maxMp,
       atk: p.atk, def: p.def,
       level: p.level, exp: p.exp,
@@ -1457,30 +2015,62 @@ export class WorldRoom extends Room<WorldState> {
     if (newLoginDate) withExtras.lastLoginDate = newLoginDate;
     if (newLoginStreak) withExtras.loginStreak = newLoginStreak;
 
-    try {
-      await prisma.character.update({ where: { id: cid }, data: withExtras });
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      // Prisma client out of date — retry with only core fields so EXP/pos/inventory still save
-      if (msg.includes("Unknown arg") || msg.includes("Unknown argument") || msg.includes("hunger") || msg.includes("thirst")) {
-        console.warn("[save] new fields not in Prisma client (run `prisma generate`). Falling back to core save.");
-        try {
-          await prisma.character.update({ where: { id: cid }, data: core });
-        } catch (e2) {
-          console.error("[save] core save failed:", e2);
-        }
-      } else {
-        console.error("[save] failed:", e);
+    // Serialize snapshots from this room: an older autosave cannot overwrite a
+    // completed rest/Second Wind save or a later logout snapshot.
+    await this.enqueueCharacterWrite(cid,async()=>{
+      if(p.drakRulesLevel){
+        const before=p.zeny,baseline=this.walletBaseline.get(p);
+        if(baseline===undefined){console.error("[Drak wallet] missing baseline");return;}
+        try{
+          const profile=this.fighterProfiles.get(p)??this.wizardProfiles.get(p);
+          if(!profile)throw Error("missing Drak profile");
+          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,
+            drakProfileJson:JSON.stringify(profile),level:profile.level,exp:p.exp,hp:p.hp,maxHp:p.maxHp,
+            hunger:p.hunger,thirst:p.thirst,stamina:p.stamina,maxStamina:p.maxStamina,
+            drakSecondWindSpent:p.drakSecondWindSpent,drakActionSurgeSpent:p.drakActionSurgeSpent,drakHitDiceSpent:p.drakHitDiceSpent,
+            drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null,
+            inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
+          this.walletBaseline.set(p,gold);p.zeny+=gold-before;
+        }catch(e){console.error("[Drak save]",e);}
+        return;
       }
-    }
+      try {
+        await prisma.character.update({ where: { id: cid }, data: withExtras });
+      } catch (e: any) {
+        const msg = String(e?.message ?? e);
+        // Prisma client out of date — retry with only core fields so EXP/pos/inventory still save
+        if (msg.includes("Unknown arg") || msg.includes("Unknown argument") || msg.includes("hunger") || msg.includes("thirst")) {
+          console.warn("[save] new fields not in Prisma client (run `prisma generate`). Falling back to core save.");
+          try {
+            await prisma.character.update({ where: { id: cid }, data: core });
+          } catch (e2) {
+            console.error("[save] core save failed:", e2);
+          }
+        } else {
+          console.error("[save] failed:", e);
+        }
+      }
+    });
   }
 
+  private drakQuestNearby(sid:string,questId:string,turnIn:boolean){
+    const p=this.state.players.get(sid);
+    if(!p)return false;
+    if(!p.drakRulesLevel)return true;
+    const q=typeof questId==="string"&&Object.hasOwn(QUESTS,questId)?QUESTS[questId]:undefined;
+    const npc=q&&NPCS.find(n=>n.id===(turnIn?q.turnIn:q.giver));
+    return !!q&&!!npc&&!p.dead&&q.minLevel<=p.level&&npc.mapId===this.state.mapId&&Math.hypot(p.pos.x-npc.x,p.pos.z-npc.z)<=4;
+  }
   handleQuestAccept(client: Client, questId: string) {
+    if(!this.drakQuestNearby(client.sessionId,questId,false))return;
     this.questSvc.handleQuestAccept(client.sessionId, questId);
+    if(this.state.players.get(client.sessionId)?.drakRulesLevel)void this.savePlayer(client.sessionId);
   }
 
-  handleQuestTurnIn(client: Client, questId: string) {
-    this.questSvc.handleQuestTurnIn(client.sessionId, questId);
+  async handleQuestTurnIn(client: Client, questId: string) {
+    if(!this.drakQuestNearby(client.sessionId,questId,true))return;
+    await this.questSvc.handleQuestTurnIn(client.sessionId, questId);
+    if(this.state.players.get(client.sessionId)?.drakRulesLevel)await this.savePlayer(client.sessionId);
   }
 
   onMonsterKilled(killerSid: string, monsterKind: string) {
@@ -1491,7 +2081,7 @@ export class WorldRoom extends Room<WorldState> {
 
   handleAllocStat(sid: string, stat: StatKey) {
     const p = this.state.players.get(sid);
-    if (!p || p.statPoints <= 0) return;
+    if (!p || p.drakRulesLevel || p.statPoints <= 0) return;
     // Explicit allowlist — prevents prototype pollution via crafted message
     // (e.g., stat="__proto__" or stat="constructor")
     const ALLOWED: ReadonlyArray<StatKey> = ["str", "agi", "vit", "int", "dex", "luk"];
@@ -1528,6 +2118,24 @@ export class WorldRoom extends Room<WorldState> {
     const attacker = this.state.players.get(attackerId);
     const target = this.state.players.get(targetId);
     if (attacker && target) return;
+    const resource=this.state.monsters.get(targetId);
+    if(resource&&isDrakResourceKind(resource.kind)&&(resource.id.startsWith("rn1:")||attacker?.drakRulesLevel)){
+      if(attacker?.drakRulesLevel)void this.performHarvest(attackerId,targetId);
+      return; // no legacy damage/loot bypass on durable nodes
+    }
+    if(this.rangedPending.has(attackerId)||attacker&&this.drawingWeapon.has(attacker))return;
+    if(attacker?.drakRulesLevel&&resource&&!resource.dead&&resource.hp>0&&drakCreature(resource.kind)&&!attacker.dead&&!this.isStunned(attacker)&&!attacker.drakRestKind&&Math.hypot(attacker.pos.x-resource.pos.x,attacker.pos.z-resource.pos.z)<=2.5&&this.collisionSvc.hasRangedLineOfSight(attacker.pos.x,attacker.pos.z,resource.pos.x,resource.pos.z)){
+      // A deliberate close-range engagement draws the preferred weapon first.
+      // Never replay the attack automatically: the next input uses committed gear.
+      const gear=readDrakGearJson(attacker.drakVisualGearJson);
+      const held=drakItem(gear?.slots.main_hand);
+      if(!attacker.drakInCombat&&(this.pendingPreferredWeapon.has(attacker)||held?.kind!=="weapon"||this.wizardContext(attacker))){this.recordEngagement(attacker,resource);return;}
+    }
+    if(attacker)this.drakRest.cancel(attacker);
+    const fighter=attacker&&this.fighterContext(attacker);
+    if(fighter&&fighterWeaponRange(fighter.gear).ranged&&drakCreature(this.state.monsters.get(targetId)?.kind)){
+      void this.performRangedAttack(attackerId,targetId);return;
+    }
     this.combatSvc.handleAttack(attackerId, targetId);
   }
 
@@ -1559,8 +2167,52 @@ export class WorldRoom extends Room<WorldState> {
     this.combatSvc.dealDamageToMonster(target, attacker, dmg, crit);
   }
 
+  private async handleDrakMerchant(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),cmd=readDrakMerchantCommand(input);
+    const fail=(reason:string)=>client.send("drakMerchantResult",{ok:false,reason});
+    if(!p||!cid||!p.drakRulesLevel||p.dead||!cmd){fail("invalid");return;}
+    if(!this.checkRateLimit(sid,"drak-merchant",4,1000)||this.merchantBusy.has(sid)){fail("busy");return;}
+    this.merchantBusy.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead||!drakMerchantNearby(cmd.npcId,this.state.mapId,p.pos.x,p.pos.z)){fail("range");return;}
+        const baseline=this.walletBaseline.get(p);
+        if(baseline===undefined){fail("unavailable");return;}
+        const before=p.zeny,reserve=cmd.kind==="buy"?drakMerchantPrice(cmd.kind,cmd.itemId)!*cmd.qty:0;
+        if(before<reserve){fail("funds");return;}
+        this.drakRest.cancel(p);p.zeny-=reserve;
+        let result;
+        try{result=await exchangeDrakMerchant(cid,cmd,before-baseline);}
+        catch(e){p.zeny+=reserve;console.error("[Drak merchant]",e);fail("unavailable");return;}
+        if(!result.ok){p.zeny+=reserve;fail(result.reason);return;}
+        this.walletBaseline.set(p,result.gold);p.zeny+=result.gold-(before-reserve);
+        client.send("drakMerchantResult",{ok:true,gear:result.gear,gold:result.gold,change:result.change});
+      });
+    }finally{this.merchantBusy.delete(sid);}
+  }
+
   // ---------- drops / inventory ----------
-  dropLoot(monster: Monster) {
+  private clearLootProjection(sid:string){
+    for(const [id,g] of this.state.drops)if(g.drakOwnerSid===sid)this.state.drops.delete(id);
+  }
+  private async restoreLoot(sid:string,characterId:string){
+    try{
+      const rows=await listDrakLoot(characterId,this.state.mapId);
+      if(this.playerCharId.get(sid)!==characterId)return;
+      for(const row of rows)this.state.drops.set(row.id,lootProjection(row,sid));
+    }catch(e){console.error("[Drak restore loot]",e);}
+  }
+  dropLoot(monster: Monster,killer?:Player) {
+    const characterId=killer&&this.fighterContext(killer)?this.playerCharId.get(killer.id):undefined;
+    if(monster.kind==="wolf"&&characterId){
+      void createWolfLoot(characterId,this.state.mapId,monster.pos.x,monster.pos.z).then(rows=>{
+        for(const [sid,cid] of this.playerCharId)if(cid===characterId&&this.state.players.has(sid)){
+          for(const row of rows)this.state.drops.set(row.id,lootProjection(row,sid));
+          this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Wolf loot: pick up your pelt and meat."});
+        }
+      }).catch(e=>{console.error("[Drak create loot]",e);this.clients.find(c=>c.sessionId===killer?.id)?.send("drakRestFeedback",{text:"Loot save failed."});});
+      return;
+    }
     const table = MONSTER_DROPS[monster.kind as string] ?? [];
     for (const entry of table) {
       if (Math.random() < entry.chance) {
@@ -1589,6 +2241,7 @@ export class WorldRoom extends Room<WorldState> {
     }
     const target = this.state.monsters.get(targetId);
     if (!target || target.dead) return;
+    if(p.drakRulesLevel){client.send("drakCombatFeedback",{reason:"legacy_skill_unavailable"});return;}
     if (Math.hypot(target.pos.x - p.pos.x, target.pos.z - p.pos.z) > 6) {
       client.send("system", { text: "เป้าหมายอยู่ไกลเกินไป" });
       return;
@@ -1670,7 +2323,16 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handlePickup(sid: string, dropId: string) {
-    this.inventorySvc.handlePickup(sid, dropId);
+    if(!dropId.startsWith("dl_")){this.inventorySvc.handlePickup(sid,dropId);return;}
+    const p=this.state.players.get(sid),g=this.state.drops.get(dropId),cid=this.playerCharId.get(sid);
+    if(!p||p.dead||!p.drakRulesLevel||!cid||!g||g.drakOwnerSid!==sid||this.claimingLoot.has(dropId)||Math.hypot(p.pos.x-g.pos.x,p.pos.z-g.pos.z)>2.5)return;
+    this.drakRest.cancel(p);
+    this.claimingLoot.add(dropId);
+    void claimDrakLoot(cid,this.state.mapId,dropId,p.pos.x,p.pos.z).then(result=>{
+      if(result.ok||result.reason==="missing")this.state.drops.delete(dropId);
+      if(result.ok)this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Picked up "+(drakItem(result.itemId)?.name??result.itemId)+" ×"+result.qty});
+      else if(result.reason==="capacity")this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Inventory capacity reached."});
+    }).catch(e=>console.error("[Drak claim loot]",e)).finally(()=>this.claimingLoot.delete(dropId));
   }
 
   handleOpenChest(sid: string, chestId: string) {
@@ -1715,15 +2377,20 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   handleEquip(sid: string, invIndex: number) {
+    if(this.state.players.get(sid)?.drakRulesLevel)return;
     this.inventorySvc.handleEquip(sid, invIndex);
   }
 
   handleUnequip(sid: string, slot: "weapon" | "armor") {
+    if(this.state.players.get(sid)?.drakRulesLevel)return;
     this.inventorySvc.handleUnequip(sid, slot);
   }
 
   handleUseItem(sid: string, invIndex: number) {
+    const p=this.state.players.get(sid);if(p)this.drakRest.cancel(p);
+    const before=p?.hp;
     this.inventorySvc.handleUseItem(sid, invIndex);
+    if(p?.drakRulesLevel&&p.hp!==before){void this.savePlayer(sid);this.clients.find(c=>c.sessionId===sid)?.send("drakRestFeedback",{text:"Healing potion: +"+(p.hp-(before??p.hp))+" HP"});}
   }
 
   handleDrop(sid: string, invIndex: number, qty?: number) {
@@ -1732,7 +2399,7 @@ export class WorldRoom extends Room<WorldState> {
 
   handleChangeJob(sid: string, job: any) {
     const p = this.state.players.get(sid);
-    if (!p) return;
+    if (!p || p.drakRulesLevel) return;
     if (!JOBS[job as JobId]) return;
     const targetJob = JOBS[job as JobId];
     // First class change at Lv5 from novice
@@ -1763,6 +2430,7 @@ export class WorldRoom extends Room<WorldState> {
 
   // ---------- progression ----------
   grantExp(p: Player, amount: number) {
+    if(!Number.isSafeInteger(amount)||amount<=0)return;
     // share with nearby party members (within 30m)
     const pid = this.partySvc.partyOf(p.id);
     const recipients: Player[] = [p];
@@ -1776,8 +2444,28 @@ export class WorldRoom extends Room<WorldState> {
     }
     const share = Math.ceil(amount / recipients.length);
     for (const r of recipients) {
-      r.exp += share;
-      while (r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
+      const profile=this.fighterProfiles.get(r);
+      if(r.drakRulesLevel&&profile){
+        const next=advanceDrakFighter(profile,r.exp,r.hp,share);
+        this.fighterProfiles.set(r,next.profile);
+        r.exp=next.xp;r.level=next.profile.level;r.drakRulesLevel=next.profile.level;r.hp=next.hp;r.maxHp=next.maxHp;
+        if(next.levelsGained>0){
+          this.drakRest.cancel(r);
+          this.combatSvc.recalcStats(r);
+          this.sendFighterProfile(r.id);
+          this.broadcast("levelup",{playerId:r.id,level:r.level,name:r.name});
+          this.clients.find(c=>c.sessionId===r.id)?.send("drakRestFeedback",{text:"Level "+r.level+" · Maximum HP "+r.maxHp+" · Proficiency +"+next.proficiency});
+        }
+      }else if(r.drakRulesLevel){
+        const wizard=this.wizardContext(r);
+        if(wizard){
+          const next=advanceDrakWizard(wizard.profile,wizard.gear,r.exp,r.hp,share);
+          this.wizardProfiles.set(r,next.profile);
+          r.exp=next.xp;r.level=next.profile.level;r.drakRulesLevel=next.profile.level;r.hp=next.hp;r.maxHp=next.maxHp;
+          if(next.levelsGained>0){this.drakRest.cancel(r);this.combatSvc.recalcStats(r);this.sendFighterProfile(r.id);this.broadcast("levelup",{playerId:r.id,level:r.level,name:r.name});}
+        }
+      }else r.exp += share;
+      while (!r.drakRulesLevel && r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
         r.exp -= GAME_CONFIG.EXP_PER_LEVEL(r.level);
         r.level += 1;
         r.statPoints += STAT_POINTS_PER_LEVEL;
@@ -1805,6 +2493,8 @@ export class WorldRoom extends Room<WorldState> {
         } catch {}
       }
     }
+    // Persist actual Fighter progression promptly through the existing queue.
+    for(const r of recipients)if(r.drakRulesLevel)void this.savePlayer(r.id);
     // refresh party HP for live displays
     if (pid) this.broadcastPartyUpdate(pid);
   }
@@ -1898,28 +2588,33 @@ export class WorldRoom extends Room<WorldState> {
 
   // ---------- tick ----------
   tick(dtMs: number) {
-    const tickStart = Date.now();
+    const tickStart = performance.now();
+    if(this.lastTickStart>0){this.tickGaps.push(tickStart-this.lastTickStart);if(this.tickGaps.length>120)this.tickGaps.shift();}
+    this.lastTickStart=tickStart;
     try {
       this.tickInner(dtMs);
     } catch (e) {
       console.error("[tick error]", e);
       // do NOT rethrow — keep the room alive so players don't get disconnected on a single bad tick
     }
-    const tickMs = Date.now() - tickStart;
+    const tickMs = performance.now() - tickStart;
     this.tickTimes.push(tickMs);
     if (this.tickTimes.length > 100) this.tickTimes.shift();
-    if (tickMs > 40) console.warn(`Tick slow: ${tickMs}ms`);
+    if (tickMs > 40) console.warn(`Tick slow: ${Math.round(tickMs)}ms`);
   }
 
   // Rolling tick duration stats (last 100 ticks)
   tickTimes: number[] = [];
-  getTickStats() {
-    if (this.tickTimes.length === 0) return { avg: 0, p50: 0, p95: 0, max: 0 };
-    const sorted = [...this.tickTimes].sort((a, b) => a - b);
-    const sum = this.tickTimes.reduce((a, b) => a + b, 0);
+  private tickGaps:number[]=[];
+  private lastTickStart=0;
+  getTickStats(){return this.summarizeTimings(this.tickTimes);}
+  private summarizeTimings(samples:number[]) {
+    if (samples.length === 0) return { avg: 0, p50: 0, p95: 0, max: 0 };
+    const sorted = [...samples].sort((a, b) => a - b);
+    const sum = samples.reduce((a, b) => a + b, 0);
     const pct = (p: number) => sorted[Math.min(Math.floor(sorted.length * p), sorted.length - 1)];
     return {
-      avg: Math.round(sum / this.tickTimes.length),
+      avg: Math.round(sum / samples.length),
       p50: Math.round(pct(0.5)),
       p95: Math.round(pct(0.95)),
       max: Math.round(Math.max(...this.tickTimes)),
@@ -1951,6 +2646,7 @@ export class WorldRoom extends Room<WorldState> {
     const mapDef = MAPS[this.state.mapId as MapId];
     const world = mapDef.size / 2;
 
+    if(Date.now()-this.tradeSweepAt>=1000){this.tradeSweepAt=Date.now();this.drakTrade.tick();}
     this.tickStatuses();
     this.tickBots(Date.now());
     this.tickCompanions(dt);
@@ -1958,6 +2654,9 @@ export class WorldRoom extends Room<WorldState> {
       new Map(this.clients.map(c => [c.sessionId, c]))
     );
     this.tickChunkSpawns(dt);
+    if(this.state.mapId==="field"&&this.state.players.size>0&&Date.now()-this.resourceRefreshAt>=2000){this.resourceRefreshAt=Date.now();void this.refreshResources();}
+    if(this.state.mapId==="field"&&this.state.players.size>0&&Date.now()-this.buildingRefreshAt>=2500){this.buildingRefreshAt=Date.now();void this.refreshBuildings();}
+    if(this.state.mapId!=="field"&&this.buildingReady){this.buildingEpoch++;this.buildingReady=false;this.syncBuildings([]);}
 
     // Periodic autosave — every 20s, save all real players. Prevents data loss on crash.
     this.autoSaveAcc += dt;
@@ -2036,13 +2735,18 @@ export class WorldRoom extends Room<WorldState> {
     const regen = this.mpRegenAcc >= 1;
     if (regen) this.mpRegenAcc = 0;
 
+    this.collisionSvc.setMap(this.state.mapId as MapId);
+    this.collisionSvc.updateResources(this.state.monsters.values());
     for (const [sid, p] of this.state.players) {
-      if (p.dead) continue;
-      const intent = this.intents.get(sid);
+      if (p.dead) {this.intents.delete(sid);continue;}
+      const preX=p.pos.x,preZ=p.pos.z;
+      let intent = this.intents.get(sid);
+      // No disconnected/suspended client may move forever using an old input.
+      // Bot intents are generated server-side and are not client leases.
+      if(intent&&!this.botIds.has(sid)&&Date.now()-(intent.receivedAt??0)>=CLIENT_INPUT_LEASE_MS){this.intents.delete(sid);intent=undefined;}
       const moving = !!intent && (Math.abs(intent.mx) + Math.abs(intent.mz)) > 0.01;
       // Cancel fishing if player tries to move
-      if (moving) {
-        this.fishingSvc.cancelFishingForSid(sid);
+      if (moving && this.fishingSvc.cancelFishingForSid(sid)) {
         const client = this.clients.find((c) => c.sessionId === sid);
         client?.send("fishing", { state: "cancelled" });
       }
@@ -2054,20 +2758,13 @@ export class WorldRoom extends Room<WorldState> {
         regen,
         this.state.weather,
       );
-      // Server-side collision resolution: prevents walking through obstacles.
-      // Runs after survival (which applies movement) so it pushes the player
-      // out if they ended up inside a tree/rock/structure.
-      if (moving && !p.flying) {
-        const sp = GAME_CONFIG.PLAYER_SPEED * this.speedMultOf(p);
-        // Save pre-movement position so resolve() can compute the delta properly
-        const preX = p.pos.x - (intent!.mx * sp * dt);
-        const preZ = p.pos.z - (intent!.mz * sp * dt);
-        this.collisionSvc.resolve(
-          p,
-          preX, preZ,
-          intent!.mx, intent!.mz,
-          sp, dt,
-        );
+      const attempted=Math.hypot(p.pos.x-preX,p.pos.z-preZ);
+      if(moving&&!p.flying)this.collisionSvc.resolve(p,preX,preZ);
+      const traveled=Math.hypot(p.pos.x-preX,p.pos.z-preZ);
+      if(moving&&Math.hypot(intent!.mx,intent!.mz)>.25&&traveled<.015&&this.checkRateLimit(sid,"movement-block",1,1200)){
+        const reason=this.combatSvc.isStunned(p)?"status":attempted>.015?"obstacle":
+          Math.abs(preX)>=world-.02||Math.abs(preZ)>=world-.02?"boundary":"unknown";
+        this.clients.find(c=>c.sessionId===sid)?.send("movementBlock",{reason,x:Math.round(preX*10)/10,z:Math.round(preZ*10)/10});
       }
       // portal check
       for (const portal of mapDef.portals) {
@@ -2100,12 +2797,17 @@ export class WorldRoom extends Room<WorldState> {
       (e) => this.isStunned(e),
       (e) => this.speedMultOf(e)
     );
+    this.refreshDrakCombat();
+    for(const p of this.state.players.values())if(p.drakRestKind)this.drakRest.tick(p,now);
   }
 
   async movePlayerToMap(sid: string, to: MapId, tx: number, tz: number) {
     const client = this.clients.find((c) => c.sessionId === sid);
     const p = this.state.players.get(sid);
     if (!client || !p) return;
+    this.drakTrade.cancel(sid,"range");
+    this.drakRest.cancel(p);
+    this.clearLootProjection(sid);
     p.pos.x = tx; p.pos.z = tz;
     await this.savePlayer(sid);
     client.send("warp", { mapId: to });
