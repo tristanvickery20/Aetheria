@@ -9,5 +9,7 @@ assert.ok(process.env.DRAK_PREVIEW_INVITE);
 // Real chicken spawned in village clearing rather than beside slimes.
 // Ordinary dynamic population, combat, movement, inventory, persistence
 // and room handlers remain active. No success outcome is mocked.
-MAPS.field.spawns.splice(0,MAPS.field.spawns.length,{kind:"chicken",x:0,z:0});
+const animal=process.env.DRAK_TAME_FIXTURE??"chicken";
+assert.ok(animal==="chicken"||animal==="wolf");
+MAPS.field.spawns.splice(0,MAPS.field.spawns.length,{kind:animal,x:0,z:0});
 await import("./dist/index.js");

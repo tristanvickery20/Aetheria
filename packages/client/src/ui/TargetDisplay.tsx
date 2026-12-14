@@ -11,7 +11,7 @@ import { useStore } from "../store";
 import { useT } from "../locales/useT";
 
 type TargetInfo =
-  | { kind: "mob"; name: string; level: number; hp: number; maxHp: number; icon: string; resource?: boolean }
+  | { kind: "mob"; name: string; level: number; hp: number; maxHp: number; icon: string; resource?: boolean; torpor?: number; subdued?: boolean; affinity?: number }
   | { kind: "player"; name: string; level: number; job: string; hp: number; maxHp: number }
   | { kind: "npc"; name: string; role: string; icon: string }
   | null;
@@ -42,6 +42,7 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
         level: (m as any).level ?? cfg?.level ?? 1,
         hp: m.hp,
         resource:m.id.startsWith("rn1:"),
+        ...(m.kind==="wolf"&&room.state.players.get(room.sessionId)?.drakRulesLevel?{torpor:m.drakTorpor,subdued:m.drakSubdued,affinity:m.drakTameProgress}:{}),
         maxHp: m.maxHp,
         icon: cfg?.icon ?? "👾",
       };
@@ -88,6 +89,11 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
             <i style={{width:`${hpPct}%`,background:`linear-gradient(180deg,${hpColor},#40151b)`}}/>
             <span>{Math.floor(info.hp)} / {info.maxHp}</span>
           </div>}
+          {info.kind==="mob"&&info.torpor!==undefined&&<>
+            <div className="drak-detail">{info.subdued?"Unconscious · Feed raw meat":"Torpor"} </div>
+            <div className="drak-vital"><i style={{width:`${Math.max(0,Math.min(100,info.torpor))}%`,background:"#8873ad"}}/><span>{info.torpor}%</span></div>
+            {info.subdued&&<div className="drak-vital"><i style={{width:`${Math.max(0,Math.min(100,info.affinity??0))}%`,background:"#59885a"}}/><span>Taming {info.affinity??0}%</span></div>}
+          </>}
         </div>
       </div>
     </div>

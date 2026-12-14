@@ -17,6 +17,8 @@ assert.equal(process.env.DRAK_CI_SMOKE,"1");
 assert.ok(process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?"),"disposable database required");
 assert.ok(process.env.DRAK_PREVIEW_INVITE,"invite required");
 const db=new PrismaClient();
+const fixture=process.env.DRAK_TAME_FIXTURE??"chicken";
+assert.ok(fixture==="chicken"||fixture==="wolf");
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 // Joining resolves before the first Colyseus schema patch arrives.
 const self=r=>r.state?.players?.get(r.sessionId);
@@ -66,7 +68,7 @@ async function approach(r,id){
    if(d<1.6){input(r,0,0);await sleep(150);if(dist(self(r).pos,r.state.monsters.get(id).pos)<DRAK_TAME_REACH)return;}
    else {input(r,(m.pos.x-p.pos.x)/d,(m.pos.z-p.pos.z)/d);await sleep(100);}
   }
-  throw Error("Could not reach chicken "+id);
+  throw Error("Could not reach animal "+id);
  }finally{input(r,0,0);}
 }
 function receiver(r){
@@ -161,6 +163,116 @@ async function main(){
  assert.deepEqual(JSON.parse((await row(a)).petsJson),pets);
  console.log("[PASS] real feeding, digestion, stale/replay rejection, competing owner exclusion, preserved gear, peer despawn and saved roster after reconnect/logout");
 }
-try{await main();}catch(e){console.error(e);process.exitCode=1;}
+
+async function seedWolf(a,position){
+ const current=await row(a),gear=JSON.parse(current.drakGearJson);
+ // Valid disposable Fighter equipment and XP, not modified combat rolls.
+ // Join reconciliation remains responsible for level and actual health.
+ const next={...gear,grip:"one",preferredWeapon:"warhammer",slots:{...gear.slots,main_hand:"warhammer",off_hand:"shield",chest:"plate"},bag:{...gear.bag,wolf_meat:5}};
+ await db.character.update({where:{id:a.id},data:{exp:2700,posX:position.x,posZ:position.z,hp:current.maxHp,drakGearJson:JSON.stringify(next)}});
+ return next;
+}
+async function wolfMain(){
+ const a=await account("a"),b=await account("b");
+ const ag=await seedWolf(a,{x:1,z:0});
+ const bg=await seedWolf(b,{x:15,z:0});
+ let owner=await connect(a);
+ const roomId=owner.roomId;
+ let peer=await connect(b,roomId);
+ await waitFor("both Fighter clients ready",()=>self(owner)?.drakRulesLevel===4&&self(peer)?.drakRulesLevel===4&&peer.state.players.has(owner.sessionId));
+ const target=await waitFor("real fixture wolf",()=>Array.from(owner.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&Math.hypot(m.pos.x,m.pos.z)<12));
+ const id=target.id,initialHp=target.hp,initialExp=self(owner).exp;
+ const ar=receiver(owner),subdue=[],combat=[];
+ owner.onMessage("drakSubdueResult",m=>subdue.push(m));
+ owner.onMessage("drakCombatFeedback",m=>combat.push(m));
+ const awake=await feed(owner,ar,id,ag.revision);
+ assert.equal(awake.ok,false);assert.equal(awake.reason,"awake");
+ assert.equal(JSON.parse((await row(a)).drakGearJson).bag.wolf_meat,5);
+ let checkedRecovery=false;
+ async function knockOut(){
+  for(let i=0;i<20;i++){
+   await approach(owner,id);
+   const n=subdue.length;
+   owner.send("drakSubdue",{monsterId:id});
+   const receipt=await waitFor("nonlethal action result",()=>subdue[n]);
+   console.log("[wolf strike]",JSON.stringify(receipt));
+   if(!receipt.ok){
+    assert.ok(["action_recovering","range","line_of_sight","busy","draw_weapon"].includes(receipt.reason),JSON.stringify(receipt));
+    await sleep(1400);continue;
+   }
+   assert.ok(Number.isInteger(receipt.natural)&&receipt.natural>=1&&receipt.natural<=20);
+   assert.equal(owner.state.monsters.get(id).hp,initialHp,"nonlethal attack must preserve HP");
+   if(!checkedRecovery){
+    const before=combat.length;
+    owner.send("attack",{targetId:id});
+    await waitFor("ordinary attack shares subdue recovery",()=>combat.slice(before).some(m=>m.reason==="action_recovering"));
+    checkedRecovery=true;
+   }
+   if(receipt.subdued){
+    await waitFor("peer sees unconscious wolf",()=>owner.state.monsters.get(id)?.drakSubdued&&peer.state.monsters.get(id)?.drakSubdued&&!self(owner).drakInCombat);
+    assert.equal(owner.state.monsters.get(id).hp,initialHp);
+    assert.equal(self(owner).exp,initialExp);
+    assert.equal(self(owner).drakOffHandUntil,0);
+    return;
+   }
+   await sleep(1400);
+  }
+  throw Error("Wolf did not become unconscious after twenty real attack attempts");
+ }
+ await knockOut();
+ const first=await feed(owner,ar,id,ag.revision);
+ assert.equal(first.ok,true,JSON.stringify(first));assert.equal(first.petId,null);
+ assert.ok(first.progress>0&&first.progress<1);
+ assert.equal(JSON.parse((await row(a)).drakGearJson).bag.wolf_meat,4);
+ await waitFor("peer sees first feed affinity",()=>peer.state.monsters.get(id)?.drakTameProgress>0);
+ // Let the donor's actual real-time torpor drain wake the animal. No clock
+ // override, forced state or artificial time acceleration.
+ await waitFor("wolf wakes and loses affinity",()=>{const m=owner.state.monsters.get(id);return m&&!m.drakSubdued&&m.drakTameProgress===0;},48000);
+ const woke=await feed(owner,ar,id,first.gearRevision);
+ assert.deepEqual(woke,{ok:false,monsterId:id,reason:"awake"});
+ assert.equal(JSON.parse((await row(a)).drakGearJson).bag.wolf_meat,4);
+ await knockOut();
+ // Bring second owner into reach only once the wolf is unconscious.
+ const pos=owner.state.monsters.get(id).pos;
+ await leave(peer,owner);
+ const peerGear=await seedWolf(b,{x:pos.x,z:pos.z});
+ peer=await connect(b,roomId);
+ const br=receiver(peer);
+ await approach(peer,id);
+ assert.deepEqual(await feed(peer,br,id,peerGear.revision),{ok:false,monsterId:id,reason:"busy"});
+ assert.equal(JSON.parse((await row(b)).drakGearJson).bag.wolf_meat,5);
+ const beforePos={...owner.state.monsters.get(id).pos};
+ const beforeHP=self(owner).hp;
+ let revision=first.gearRevision,last;
+ for(let i=0;i<3;i++){
+  await approach(owner,id);
+  last=await feed(owner,ar,id,revision);
+  assert.equal(last.ok,true,JSON.stringify(last));revision=last.gearRevision;
+  if(i<2){
+   assert.equal(last.petId,null);
+   assert.ok(last.progress>0&&last.progress<1);
+   if(i===0)assert.deepEqual(await feed(owner,ar,id,revision),{ok:false,monsterId:id,reason:"digesting"});
+   await sleep(DRAK_TAME_FEED_MS+250);
+   assert.equal(self(owner).hp,beforeHP,"unconscious wolf must not attack");
+   assert.ok(dist(owner.state.monsters.get(id).pos,beforePos)<.01,"unconscious wolf must not wander");
+  }
+ }
+ assert.equal(last.progress,1);assert.ok(last.petId);
+ await waitFor("both peers see exact wolf removed",()=>!owner.state.monsters.has(id)&&!peer.state.monsters.has(id));
+ const saved=await row(a),gear=JSON.parse(saved.drakGearJson),pets=JSON.parse(saved.petsJson);
+ assert.equal(gear.revision,ag.revision+4);assert.equal(gear.bag.wolf_meat,1);
+ assert.equal(gear.preferredWeapon,ag.preferredWeapon);assert.equal(saved.exp,initialExp);
+ assert.equal(pets.length,1);assert.equal(pets[0].id,last.petId);assert.equal(pets[0].kind,"wolf");
+ assert.equal((await row(b)).petsJson,"[]");
+ assert.equal((await feed(owner,ar,id,revision)).ok,false);
+ await leave(owner,peer);owner=await connect(a,roomId);
+ await waitFor("wolf ownership reconnect",()=>JSON.parse(self(owner)?.petsJson??"[]").some(p=>p.id===last.petId));
+ assert.deepEqual(JSON.parse((await row(a)).petsJson),pets);
+ assert.equal(JSON.parse((await row(a)).drakGearJson).bag.wolf_meat,1);
+ await leave(owner,peer);
+ console.log("[PASS] real D20 nonlethal combat, shared recovery, unconscious behavior, waking/affinity reset, exclusive feed, atomic wolf ownership and reconnect");
+}
+
+try{if(fixture==="wolf")await wolfMain();else await main();}catch(e){console.error(e);process.exitCode=1;}
 finally{for(const r of rooms)try{await r.leave();}catch{}await db.$disconnect();}
 process.exit(process.exitCode??0);
