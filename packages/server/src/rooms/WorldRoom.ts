@@ -35,7 +35,7 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
-import {readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
 import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
@@ -1297,16 +1297,18 @@ export class WorldRoom extends Room<WorldState> {
     const drakProfile=readDrakProfile(c.drakProfileJson);
     if(drakProfile&&drakGear&&p.job==="fighter"){
       const health=restoreFighterHealth(drakProfile,{hp:c.hp,maxHp:c.maxHp,version:c.drakHealthVersion});
-      // Atomic, conditional version transition; do not mark a stale snapshot migrated.
-      if(c.drakHealthVersion===0){
-        const converted=await prisma.character.updateMany({where:{id:c.id,userId:payload.uid,drakHealthVersion:0,hp:c.hp,maxHp:c.maxHp},data:{hp:health.hp,maxHp:health.maxHp,drakHealthVersion:health.version}});
-        if(converted.count!==1)throw Error("character health changed; reconnect");
+      // Convert retained XP once, without granting free healing or resetting
+      // equipment/rest resources. Profile level, XP and health move together.
+      const advanced=advanceDrakFighter(drakProfile,c.exp,health.hp,0);
+      if(c.drakHealthVersion!==health.version||advanced.profile.level!==drakProfile.level||c.level!==advanced.profile.level||c.exp!==advanced.xp||c.hp!==advanced.hp||c.maxHp!==advanced.maxHp){
+        const converted=await prisma.character.updateMany({where:{id:c.id,userId:payload.uid,drakHealthVersion:c.drakHealthVersion,drakProfileJson:c.drakProfileJson,level:c.level,exp:c.exp,hp:c.hp,maxHp:c.maxHp},data:{hp:advanced.hp,maxHp:advanced.maxHp,drakHealthVersion:health.version,drakProfileJson:JSON.stringify(advanced.profile),level:advanced.profile.level,exp:advanced.xp}});
+        if(converted.count!==1)throw Error("character progression changed; reconnect");
       }
-      this.fighterProfiles.set(p,drakProfile);
-      p.hp=health.hp;p.maxHp=health.maxHp;p.drakRulesLevel=drakProfile.level;
+      this.fighterProfiles.set(p,advanced.profile);
+      p.hp=advanced.hp;p.maxHp=advanced.maxHp;p.drakRulesLevel=advanced.profile.level;p.level=advanced.profile.level;p.exp=advanced.xp;
       this.walletBaseline.set(p,p.zeny);
       p.drakSecondWindSpent=c.drakSecondWindSpent;
-      p.drakHitDiceSpent=Math.max(0,Math.min(drakProfile.level,c.drakHitDiceSpent));
+      p.drakHitDiceSpent=Math.max(0,Math.min(advanced.profile.level,c.drakHitDiceSpent));
       p.drakLongRestReadyAt=c.drakLongRestAt?c.drakLongRestAt.getTime()+DRAK_LONG_REST_INTERVAL_MS:0;
       // Existing world has temporary respawn, not permanent death. Rejoining
       // at zero HP completes the pending respawn at origin instead of leaving
@@ -1609,7 +1611,13 @@ export class WorldRoom extends Room<WorldState> {
         const before=p.zeny,baseline=this.walletBaseline.get(p);
         if(baseline===undefined){console.error("[Drak wallet] missing baseline");return;}
         try{
-          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
+          const profile=this.fighterProfiles.get(p);
+          if(!profile)throw Error("missing Fighter profile");
+          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,
+            drakProfileJson:JSON.stringify(profile),level:profile.level,exp:p.exp,hp:p.hp,maxHp:p.maxHp,
+            drakSecondWindSpent:p.drakSecondWindSpent,drakHitDiceSpent:p.drakHitDiceSpent,
+            drakLongRestAt:p.drakLongRestReadyAt?new Date(p.drakLongRestReadyAt-DRAK_LONG_REST_INTERVAL_MS):null,
+            inventoryJson:JSON.stringify(Array.from(p.inventory.values()).map(s=>({itemId:s.itemId,qty:s.qty})))});
           this.walletBaseline.set(p,gold);p.zeny+=gold-before;
         }catch(e){console.error("[Drak save]",e);}
         return;
@@ -1981,6 +1989,7 @@ export class WorldRoom extends Room<WorldState> {
 
   // ---------- progression ----------
   grantExp(p: Player, amount: number) {
+    if(!Number.isSafeInteger(amount)||amount<=0)return;
     // share with nearby party members (within 30m)
     const pid = this.partySvc.partyOf(p.id);
     const recipients: Player[] = [p];
@@ -1994,9 +2003,18 @@ export class WorldRoom extends Room<WorldState> {
     }
     const share = Math.ceil(amount / recipients.length);
     for (const r of recipients) {
-      r.exp += share;
-      // Preserve earned legacy XP but do not advance a separate legacy class
-      // or refill health. Fighter level progression is a later migration.
+      const profile=this.fighterProfiles.get(r);
+      if(r.drakRulesLevel&&profile){
+        const next=advanceDrakFighter(profile,r.exp,r.hp,share);
+        this.fighterProfiles.set(r,next.profile);
+        r.exp=next.xp;r.level=next.profile.level;r.drakRulesLevel=next.profile.level;r.hp=next.hp;r.maxHp=next.maxHp;
+        if(next.levelsGained>0){
+          this.drakRest.cancel(r);
+          this.combatSvc.recalcStats(r);
+          this.broadcast("levelup",{playerId:r.id,level:r.level,name:r.name});
+          this.clients.find(c=>c.sessionId===r.id)?.send("drakRestFeedback",{text:"Level "+r.level+" · Maximum HP "+r.maxHp+" · Proficiency +"+next.proficiency});
+        }
+      }else if(!r.drakRulesLevel)r.exp += share;
       while (!r.drakRulesLevel && r.exp >= GAME_CONFIG.EXP_PER_LEVEL(r.level)) {
         r.exp -= GAME_CONFIG.EXP_PER_LEVEL(r.level);
         r.level += 1;
@@ -2025,6 +2043,8 @@ export class WorldRoom extends Room<WorldState> {
         } catch {}
       }
     }
+    // Persist actual Fighter progression promptly through the existing queue.
+    for(const r of recipients)if(r.drakRulesLevel)void this.savePlayer(r.id);
     // refresh party HP for live displays
     if (pid) this.broadcastPartyUpdate(pid);
   }
