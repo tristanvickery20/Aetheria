@@ -443,6 +443,28 @@ async function main() {
     const xpBack=await connect(xpAccount,roomId);
     await waitFor("level and XP persisted",()=>xpBack.state.players.get(xpBack.sessionId)?.exp===345&&xpBack.state.players.get(xpBack.sessionId)?.drakRulesLevel===2);
     console.log("[PASS] real quest XP, duplicate reward rejection, level-up, HP/rest resources and reconnect");
+    const selfBack=()=>xpBack.state.players.get(xpBack.sessionId);
+    await waitFor("pre-style armor",()=>selfBack()?.drakArmorClass===18);
+    let featureReplies=[],privateProfile;
+    xpBack.onMessage("drakFeatureResult",m=>featureReplies.push(m));
+    xpBack.onMessage("drakPrivateProfile",m=>{privateProfile=m.profile;});
+    xpBack.send("drakFeatureChoice",{kind:"subclass",choice:"champion"});
+    await waitFor("premature subclass rejected",()=>featureReplies.length===1);
+    assert.equal(featureReplies[0].ok,false);
+    xpBack.send("drakFeatureChoice",{kind:"style",choice:"defense"});
+    await waitFor("style choice saved",()=>featureReplies.length===2&&privateProfile?.fightingStyle==="defense"&&selfBack()?.drakArmorClass===19);
+    assert.equal(featureReplies[1].ok,true);
+    xpBack.send("drakFeatureChoice",{kind:"style",choice:"dueling"});
+    await waitFor("style replay rejected",()=>featureReplies.length===3);
+    assert.equal(featureReplies[2].ok,false);
+    const styleSid=xpBack.sessionId;await xpBack.leave();rooms.delete(xpBack);
+    await waitFor("style session saved",()=>!second.state.players.has(styleSid));
+    const savedStyle=await db.character.findUniqueOrThrow({where:{id:xpAccount.characterId}});
+    assert.equal(JSON.parse(savedStyle.drakProfileJson).fightingStyle,"defense");
+    const styleBack=await connect(xpAccount,roomId);
+    await waitFor("style AC persists",()=>styleBack.state.players.get(styleBack.sessionId)?.drakArmorClass===19);
+    console.log("[PASS] real Fighter style choice, level gating, no replacement and persistent defense AC");
+
   }finally{await db.$disconnect();}
 
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
