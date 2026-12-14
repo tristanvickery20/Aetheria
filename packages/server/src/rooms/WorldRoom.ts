@@ -40,6 +40,8 @@ import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
 import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
 import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
+import {DrakTrade,exchangeDrakTrade} from "../services/DrakTrade.js";
+import type {DrakTradeOffer} from "@game/shared";
 import { verifyToken } from "../auth.js";
 import { recordContribution } from "../leaderboard.js";
 import { SpatialHash } from "../services/SpatialHash.js";
@@ -94,10 +96,42 @@ export class WorldRoom extends Room<WorldState> {
   private saveQueue=new Map<string,Promise<void>>();
   private walletBaseline=new WeakMap<Player,number>();
   private merchantBusy=new Set<string>();
-  private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){
-    const queued=(this.saveQueue.get(cid)??Promise.resolve()).catch(()=>{}).then(action);
-    this.saveQueue.set(cid,queued);
-    return queued.finally(()=>{if(this.saveQueue.get(cid)===queued)this.saveQueue.delete(cid);});
+  private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){return this.enqueueCharacterWrites([cid],action);}
+  private enqueueCharacterWrites(ids:string[],action:()=>Promise<void>){
+    const keys=[...new Set(ids)];
+    const queued=Promise.all(keys.map(id=>(this.saveQueue.get(id)??Promise.resolve()).catch(()=>{}))).then(action);
+    for(const id of keys)this.saveQueue.set(id,queued);
+    return queued.finally(()=>{for(const id of keys)if(this.saveQueue.get(id)===queued)this.saveQueue.delete(id);});
+  }
+  private drakTrade=new DrakTrade({
+    player:sid=>this.state.players.get(sid),
+    character:sid=>this.playerCharId.get(sid),
+    send:(sid,type,data)=>this.clients.find(c=>c.sessionId===sid)?.send(type,data),
+    commit:(a,b,ao,bo,valid)=>this.commitDrakTrade(a,b,ao,bo,valid),
+  });
+  private tradeSweepAt=0;
+  private async commitDrakTrade(a:string,b:string,ao:DrakTradeOffer,bo:DrakTradeOffer,valid:()=>boolean){
+    const ac=this.playerCharId.get(a),bc=this.playerCharId.get(b),ap=this.state.players.get(a),bp=this.state.players.get(b);
+    if(!ac||!bc||!ap||!bp||ac===bc||this.merchantBusy.has(a)||this.merchantBusy.has(b))return {ok:false as const,reason:"busy"};
+    this.merchantBusy.add(a);this.merchantBusy.add(b);
+    let result:Awaited<ReturnType<typeof exchangeDrakTrade>>={ok:false,reason:"unavailable"};
+    try{
+      await this.enqueueCharacterWrites([ac,bc],async()=>{
+        if(!valid()||this.state.players.get(a)!==ap||this.state.players.get(b)!==bp||this.playerCharId.get(a)!==ac||this.playerCharId.get(b)!==bc){result={ok:false,reason:"range"};return;}
+        const ab=this.walletBaseline.get(ap),bb=this.walletBaseline.get(bp),ag=ap.zeny,bg=bp.zeny;
+        if(ab===undefined||bb===undefined){result={ok:false,reason:"unavailable"};return;}
+        if(ag<ao.gold||bg<bo.gold){result={ok:false,reason:"funds"};return;}
+        this.drakRest.cancel(ap);this.drakRest.cancel(bp);
+        ap.zeny-=ao.gold;bp.zeny-=bo.gold;
+        try{result=await exchangeDrakTrade({id:ac,offer:ao,delta:ag-ab},{id:bc,offer:bo,delta:bg-bb});}
+        catch(e){console.error("[Drak trade commit]",e);result={ok:false,reason:"unavailable"};}
+        if(result.ok){
+          this.walletBaseline.set(ap,result.a.gold);this.walletBaseline.set(bp,result.b.gold);
+          ap.zeny+=result.a.gold-(ag-ao.gold);bp.zeny+=result.b.gold-(bg-bo.gold);
+        }else{ap.zeny+=ao.gold;bp.zeny+=bo.gold;}
+      });
+      return result;
+    }finally{this.merchantBusy.delete(a);this.merchantBusy.delete(b);}
   }
   private claimingLoot=new Set<string>();
   private fighterContext(p:Player){
@@ -989,6 +1023,11 @@ export class WorldRoom extends Room<WorldState> {
     }
 
     // ── P2P Trading (standalone function) ────────────────────────────────────
+    this.onMessage("drakTrade:request",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))this.drakTrade.request(client.sessionId,msg?.toSid);});
+    this.onMessage("drakTrade:accept",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))this.drakTrade.accept(client.sessionId,msg?.id);});
+    this.onMessage("drakTrade:offer",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))this.drakTrade.offer(client.sessionId,msg);});
+    this.onMessage("drakTrade:confirm",(client,msg:any)=>{if(this.checkRateLimit(client.sessionId,"drak-trade",8,1000))void this.drakTrade.confirm(client.sessionId,msg);});
+    this.onMessage("drakTrade:cancel",(client,msg:any)=>{if(typeof msg?.id==="string")this.drakTrade.cancel(client.sessionId,"cancelled",msg.id);});
     const tradeHandlers = registerTradeHandlers({ tradeSvc: this.tradeSvc });
     for (const [type, handler] of Object.entries(tradeHandlers)) {
       this.onMessage(type, handler as any);
@@ -1209,6 +1248,7 @@ export class WorldRoom extends Room<WorldState> {
     for (const [sid, cid] of this.playerCharId) {
       if (cid === characterId && sid !== client.sessionId) {
         console.log(`[room ${this.state.mapId}] kicking old session ${sid} so ${c.name} can reconnect`);
+        this.drakTrade.cancel(sid,"disconnect");
         const previous=this.state.players.get(sid);if(previous)this.drakRest.cancel(previous,false);
         try { await this.savePlayer(sid); } catch {}
         const oldClient = this.clients.find((cc) => cc.sessionId === sid);
@@ -1367,6 +1407,7 @@ export class WorldRoom extends Room<WorldState> {
 
   async onLeave(client: Client) {
     const sid = client.sessionId;
+    this.drakTrade.cancel(sid,"disconnect");
     // Cancel any in-flight trade so partner gets notified before save
     if (this.tradeSessions.has(sid)) this.cancelTrade(sid);
     const userId = this.playerUserId.get(sid);
@@ -2135,6 +2176,7 @@ export class WorldRoom extends Room<WorldState> {
     const mapDef = MAPS[this.state.mapId as MapId];
     const world = mapDef.size / 2;
 
+    if(Date.now()-this.tradeSweepAt>=1000){this.tradeSweepAt=Date.now();this.drakTrade.tick();}
     this.tickStatuses();
     this.tickBots(Date.now());
     this.tickCompanions(dt);
@@ -2286,6 +2328,7 @@ export class WorldRoom extends Room<WorldState> {
     const client = this.clients.find((c) => c.sessionId === sid);
     const p = this.state.players.get(sid);
     if (!client || !p) return;
+    this.drakTrade.cancel(sid,"range");
     this.drakRest.cancel(p);
     this.clearLootProjection(sid);
     p.pos.x = tx; p.pos.z = tz;
