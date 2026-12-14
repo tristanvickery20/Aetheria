@@ -706,11 +706,16 @@ async function main() {
     assert.equal(harvested,expectedWood);
     console.log("[PASS] real gather-to-craft-to-equip-to-improved-harvest loop");
     // Choose a valid site using the same shared geography as the room.
-    const {planDrakBuild,drakBuildWorldContext}=await import("@game/shared");
-    let site;
-    for(let ix=-18;ix<=18&&!site;ix++)for(let iz=-18;iz<=18&&!site;iz++){
+    const {planDrakBuild,drakBuildWorldContext,MONSTERS}=await import("@game/shared");
+    let site,bestMargin=-Infinity;
+    // Exclude actual hostile aggro, not passive animals or a fictional 25m
+    // universal radius. Prefer the valid location with the largest margin.
+    const threats=Array.from(second.state.monsters.values()).filter(m=>!m.dead&&(MONSTERS[m.kind]?.aggroRange??0)>0);
+    for(let ix=-18;ix<=18;ix++)for(let iz=-18;iz<=18;iz++){
       const ctx=drakBuildWorldContext(winner.account.characterId,"field",{x:ix*4,z:iz*4});
-      if(planDrakBuild({kind:"foundation",ix,iz},[],ctx).ok&&!Array.from(second.state.monsters.values()).some(m=>!m.dead&&m.resourceRevision<0&&Math.hypot(m.pos.x-ix*4,m.pos.z-iz*4)<25))site={ix,iz};
+      if(!planDrakBuild({kind:"foundation",ix,iz},[],ctx).ok)continue;
+      const margin=Math.min(100,...threats.map(m=>Math.hypot(m.pos.x-ix*4,m.pos.z-iz*4)-MONSTERS[m.kind].aggroRange));
+      if(margin>bestMargin&&margin>0){bestMargin=margin;site={ix,iz};}
     }
     assert.ok(site,"no buildable authored site");
     const savedBuilder=await loadGear(craftPath,winner.account.token);
