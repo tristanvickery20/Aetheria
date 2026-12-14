@@ -18,7 +18,8 @@ assert.ok(process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?"),"disposa
 assert.ok(process.env.DRAK_PREVIEW_INVITE,"invite required");
 const db=new PrismaClient();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const self=r=>r.state.players.get(r.sessionId);
+// Joining resolves before the first Colyseus schema patch arrives.
+const self=r=>r.state?.players?.get(r.sessionId);
 async function waitFor(label,predicate,ms=12000){
  const until=Date.now()+ms;
  while(Date.now()<until){const v=await predicate();if(v)return v;await sleep(80);}
@@ -37,7 +38,7 @@ async function account(suffix){
 async function connect(a,id){
  const c=new Client(WS),opts={token:a.token,characterId:a.id,mapId:"field"};
  const r=id?await c.joinById(id,opts):await c.joinOrCreate("world",opts);
- rooms.add(r);await waitFor("own player",()=>self(r));return r;
+ rooms.add(r);await waitFor("initial world state and own player",()=>r.state?.monsters&&self(r));return r;
 }
 async function leave(r,peer){
  const sid=r.sessionId;await r.leave();rooms.delete(r);
