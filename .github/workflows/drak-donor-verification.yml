@@ -1,0 +1,53 @@
+name: Drak live taming verification
+on:
+  push:
+    branches: ['drak/p9c-live-taming']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drak-donor-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @game/shared build
+      - run: pnpm --filter @game/shared test
+      - name: Prepare isolated database
+        working-directory: packages/server
+        run: |
+          pnpm exec prisma generate
+          pnpm exec prisma migrate deploy
+      - run: pnpm --filter @game/server build
+      - run: pnpm --filter @game/server exec vitest run src/__tests__/drakTaming.test.ts
+      - run: pnpm --filter @game/server test
+      - run: pnpm --filter @game/client exec tsc --noEmit
+      - run: pnpm --filter @game/client exec vite build

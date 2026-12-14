@@ -66,6 +66,8 @@ export class Combat {
       sendCombatFeedback?:(sid:string,data:Record<string,unknown>)=>void;
       engaged?:(p:Player,m:Monster)=>void;
       rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
+      tamingLocked?:(m:Monster)=>boolean;
+      onCreatureDeath?:(m:Monster)=>void;
     }
   ) {}
 
@@ -410,12 +412,13 @@ export class Combat {
   }
 
   dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false) {
-    if(target.id.startsWith("rn1:")||target.dead||target.hp<=0)return;
+    if(target.id.startsWith("rn1:")||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return;
     target.hp = Math.max(0, target.hp - dmg);
     target.targetId = attacker.id;
     this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit, ...(spell?{spell:true}:{}) });
     if (target.hp === 0 && !target.dead) {
       target.dead = true;
+      this.callbacks.onCreatureDeath?.(target);
       // Clear any stale status-tick accumulators for this monster — without
       // this, entries keep accruing memory until the monster is despawned.
       for (const key of this.statusTickAcc.keys()) {
@@ -513,6 +516,7 @@ export class Combat {
     }
     for (const [, m] of this.state.monsters) {
       if(m.id.startsWith("rn1:")){m.statuses.clear();continue;}
+      if(this.callbacks.tamingLocked?.(m))continue;
       for (let i = m.statuses.length - 1; i >= 0; i--) {
         const s = m.statuses[i];
         if (s.endAt <= now) { m.statuses.splice(i, 1); continue; }
@@ -526,6 +530,7 @@ export class Combat {
           this.callbacks.broadcast("damage", { targetId: m.id, amount: def.tickDmg, from: s.fromId || s.kind });
           if (m.hp === 0 && !m.dead) {
             m.dead = true;
+            this.callbacks.onCreatureDeath?.(m);
             m.statuses.clear();
             // Clear stale status-tick keys for this monster (same as primary kill path).
             for (const k of this.statusTickAcc.keys()) {
