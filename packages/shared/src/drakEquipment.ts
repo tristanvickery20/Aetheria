@@ -62,6 +62,8 @@ export const DRAK_ITEM_CATALOG={
   timber_doorway_kit:{kind:"supply",name:"Timber doorway kit",slots:[]},
   timber_door_kit:{kind:"supply",name:"Timber door kit",slots:[]},
   timber_roof_kit:{kind:"supply",name:"Timber roof kit",slots:[]},
+  workbench_kit:{kind:"supply",name:"Woodworking bench kit",slots:[]},
+  campfire_kit:{kind:"supply",name:"Campfire kit",slots:[]},
 } as const satisfies Record<string,DrakItemDef>;
 export type DrakItemId=keyof typeof DRAK_ITEM_CATALOG;
 export function drakItem(id:unknown):DrakItemDef|undefined{

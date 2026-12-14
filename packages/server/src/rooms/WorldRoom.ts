@@ -61,7 +61,7 @@ import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
-import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
+import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,drakFixtureNearby,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
 import {drakWoodworkingNearby} from "@game/shared";
 import {drakResourceNode,isDrakResourceKind,DRAK_HARVEST_MS,DRAK_HARVEST_REACH,type DrakResourceState} from "@game/shared";
 import {readWizardProfile,deriveWizardProfile,advanceDrakWizard,type WizardProfileV1} from "@game/shared";
@@ -213,7 +213,7 @@ export class WorldRoom extends Room<WorldState> {
     this.rangedPending.add(sid);
     try{
       await this.enqueueCharacterWrite(cid,async()=>{
-        const result=await commitDrakCraft(cid,cmd,()=>current()?{woodworking:drakWoodworkingNearby(this.state.mapId,p.pos.x,p.pos.z)}:null);
+        const result=await commitDrakCraft(cid,cmd,()=>current()?{woodworking:drakWoodworkingNearby(this.state.mapId,p.pos.x,p.pos.z)||drakFixtureNearby(this.buildings,"workbench",cid,this.state.mapId,p.pos.x,p.pos.z)}:null);
         if(!result.ok){fail(result.reason);return;}
         client.send("drakCraftResult",{requestId,ok:true,recipeId:result.recipeId,output:result.output,gearRevision:result.gear.revision});
         client.send("drakRestFeedback",{text:"Crafted "+(drakItem(result.output.itemId)?.name??result.output.itemId)+" ×"+result.output.qty});
@@ -493,6 +493,7 @@ export class WorldRoom extends Room<WorldState> {
       wizard:p=>this.wizardContext(p),
       applyWizard:(p,profile)=>{this.wizardProfiles.set(p,profile);this.sendFighterProfile(p.id);},
       monsters:()=>this.state.monsters.values(),mapId:()=>this.state.mapId,
+      campfire:p=>drakFixtureNearby(this.buildings,"campfire",this.playerCharId.get(p.id)??"",this.state.mapId,p.pos.x,p.pos.z),
       moving:p=>{const i=this.intents.get(p.id);return !!i&&Math.hypot(i.mx,i.mz)>.01;},
       recentAttack:(p,now)=>now-(this.lastAttack.get(p.id)??-Infinity)<6000,
       feedback:(p,text)=>this.clients.find(c=>c.sessionId===p.id)?.send("drakRestFeedback",{text}),

@@ -10,6 +10,7 @@ export class DrakRest {
   applyWizard?:(p:Player,profile:WizardProfileV1)=>void;
   monsters:()=>Iterable<Monster>;
   mapId:()=>string;
+  campfire?:(p:Player)=>boolean;
   moving:(p:Player)=>boolean;
   recentAttack:(p:Player,now:number)=>boolean;
   feedback:(p:Player,text:string)=>void;
@@ -24,7 +25,7 @@ export class DrakRest {
   }
   return false;
  }
- private inCamp(p:Player){return this.callbacks.mapId()==="field"&&Math.hypot(p.pos.x,p.pos.z)<=10;}
+ private inCamp(p:Player){return this.callbacks.mapId()==="field"&&(Math.hypot(p.pos.x,p.pos.z)<=10||this.callbacks.campfire?.(p)===true);}
  secondWind(p:Player){
   const profile=this.callbacks.profile(p);
   if(!profile||p.dead||p.hp<=0)return;
@@ -45,7 +46,7 @@ export class DrakRest {
   if((!profile&&(!wizard||!this.callbacks.applyWizard))||p.drakRestKind)return;
   if(this.unsafe(p,now)){this.callbacks.feedback(p,"Cannot rest while moving, threatened or in combat.");return;}
   if(kind==="long"){
-   if(!this.inCamp(p)){this.callbacks.feedback(p,"Long rest requires the central village.");return;}
+   if(!this.inCamp(p)){this.callbacks.feedback(p,"Long rest requires the central village or your campfire.");return;}
    if(now<p.drakLongRestReadyAt){this.callbacks.feedback(p,"Long rest available in "+Math.ceil((p.drakLongRestReadyAt-now)/1000)+"s.");return;}
   }else if(profile?(!p.drakSecondWindSpent&&!(profile.level>=2&&p.drakActionSurgeSpent)&&(p.hp>=p.maxHp||p.drakHitDiceSpent>=profile.level)):(p.hp>=p.maxHp||p.drakHitDiceSpent>=(wizard?.profile.level??0))){
    this.callbacks.feedback(p,"No short-rest recovery available.");return;

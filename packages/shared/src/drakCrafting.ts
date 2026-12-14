@@ -29,6 +29,8 @@ export const DRAK_CRAFT_RECIPES:readonly DrakCraftRecipe[]=Object.freeze([
  make("recipe_timber_doorway",[{itemId:"wood_log",qty:3}],{itemId:"timber_doorway_kit",qty:1},"hand"),
  make("recipe_timber_door",[{itemId:"wood_log",qty:2}],{itemId:"timber_door_kit",qty:1},"hand"),
  make("recipe_timber_roof",[{itemId:"wood_log",qty:4}],{itemId:"timber_roof_kit",qty:1},"hand"),
+ make("recipe_workbench",[{itemId:"wood_log",qty:6},{itemId:"stone_chunk",qty:2}],{itemId:"workbench_kit",qty:1},"hand"),
+ make("recipe_campfire",[{itemId:"wood_log",qty:3},{itemId:"stone_chunk",qty:3}],{itemId:"campfire_kit",qty:1},"hand"),
 ]);
 const byId=new Map(DRAK_CRAFT_RECIPES.map(r=>[r.id,r]));
 export function drakCraftRecipe(id:unknown){return typeof id==="string"?byId.get(id)??null:null;}
