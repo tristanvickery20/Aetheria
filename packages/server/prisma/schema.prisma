@@ -118,6 +118,7 @@ model Character {
   drakGearJson String? // Drak inventory + equipment; null on pre-catalog characters
   drakHealthVersion Int @default(0) // 0=legacy HP, 1=Fighter rules HP
   drakSecondWindSpent Boolean @default(false)
+  drakActionSurgeSpent Boolean @default(false)
   drakHitDiceSpent Int @default(0)
   drakLongRestAt DateTime?
   drakLootDrops DrakLootDrop[]
