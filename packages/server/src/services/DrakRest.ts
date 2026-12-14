@@ -41,7 +41,7 @@ export class DrakRest {
   if(kind==="long"){
    if(!this.inCamp(p)){this.callbacks.feedback(p,"Long rest requires the central village.");return;}
    if(now<p.drakLongRestReadyAt){this.callbacks.feedback(p,"Long rest available in "+Math.ceil((p.drakLongRestReadyAt-now)/1000)+"s.");return;}
-  }else if(!p.drakSecondWindSpent&&(p.hp>=p.maxHp||p.drakHitDiceSpent>=profile.level)){
+  }else if(!p.drakSecondWindSpent&&!(profile.level>=2&&p.drakActionSurgeSpent)&&(p.hp>=p.maxHp||p.drakHitDiceSpent>=profile.level)){
    this.callbacks.feedback(p,"No short-rest recovery available.");return;
   }
   const until=now+(kind==="short"?DRAK_SHORT_REST_MS:DRAK_LONG_REST_MS);
@@ -62,8 +62,8 @@ export class DrakRest {
   const oldHp=p.hp;
   const next=resolveFighterRest(profile,p.hp,p.maxHp,{secondWindSpent:p.drakSecondWindSpent,hitDiceSpent:p.drakHitDiceSpent},channel.kind,this.rng);
   this.cancel(p,false);
-  p.hp=next.hp;p.drakSecondWindSpent=next.secondWindSpent;p.drakHitDiceSpent=next.hitDiceSpent;
+  p.hp=next.hp;p.drakSecondWindSpent=next.secondWindSpent;p.drakActionSurgeSpent=false;p.drakHitDiceSpent=next.hitDiceSpent;
   if(channel.kind==="long")p.drakLongRestReadyAt=now+DRAK_LONG_REST_INTERVAL_MS;
-  this.callbacks.persist(p);this.callbacks.feedback(p,(channel.kind==="short"?"Short":"Long")+" rest complete: +"+(p.hp-oldHp)+" HP. Second Wind ready.");
+  this.callbacks.persist(p);this.callbacks.feedback(p,(channel.kind==="short"?"Short":"Long")+" rest complete: +"+(p.hp-oldHp)+" HP. Second Wind ready."+(profile.level>=2?" Action Surge ready.":""));
  }
 }
