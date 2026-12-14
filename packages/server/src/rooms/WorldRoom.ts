@@ -61,7 +61,7 @@ import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
 import {commitDrakFood} from "../services/DrakFood.js";
-import {planDrakDrawWeapon} from "@game/shared";
+import {planDrakDrawWeapon,drakPendingPreferredWeapon} from "@game/shared";
 import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
 import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,drakFixtureNearby,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
@@ -230,10 +230,13 @@ export class WorldRoom extends Room<WorldState> {
   }
   private hostileEngagement=new WeakMap<Player,Set<string>>();
   private drawingWeapon=new WeakSet<Player>();
+  // Keep the owner-only preference separate from public visual gear.
+  private pendingPreferredWeapon=new WeakMap<Player,NonNullable<GearStateV1["preferredWeapon"]>>();
+  private rememberPendingWeapon(p:Player,gear:GearStateV1){const id=drakPendingPreferredWeapon(gear);if(id)this.pendingPreferredWeapon.set(p,id);else this.pendingPreferredWeapon.delete(p);}
   private recordEngagement(p:Player,m:Monster){
     if(!p.drakRulesLevel||p.dead||m.dead||m.hp<=0||!drakCreature(m.kind)||isDrakResourceKind(m.kind))return;
     let targets=this.hostileEngagement.get(p);if(!targets){targets=new Set();this.hostileEngagement.set(p,targets);}targets.add(m.id);
-    if(!p.drakInCombat){p.drakInCombat=true;const held=readDrakGearJson(p.drakVisualGearJson);if(drakItem(held?.slots.main_hand)?.kind!=="weapon")void this.drawCombatWeapon(p);}
+    if(!p.drakInCombat){p.drakInCombat=true;if(this.pendingPreferredWeapon.has(p))void this.drawCombatWeapon(p);}
   }
   private async drawCombatWeapon(p:Player){
     const sid=p.id,cid=this.playerCharId.get(sid);if(!cid||this.drawingWeapon.has(p))return;
@@ -496,7 +499,7 @@ export class WorldRoom extends Room<WorldState> {
       const p=this.state.players.get(sid);
       if(!p)continue;
       const current=readDrakGearJson(p.drakVisualGearJson);
-      if(!current||gear.revision>current.revision){p.drakOffHandUntil=0;p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
+      if(!current||gear.revision>current.revision){this.rememberPendingWeapon(p,gear);p.drakOffHandUntil=0;p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
     }
   }
   onDispose(){this.unsubscribeDrakGear?.();}
@@ -1678,7 +1681,7 @@ export class WorldRoom extends Room<WorldState> {
     p.zeny = (c as any).zeny ?? 0;
     p.appearance = (c as any).appearance ?? "{}";
     const drakGear=readDrakGearJson(c.drakGearJson);
-    if(drakGear)p.drakVisualGearJson=publicDrakGear(drakGear);
+    if(drakGear){p.drakVisualGearJson=publicDrakGear(drakGear);this.rememberPendingWeapon(p,drakGear);}
     const drakProfile=readDrakProfile(c.drakProfileJson);
     if(drakProfile&&drakGear&&p.job==="fighter"){
       const health=restoreFighterHealth(drakProfile,{hp:c.hp,maxHp:c.maxHp,version:c.drakHealthVersion});
@@ -2125,7 +2128,7 @@ export class WorldRoom extends Room<WorldState> {
       // Never replay the attack automatically: the next input uses committed gear.
       const gear=readDrakGearJson(attacker.drakVisualGearJson);
       const held=drakItem(gear?.slots.main_hand);
-      if(!attacker.drakInCombat&&(held?.kind!=="weapon"||this.wizardContext(attacker))){this.recordEngagement(attacker,resource);return;}
+      if(!attacker.drakInCombat&&(this.pendingPreferredWeapon.has(attacker)||held?.kind!=="weapon"||this.wizardContext(attacker))){this.recordEngagement(attacker,resource);return;}
     }
     if(attacker)this.drakRest.cancel(attacker);
     const fighter=attacker&&this.fighterContext(attacker);
