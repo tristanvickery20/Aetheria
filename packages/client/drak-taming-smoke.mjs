@@ -83,7 +83,7 @@ async function firstFeed(r,results,id,revision){
   const receipt=await feed(r,results,id,revision);
   if(receipt.ok)return receipt;
   if(!["range","unavailable"].includes(receipt.reason))throw Error("Unexpected first feed rejection: "+JSON.stringify(receipt));
-  await sleep(300);
+  await sleep(1100);
  }
  throw Error("Initial feed never reached live eligibility");
 }
@@ -110,6 +110,8 @@ async function main(){
  const settled=owner.state.monsters.get(id);
  assert.ok(settled&&!settled.dead);
  const rapid=await feed(owner,ar,id,first.gearRevision);assert.deepEqual(rapid,{ok:false,monsterId:id,reason:"digesting"});
+ // Isolate replay validation from the intentional two-requests-per-second gate.
+ await sleep(1100);
  const stale=await feed(owner,ar,id,ag.revision);assert.deepEqual(stale,{ok:false,monsterId:id,reason:"stale"});
  await leave(peer,owner);
  const bg=await seed(b,{x:settled.pos.x,z:settled.pos.z});
