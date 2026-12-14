@@ -8,6 +8,8 @@ import type {FighterProfileV1} from "./drakCharacter.js";
 export const DRAK_MELEE_REACH=2.5;
 // Real-time basic attacks, separate from draft tabletop-derived ability recovery.
 export const DRAK_BASIC_ATTACK_MS=1250;
+export function fighterAttacksPerAction(level:number){return level>=5?2:1;}
+export function fighterHasActionSurge(level:number){return level>=2;}
 export function fighterAttackBonus(profile:FighterProfileV1,gear:GearStateV1){
  return deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand")?.attackBonus??testModifier(profile.scores.str,profile.level,true);
 }
