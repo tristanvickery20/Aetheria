@@ -14,18 +14,33 @@ export function fighterAttackBonus(profile:FighterProfileV1,gear:GearStateV1){
  return deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand")?.attackBonus??testModifier(profile.scores.str,profile.level,true);
 }
 export function fighterArmorClass(profile:FighterProfileV1,gear:GearStateV1){
- return deriveDrakArmor(gear,"fighter",profile.scores).ac;
+ return deriveDrakArmor(gear,"fighter",profile.scores).ac+(profile.fightingStyle==="defense"&&drakItem(gear.slots.chest)?.kind==="armor"?1:0);
 }
 export function fighterMeleeSupported(gear:GearStateV1){
  const item=drakItem(gear.slots.main_hand);
  return item?.kind!=="weapon"||item.mode!=="ranged";
 }
+export function fighterWeaponDamageModifier(profile:FighterProfileV1,gear:GearStateV1){
+ const weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
+ const off=drakItem(gear.slots.off_hand);
+ return (weapon?.damageModifier??abilityModifier(profile.scores.str))+
+  (profile.fightingStyle==="dueling"&&weapon&&drakItem(gear.slots.main_hand)?.kind==="weapon"&&gear.grip==="one"&&off?.kind!=="weapon"&&fighterMeleeSupported(gear)?2:0);
+}
 export function resolveFighterMelee(profile:FighterProfileV1,gear:GearStateV1,target:{ac:number;affinity:DamageAffinity},rng:RandomSource,mode:RollMode="normal"){
  if(!fighterMeleeSupported(gear))return null;
  const weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
  const roll=attackRoll(fighterAttackBonus(profile,gear),target.ac,mode,rng);
- const raw=roll.hit?(weapon?rollDamage(weapon.dice,weapon.damageModifier,roll.critical,rng).total:Math.max(0,1+abilityModifier(profile.scores.str))):0;
- return {natural:roll.natural,attackTotal:roll.total,hit:roll.hit,critical:roll.critical,damage:applyDamageAffinity(raw,target.affinity)};
+ const critical=roll.critical||!!(weapon&&profile.subclass==="champion"&&profile.level>=3&&roll.natural===19);
+ const hit=roll.hit||critical;
+ const reroll=profile.fightingStyle==="great_weapon_fighting"&&gear.grip==="two"&&!!weapon&&weapon.properties.some(p=>p==="two_handed"||p==="versatile");
+ let raw=0;
+ if(hit){
+  if(weapon){
+   const damage=rollDamage(weapon.dice,fighterWeaponDamageModifier(profile,gear),critical,rng);
+   raw=reroll?Math.max(0,damage.rolls.reduce((sum,n)=>sum+(n<=2?die(weapon.dice.sides,rng):n),0)+damage.modifier):damage.total;
+  }else raw=Math.max(0,1+abilityModifier(profile.scores.str));
+ }
+ return {natural:roll.natural,attackTotal:roll.total,hit,critical,damage:applyDamageAffinity(raw,target.affinity)};
 }
 export function resolveFighterIncoming(profile:FighterProfileV1,gear:GearStateV1,attack:{bonus:number;dice:Dice;modifier:number},rng:RandomSource,mode:RollMode="normal"){
  const ac=fighterArmorClass(profile,gear),roll=attackRoll(attack.bonus,ac,mode,rng);
