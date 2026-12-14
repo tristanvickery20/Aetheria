@@ -91,7 +91,7 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
   if(!edge)return fail("support");
   slot=(kind==="door"?"door:":"edge:")+drakEdgeSlot(ix,iz,edge);
  }
- const piece={ownerId:ctx.ownerId,kind,ix,iz,y,...(edge?{edge}:{}),...(supportId?{supportId}:{}),slot,...(kind==="door"?{doorOpen:true,revision:0}:{})};
+ const piece:Omit<BuildPiece,"id">={ownerId:ctx.ownerId,kind,ix,iz,y,...(edge?{edge}:{}),...(supportId?{supportId}:{}),slot,...(kind==="door"?{doorOpen:true,revision:0}:{})};
  const t=drakBuildTransform(piece);
  if(Math.hypot(t.x-ctx.position.x,t.z-ctx.position.z)>DRAK_BUILD_REACH)return fail("range");
  if(placed.some(p=>p.slot===slot))return fail("occupied");
