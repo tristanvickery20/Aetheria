@@ -80,7 +80,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
     return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
    })}</div>
    <div className="drak-mode-switch"><button onClick={()=>room.send("drakRecovery","short")}>Short rest</button><button onClick={()=>room.send("drakRecovery","long")}>Long rest</button>{notice&&<span role="status">{notice}</span>}</div>
-   {placing&&!combat&&!inventoryOpen&&<div className="drak-place-overlay drak-frame"><button onClick={()=>setPlacing(null)}>Cancel placement</button><DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id}/></div>}
+   {placing&&!combat&&!inventoryOpen&&<div className="drak-place-overlay drak-frame"><button onClick={()=>setPlacing(null)}>Cancel placement</button><DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming/></div>}
   </>}
  </>;
 }

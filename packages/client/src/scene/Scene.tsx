@@ -18,6 +18,7 @@ import { DamageNumbers } from "./DamageNumbers";
 import { SkillEffects } from "./SkillEffects";
 import { DrakProjectiles } from "./DrakProjectiles";
 import { DrakStructures } from "./DrakStructures";
+import {isBuildAiming,setBuildAimDirection} from "./drakBuildPreview";
 import { Environment } from "./Environment";
 import { DistantMountains } from "./DistantMountains";
 import { AmbientParticles } from "./AmbientParticles";
@@ -498,6 +499,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     cameraInitialized.current=true;
     camera.position.y = Math.max(camera.position.y, groundHeight(room.state.mapId,camera.position.x, camera.position.z) + 0.35);
     camera.lookAt(target);
+    if(isBuildAiming())setBuildAimDirection(-Math.sin(yaw),-Math.cos(yaw));
     drakHeading.degrees = ((-yaw * 180 / Math.PI) % 360 + 360) % 360;
   });
 
@@ -518,7 +520,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0.01, 0]}
         onPointerDown={(e: ThreeEvent<PointerEvent>) => {
-          if (e.button !== 0 || e.nativeEvent.pointerType === "touch") return;
+          if (e.button !== 0 || e.nativeEvent.pointerType === "touch" || isBuildAiming()) return;
           e.stopPropagation();
           const p = e.point;
           walkProgress.current={x:0,z:0,at:0};

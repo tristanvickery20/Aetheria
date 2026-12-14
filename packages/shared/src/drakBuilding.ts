@@ -183,3 +183,37 @@ export function drakFixtureNearby(pieces:readonly BuildPiece[],kind:"workbench"|
  if(mapId!=="field"||!ownerId||!Number.isFinite(x)||!Number.isFinite(z))return false;
  return pieces.some(p=>{if(p.kind!==kind||p.ownerId!==ownerId)return false;const t=drakBuildTransform(p);return Math.hypot(t.x-x,t.z-z)<=3&&(!visible||visible(t.x,t.z));});
 }
+
+// Aim is presentation only: choose the nearest socket, then run the unchanged
+// authoritative planner. Do not silently redirect an invalid aim to a valid one.
+export function drakAimPlacement(kind:BuildKind,aim:{x:number;z:number},placed:readonly BuildPiece[],ctx:BuildContext,rotation=0):{command:BuildCommand;ghost:Omit<BuildPiece,"id">}|null{
+ if(!Number.isFinite(aim.x)||!Number.isFinite(aim.z))return null;
+ const edges:BuildEdge[]=["north","east","south","west"];
+ const grid=DRAK_BUILD_GRID;
+ const owned=placed.filter(p=>p.ownerId===ctx.ownerId);
+ const make=(kind:BuildKind,ix:number,iz:number,y:number,edge?:BuildEdge,supportId?:string):Omit<BuildPiece,"id">=>({kind,ix,iz,y,ownerId:ctx.ownerId,slot:"preview",...(edge?{edge}:{}),...(supportId?{supportId}:{}),...(kind==="door"?{doorOpen:true,revision:0}:{})});
+ if(kind==="foundation"){
+  const ix=Math.round(aim.x/grid),iz=Math.round(aim.z/grid);
+  for(const p of owned.filter(p=>p.kind==="foundation").sort((a,b)=>a.id.localeCompare(b.id))){
+   const edge=edges.find(e=>p.ix+offsets[e][0]===ix&&p.iz+offsets[e][1]===iz);
+   if(edge)return {command:{kind,supportId:p.id,edge},ghost:make(kind,ix,iz,p.y,undefined,p.id)};
+  }
+  const y=ctx.ground(ix*grid,iz*grid);
+  return {command:{kind,ix,iz},ghost:make(kind,ix,iz,Number.isFinite(y)?y:0)};
+ }
+ const candidates:{base:BuildPiece;edge?:BuildEdge;distance:number}[]=[];
+ for(const p of owned){
+  if(kind==="door"?p.kind!=="doorway":p.kind!=="foundation")continue;
+  if(kind==="wall"||kind==="doorway"){
+   for(const edge of edges){const t=drakBuildTransform(make(kind,p.ix,p.iz,p.y,edge,p.id));candidates.push({base:p,edge,distance:Math.hypot(t.x-aim.x,t.z-aim.z)});}
+  }else{const t=drakBuildTransform(p);candidates.push({base:p,edge:kind==="door"?p.edge:undefined,distance:Math.hypot(t.x-aim.x,t.z-aim.z)});}
+ }
+ candidates.sort((a,b)=>a.distance-b.distance||a.base.id.localeCompare(b.base.id)||edges.indexOf(a.edge??"north")-edges.indexOf(b.edge??"north"));
+ const nearest=candidates[0];if(!nearest||nearest.distance>grid)return null;
+ const p=nearest.base;
+ if(kind==="wall"||kind==="doorway"){
+  const edge=edges[((edges.indexOf(nearest.edge!)+(Number.isSafeInteger(rotation)?rotation:0))%4+4)%4];
+  return {command:{kind,supportId:p.id,edge},ghost:make(kind,p.ix,p.iz,p.y,edge,p.id)};
+ }
+ return {command:{kind,supportId:p.id},ghost:make(kind,p.ix,p.iz,p.y,nearest.edge,p.id)};
+}

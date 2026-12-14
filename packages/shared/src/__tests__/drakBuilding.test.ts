@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {planDrakBuild,drakBuildTransform,drakEdgeSlot,type BuildPiece,type BuildContext} from "../drakBuilding.js";
+import {planDrakBuild,drakAimPlacement,drakBuildTransform,drakEdgeSlot,type BuildPiece,type BuildContext} from "../drakBuilding.js";
 const ctx:BuildContext={ownerId:"a",mapId:"field",position:{x:32,z:32},halfExtent:100,ground:()=>0,blocked:()=>false};
 function place(cmd:unknown,placed:BuildPiece[]=[],context=ctx):BuildPiece{
  const p=planDrakBuild(cmd,placed,context);if(!p.ok)throw Error(p.reason);
@@ -38,5 +38,29 @@ describe("single-storey construction snap rules",()=>{
   expect(planDrakBuild({kind:"wall",supportId:a.id,edge:"north"},[a],{...ctx,ownerId:"b"})).toMatchObject({ok:false,reason:"permission"});
   expect(planDrakBuild({kind:"wall",supportId:a.id,edge:"__proto__"},[a],ctx)).toMatchObject({ok:false,reason:"invalid"});
   expect(planDrakBuild({kind:"foundation",ix:8,iz:8},[a],ctx)).toMatchObject({ok:false,reason:"occupied"});
+ });
+});
+
+describe("camera aim socket selection",()=>{
+ it("snaps adjacent foundations and retains occupied invalid aim",()=>{
+  const a=place({kind:"foundation",ix:8,iz:8});
+  const adjacent=drakAimPlacement("foundation",{x:36,z:32},[a],ctx)!;
+  expect(adjacent.command).toEqual({kind:"foundation",supportId:a.id,edge:"east"});
+  expect(planDrakBuild(adjacent.command,[a],ctx).ok).toBe(true);
+  const occupied=drakAimPlacement("foundation",{x:32,z:32},[a],ctx)!;
+  expect(planDrakBuild(occupied.command,[a],ctx)).toMatchObject({ok:false,reason:"occupied"});
+ });
+ it("selects the nearest owned wall socket and rotates it",()=>{
+  const a=place({kind:"foundation",ix:8,iz:8});
+  expect(drakAimPlacement("wall",{x:34,z:32},[a],ctx)?.command).toEqual({kind:"wall",supportId:a.id,edge:"east"});
+  expect(drakAimPlacement("wall",{x:34,z:32},[a],ctx,1)?.command).toEqual({kind:"wall",supportId:a.id,edge:"south"});
+  expect(drakAimPlacement("wall",{x:34,z:32},[{...a,ownerId:"b"}],ctx)).toBeNull();
+ });
+ it("snaps door to doorway, rejects remote aim and retains roof requirements",()=>{
+  const a=place({kind:"foundation",ix:8,iz:8}),d=place({kind:"doorway",supportId:a.id,edge:"north"},[a]);
+  expect(drakAimPlacement("door",{x:32,z:30},[a,d],ctx)?.command).toEqual({kind:"door",supportId:d.id});
+  expect(drakAimPlacement("door",{x:80,z:80},[a,d],ctx)).toBeNull();
+  const roof=drakAimPlacement("roof",{x:32,z:32},[a],ctx)!;
+  expect(planDrakBuild(roof.command,[a],ctx)).toMatchObject({ok:false,reason:"support"});
  });
 });
