@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Canvas} from "@react-three/fiber";
 import {OrbitControls} from "@react-three/drei";
-import {ABILITIES,abilityModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
+import {ABILITIES,abilityModifier,fighterArmorClass,fighterWeaponDamageModifier,drakXpProgress,deriveDrakArmor,deriveDrakWeapon,deriveFighterProfile,drakItem,drakRaceName,parseAppearance,canTwoWeaponAttack,changeDrakGear,readDrakGear,DRAK_EQUIPMENT_SLOTS,type DrakItemId,type DrakEquipmentSlot,type GearCommand,type GearStateV1} from "@game/shared";
 import {SavedHeroModel} from "../scene/models/SavedHeroModel";
 import {type CharacterSummary} from "../store";
 import "./DrakInventory.css";
@@ -20,7 +20,7 @@ function ItemArt({id}:{id?:DrakItemId}){
  {kind==="weapon"?(item.mode==="ranged"?<><path d="M8 6Q35 20 8 34L15 20Z"/><path d="M5 20H35M30 16L35 20L30 24"/></>:<><path d="M8 32L29 7L36 4L33 12L12 34Z" fill="#908b82"/><path d="M7 23L17 33M5 35L9 31"/></>):kind==="armor"?<><path d="M12 5L17 8H23L28 5L35 12L29 21L26 17L28 35H12L14 17L11 21L5 12Z" fill="#514b43"/><path d="M17 8L20 15L23 8M14 24H26"/></>:kind==="shield"?<><path d="M8 7L20 3L32 7V20Q31 30 20 36Q9 30 8 20Z" fill="#534332"/><path d="M20 7V31M12 14H28"/></>:kind==="supply"?<><path d="M8 11H32V34H8Z" fill="#514b43"/><path d="M14 11V6H26V11M8 17H32M18 17V23H22V17"/></>:<><path d="M12 7H28L32 17L27 34H13L8 17Z" fill="#514b43"/><path d="M8 17H32"/></>}
  </svg>;
 }
-export default function DrakInventory({character,token,gold,progress,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;progress?:{level:number;xp:number};onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
+export default function DrakInventory({character,token,gold,progress,featureNotice,onFeatureChoice,onClose,onUpdate,onLegacy}:{character:CharacterSummary;token:string;gold?:number;progress?:{level:number;xp:number};featureNotice?:string;onFeatureChoice?:(choice:{kind:"style"|"subclass";choice:string})=>void;onClose:()=>void;onUpdate:(gear:GearStateV1)=>void;onLegacy?:()=>void}){
  const [gear,setGear]=useState<GearStateV1>(character.drakGear!);
  const revision=useRef(gear.revision);
  const [selected,setSelected]=useState<DrakItemId|null>(null);
@@ -53,8 +53,8 @@ export default function DrakInventory({character,token,gold,progress,onClose,onU
   }catch(e){setError(e instanceof Error?e.message:"Unable to change gear");}finally{setBusy(false);}
  }
  const armor=deriveDrakArmor(gear,"fighter",profile.scores),weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
- const hp=deriveFighterProfile(profile).maxHp;
- const damage=weapon?Math.max(0,weapon.dice.count+weapon.damageModifier)+"–"+Math.max(0,weapon.dice.count*weapon.dice.sides+weapon.damageModifier):"—";
+ const hp=deriveFighterProfile(profile).maxHp,ac=fighterArmorClass(profile,gear),damageMod=fighterWeaponDamageModifier(profile,gear);
+ const damage=weapon?Math.max(0,weapon.dice.count+damageMod)+"–"+Math.max(0,weapon.dice.count*weapon.dice.sides+damageMod):"—";
  const items=Object.entries(gear.bag).filter(([id])=>{const def=drakItem(id);return def&&(filter==="all"||def.kind===filter)&&def.name.toLowerCase().includes(query.toLowerCase());}) as [DrakItemId,number][];
  const selectedItem=drakItem(selected);
  const possible=selected?DRAK_EQUIPMENT_SLOTS.filter(s=>changeDrakGear(gear,gear.revision,{kind:"equip",slot:s,itemId:selected}).ok):[];
@@ -67,9 +67,18 @@ export default function DrakInventory({character,token,gold,progress,onClose,onU
    <section className="di-panel di-sheet">
     <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · Fighter</p><p>Level {profile.level} · {xpProgress.atCap?"Preview level cap":xp+" / "+xpProgress.next+" total XP"}</p><progress aria-label="Level experience" value={xpProgress.fraction} max={1} style={{width:"100%",accentColor:"#b59353"}}/>
     <div className="di-attributes">{ABILITIES.map(a=><div key={a}><small>{a.toUpperCase()}</small><strong>{profile.scores[a]}</strong><span>{signed(abilityModifier(profile.scores[a]))}</span></div>)}</div>
-    <div className="di-statline"><div>AC<strong>{armor.ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(deriveFighterProfile(profile).proficiency)}</strong></div></div>
+    <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(deriveFighterProfile(profile).proficiency)}</strong></div></div>
     <h2>Equipment properties</h2><p>{armor.trained?"Armor proficiency met":"Armor not proficient"}</p><p>{armor.stealthDisadvantage?"Armor imposes stealth disadvantage":"No armor stealth penalty"}</p><p>{armor.strengthRequirementMet?"Strength requirement met":"Strength requirement not met"}</p><p>{canTwoWeaponAttack(gear)?"Eligible for two-weapon attack":"Standard weapon loadout"}</p>
-    <h2>Class features</h2><p>Second Wind · short/long rest</p><p>Action Surge · {profile.level>=2?"Unlocked":"Level 2"}</p><p>Extra Attack · {profile.level>=5?"Two strikes per attack action":"Level 5"}</p>
+    <h2>Class features</h2>
+    <p>Fighting style: {profile.fightingStyle?label(profile.fightingStyle):"Unchosen"}</p>
+    {!profile.fightingStyle&&onFeatureChoice&&<div className="di-inspect"><p>Choose one style. This choice is permanent in the current preview.</p>{[
+     ["defense","Defense · +1 AC while wearing armor"],
+     ["dueling","Dueling · +2 damage with one melee weapon"],
+     ["great_weapon_fighting","Great Weapon Fighting · reroll damage dice of 1 or 2 once"]
+    ].map(([id,name])=><button key={id} disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose "+label(id)+"?"))onFeatureChoice({kind:"style",choice:id});}}>{name}</button>)}</div>}
+    <p>Subclass: {profile.subclass?label(profile.subclass):profile.level<3?"Unlocks at level 3":"Unchosen"}</p>
+    {profile.level>=3&&!profile.subclass&&onFeatureChoice&&<div className="di-inspect"><p>Champion: weapon critical hits on natural 19–20. Other subclasses are not available yet; you can leave this choice open.</p><button disabled={featureNotice==="Saving choice…"} onClick={()=>{if(window.confirm("Permanently choose Champion? Other subclasses are still pending."))onFeatureChoice({kind:"subclass",choice:"champion"});}}>Choose Champion</button></div>}
+    {featureNotice&&<p role="status">{featureNotice}</p>}<p>Second Wind · short/long rest</p><p>Action Surge · {profile.level>=2?"Unlocked":"Level 2"}</p><p>Extra Attack · {profile.level>=5?"Two strikes per attack action":"Level 5"}</p>
     <h2>Conditions & resistances</h2><p className="di-muted">Encounter integration pending.</p>
     <h2>Passive stats</h2><p>Initiative modifier {signed(abilityModifier(profile.scores.dex))}</p><p>Passive Perception {10+abilityModifier(profile.scores.wis)} (untrained baseline)</p>
    </section>
@@ -79,7 +88,7 @@ export default function DrakInventory({character,token,gold,progress,onClose,onU
     <div className="di-slots">{right.map(equipSlot)}</div>
    </div>
    <p className="di-muted">Drag to rotate · Supported modular models only; other equipment may not be visible.</p>
-   <div className="di-statline"><div>AC<strong>{armor.ac}</strong></div><div>Attack<strong>{weapon?signed(weapon.attackBonus):"—"}</strong></div><div>Damage<strong>{damage}</strong></div></div>
+   <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>Attack<strong>{weapon?signed(weapon.attackBonus):"—"}</strong></div><div>Damage<strong>{damage}</strong></div></div>
    {main?.kind==="weapon"&&main.properties.includes("versatile")&&<button disabled={busy} onClick={()=>command({kind:"grip",grip:gear.grip==="one"?"two":"one"})}>Grip: {gear.grip==="one"?"One hand":"Two hands"}</button>}
    {slot&&<div className="di-inspect"><strong>{label(slot)}</strong><p>{drakItem(gear.slots[slot])?.name??"Empty slot"}</p><button disabled={busy||!gear.slots[slot]} onClick={()=>command({kind:"unequip",slot})}>Unequip</button></div>}
    </section>
