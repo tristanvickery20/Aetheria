@@ -5,6 +5,7 @@ import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
 import {publishDrakGear} from "./services/DrakGearUpdates.js";
+import {loadDrakKnowledge,commitDrakEngram} from "./services/DrakKnowledge.js";
 import {readWizardProfile,createWizardProfile,deriveWizardProfile} from "@game/shared";
 import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, fighterMaxHp,DRAK_HEALTH_VERSION,readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
@@ -502,6 +503,22 @@ authRouter.post("/characters/:id/drak-gear", authMiddleware, async (req: any,res
   if(updated.count!==1)return res.status(409).json({error:"stale_revision"});
   publishDrakGear(req.params.id,result.state);
   res.json({gear:result.state});
+});
+
+// Permanent recipe knowledge is private to the owning character.
+authRouter.get("/characters/:id/drak-knowledge",authMiddleware,async(req:any,res)=>{
+ try{
+  const saved=await loadDrakKnowledge(req.params.id,req.user.uid);
+  if(!saved)return res.status(404).json({error:"Knowledge unavailable"});
+  res.json(saved);
+ }catch(e){logger.error("auth.knowledge.readFailed",{err:String(e)});res.status(500).json({error:"Knowledge unavailable"});}
+});
+authRouter.post("/characters/:id/drak-knowledge",authMiddleware,async(req:any,res)=>{
+ try{
+  const result=await commitDrakEngram(req.params.id,req.body,req.user.uid);
+  if(!result.ok)return res.status(result.reason==="unavailable"?404:result.reason==="stale"||result.reason==="conflict"?409:400).json({error:result.reason});
+  res.json(result);
+ }catch(e){logger.error("auth.knowledge.learnFailed",{err:String(e)});res.status(500).json({error:"Knowledge unavailable"});}
 });
 
 // List mailbox by character name

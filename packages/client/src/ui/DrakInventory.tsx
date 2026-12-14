@@ -5,6 +5,7 @@ import {ABILITIES,abilityModifier,chooseFighterFeature,type Ability,type Fighter
 import {SavedHeroModel} from "../scene/models/SavedHeroModel";
 import {type CharacterSummary} from "../store";
 import "./DrakInventory.css";
+import {DRAK_ENGRAMS,drakEngram,knowsDrakRecipe,readDrakKnowledge,knowledgeEntitlement,knowledgeSpent,learnDrakEngram,type DrakKnowledge} from "@game/shared";
 
 const label=(s:string)=>s.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase());
 const left:DrakEquipmentSlot[]=["head","chest","hands","main_hand","off_hand","legs","wrists"];
@@ -29,10 +30,17 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const [filter,setFilter]=useState("all");
  const [view,setView]=useState<"grid"|"list">("grid");
  const [tab,setTab]=useState<"inventory"|"crafting">("inventory");
+ const [knowledge,setKnowledge]=useState<{state:DrakKnowledge;level:number;points:number}|null>(null);
+ const [knowledgeBusy,setKnowledgeBusy]=useState(false);
+ const knowledgePending=useRef(false);
+ const knowledgeLatest=useRef(-1);
+ const knowledgeEpoch=useRef(0);
+ const [knowledgeError,setKnowledgeError]=useState("");
  const [busy,setBusy]=useState(true);
  const [error,setError]=useState("");
  const [asiFirst,setAsiFirst]=useState<Ability>("str"),[asiSecond,setAsiSecond]=useState<Ability>("con");
  const endpoint="/api/auth/characters/"+encodeURIComponent(character.id)+"/drak-gear";
+ const knowledgeEndpoint="/api/auth/characters/"+encodeURIComponent(character.id)+"/drak-knowledge";
  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
  const fighter=character.drakProfile?{...character.drakProfile,level:progress?.level??character.drakProfile.level}:null;
  const wizard=character.drakWizardProfile?{...character.drakWizardProfile,level:progress?.level??character.drakWizardProfile.level}:null;
@@ -43,6 +51,44 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const asiChoice:FighterFeatureChoice={kind:"asi",choice:[asiFirst,asiSecond]};
  const asiPreview=fighter?chooseFighterFeature(fighter,asiChoice):null;
  const ap=parseAppearance(character.appearance);
+ function acceptKnowledge(value:unknown){
+  if(!value||typeof value!=="object")throw Error("Invalid saved recipe knowledge");
+  const v=value as {state:unknown;level:number;points:number};
+  const state=readDrakKnowledge(v.state,v.level);
+  if(!state||v.points!==knowledgeEntitlement(v.level)-knowledgeSpent(state))throw Error("Invalid saved recipe knowledge");
+  if(state.revision<knowledgeLatest.current)return;
+  knowledgeLatest.current=state.revision;setKnowledge({state,level:v.level,points:v.points});
+ }
+ useEffect(()=>{
+  knowledgeEpoch.current++;knowledgeLatest.current=-1;knowledgePending.current=false;setKnowledge(null);setKnowledgeBusy(false);setKnowledgeError("");
+ },[knowledgeEndpoint,token]);
+ useEffect(()=>{
+  if(tab!=="crafting")return;
+  let active=true;const epoch=knowledgeEpoch.current;
+  setKnowledgeError("");
+  fetch(knowledgeEndpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved recipe knowledge");return r.json();}).then(d=>{if(active&&epoch===knowledgeEpoch.current)acceptKnowledge(d);}).catch(e=>{if(active&&epoch===knowledgeEpoch.current)setKnowledgeError(e.message);});
+  return()=>{active=false;};
+ },[tab,knowledgeEndpoint,token,profile.level]);
+ async function learnRecipe(id:string){
+  if(!knowledge||knowledgePending.current)return;
+  const preview=learnDrakEngram(knowledge.state,knowledge.level,{recipeId:id,revision:knowledge.state.revision});
+  if(!preview.ok)return;
+  const def=drakEngram(id);if(!def||!window.confirm("Permanently learn "+def.name+" for "+def.cost+" recipe point"+(def.cost===1?"":"s")+"? Crafting integration is still pending."))return;
+  knowledgePending.current=true;setKnowledgeBusy(true);setKnowledgeError("");
+  const epoch=knowledgeEpoch.current;
+  try{
+   const r=await fetch(knowledgeEndpoint,{method:"POST",headers,body:JSON.stringify({recipeId:id,revision:knowledge.state.revision})});
+   const result=await r.json();
+   if(epoch!==knowledgeEpoch.current)return;
+   const fresh=await fetch(knowledgeEndpoint,{headers});
+   if(!fresh.ok)throw Error("Unable to refresh saved recipe knowledge");
+   const saved=await fresh.json();
+   if(epoch!==knowledgeEpoch.current)return;
+   acceptKnowledge(saved);
+   if(!r.ok)throw Error(result.error==="stale"||result.error==="conflict"?"Knowledge changed. Review the refreshed recipes.":String(result.error??"Unable to learn recipe"));
+  }catch(e){if(epoch===knowledgeEpoch.current)setKnowledgeError(e instanceof Error?e.message:"Unable to learn recipe");}
+  finally{if(epoch===knowledgeEpoch.current){knowledgePending.current=false;setKnowledgeBusy(false);}}
+ }
  function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
  useEffect(()=>{const current=character.drakGear;if(current&&current.revision>revision.current){revision.current=current.revision;setGear(current);}},[character.drakGear]);
@@ -70,7 +116,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
  return <main className="di-screen">
   <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
-  <p className="di-notice">Saved Drak equipment and wolf loot · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
+  <p className="di-notice">Saved Drak equipment, wolf loot and gathered materials · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
   <div className="di-layout">
    <section className="di-panel di-sheet">
     <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · {wizard?"Wizard":"Fighter"}</p><p>Level {profile.level} · {xpProgress.atCap?"Preview level cap":xp+" / "+xpProgress.next+" total XP"}</p><progress aria-label="Level experience" value={xpProgress.fraction} max={1} style={{width:"100%",accentColor:"#b59353"}}/>
@@ -114,7 +160,19 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
     {tab==="inventory"?<><div className="di-tools"><input placeholder="Search items…" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>setView(v=>v==="grid"?"list":"grid")}>{view==="grid"?"List":"Grid"}</button></div>
     <div className="di-filters">{["all","weapon","armor","shield","held","wearable","supply"].map(x=><button className={filter===x?"chosen":""} key={x} onClick={()=>setFilter(x)}>{label(x)}</button>)}</div>
     <div className={"di-items "+view}>{items.map(([id,qty])=><button type="button" key={id} className={selected===id?"chosen":""} title={drakItem(id)?.name} onClick={()=>{setSelected(id);setSlot(null);}}><ItemArt id={id}/><small>{drakItem(id)?.name}</small><span className="di-qty">{qty}</span></button>)}{view==="grid"&&Array.from({length:Math.max(0,24-items.length)},(_,i)=><div className="di-placeholder" aria-hidden="true" key={"empty"+i}/>)}</div>
-    {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}</div>}</>:<p className="di-muted">Drak crafting is not connected yet. No fabricated recipes or timers.</p>}
+    {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}</div>}</>:<div className="di-knowledge">
+      <h2>Recipe knowledge</h2>
+      <p className="di-muted">Learn permanent recipes with level-earned points. Crafting and placement are not enabled yet; you may save your points.</p>
+      {knowledge?<><p><strong>{knowledge.points} recipe points</strong> · Level {knowledge.level}</p>
+      {DRAK_ENGRAMS.map(def=>{
+       const known=knowsDrakRecipe(knowledge.state,def.id);
+       const preview=learnDrakEngram(knowledge.state,knowledge.level,{recipeId:def.id,revision:knowledge.state.revision});
+       const missing=def.requires.filter(id=>!knowsDrakRecipe(knowledge.state,id)).map(id=>drakEngram(id)?.name??id);
+       return <div key={def.id} className="di-engramentry"><div><strong>{def.name}</strong><p>{label(def.discipline)} · Level {def.level}{known?" · Learned":" · "+def.cost+" points"}</p>{!known&&missing.length>0&&<p className="di-muted">Requires {missing.join(", ")}</p>}</div>
+       {!known&&<button disabled={knowledgeBusy||!preview.ok} onClick={()=>void learnRecipe(def.id)}>Learn</button>}</div>;
+      })}</>:<p role="status">{knowledgeError?"Recipe knowledge unavailable":"Loading recipe knowledge…"}</p>}
+      {knowledgeError&&<p role="alert" className="di-error">{knowledgeError}</p>}
+     </div>}
     <div className="di-queue"><h2>Crafting queue</h2><p className="di-muted">Not connected yet</p></div><footer>{gold!==undefined&&<strong>{gold.toLocaleString()} gold · </strong>}{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer>
    </section>
   </div>

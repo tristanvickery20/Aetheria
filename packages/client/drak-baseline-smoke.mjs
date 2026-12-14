@@ -650,6 +650,27 @@ async function main() {
     assert.equal((await loadGear("/api/auth/characters/"+winner.account.characterId+"/drak-gear",winner.account.token)).bag.wood_log,1);
     await waitFor("depletion survives reconnect",()=>back.state.monsters.get(node.id)?.dead);
     console.log("[PASS] existing Attack harvest, two-client last-resource race, duplicate protection and reconnect");
+    const knowledgePath="/api/auth/characters/"+wizardAccount.characterId+"/drak-knowledge";
+    const readKnowledge=async(account,path=knowledgePath)=>{
+      const r=await fetch(HTTP+path,{headers:{Authorization:"Bearer "+account.token}});assert.equal(r.status,200);return r.json();
+    };
+    const before=await readKnowledge(wizardAccount);
+    assert.equal(before.state.revision,0);assert.equal(before.points,30);
+    await assert.rejects(post(knowledgePath,{recipeId:"recipe_iron_pickaxe",revision:0},orcAccount.token),/HTTP 404/);
+    const deniedRead=await fetch(HTTP+knowledgePath,{headers:{Authorization:"Bearer "+orcAccount.token}});
+    assert.equal(deniedRead.status,404);
+    await assert.rejects(post(knowledgePath,{recipeId:"recipe_timber_wall",revision:0},wizardAccount.token),/HTTP 400/);
+    const choices=await Promise.allSettled(["recipe_iron_pickaxe","recipe_timber_foundation"].map(recipeId=>post(knowledgePath,{recipeId,revision:0},wizardAccount.token)));
+    assert.equal(choices.filter(x=>x.status==="fulfilled").length,1);
+    assert.match(String(choices.find(x=>x.status==="rejected").reason),/HTTP 409/);
+    const after=await readKnowledge(wizardAccount);
+    assert.equal(after.state.revision,1);assert.equal(after.state.learned.length,1);assert.equal(after.points,29);
+    await assert.rejects(post(knowledgePath,{recipeId:after.state.learned[0],revision:1},wizardAccount.token),/HTTP 400/);
+    const other=await readKnowledge(orcAccount,"/api/auth/characters/"+orcAccount.characterId+"/drak-knowledge");
+    assert.equal(other.state.revision,0);assert.equal(other.points,30);
+    const learnedRow=await db.character.findUniqueOrThrow({where:{id:wizardAccount.characterId}});
+    assert.deepEqual(JSON.parse(learnedRow.drakKnowledgeJson),after.state);
+    console.log("[PASS] authenticated Engram learning, concurrent spend, character isolation and durable knowledge");
 
 
   }finally{await db.$disconnect();}

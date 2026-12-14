@@ -724,6 +724,7 @@ export class WorldRoom extends Room<WorldState> {
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
     this.onMessage("craft", (client, msg: any) => {
+      if(this.state.players.get(client.sessionId)?.drakRulesLevel){client.send("drakRestFeedback",{text:"Drak crafting is not connected yet."});return;}
       const payload = validate(schemas.craft, msg);
       if (!payload) return;
       this.craftingSvc.handleCraft(client, payload.recipeId, payload.benchTier ?? 0);
@@ -994,6 +995,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("researchDiscover", async (client) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("drakRestFeedback",{text:"Learn recipes in the Gothic crafting tab."});return;}
       const { Research } = await import("../services/Research.js");
       const research = new Research();
       const found = research.attemptDiscovery(p);
