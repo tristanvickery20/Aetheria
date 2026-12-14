@@ -59,6 +59,8 @@ import { Combat } from "../services/Combat.js";
 import { DrakRest } from "../services/DrakRest.js";
 import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
+import {commitDrakCraft} from "../services/DrakCrafting.js";
+import {drakWoodworkingNearby} from "@game/shared";
 import {drakResourceNode,isDrakResourceKind,DRAK_HARVEST_MS,DRAK_HARVEST_REACH,type DrakResourceState} from "@game/shared";
 import {readWizardProfile,deriveWizardProfile,advanceDrakWizard,type WizardProfileV1} from "@game/shared";
 import { Inventory, countItem, removeItem } from "../services/Inventory.js";
@@ -119,6 +121,26 @@ export class WorldRoom extends Room<WorldState> {
     finally{this.resourceRefreshing=false;}
   }
   /** Existing target + Attack interaction; no new client command or actor. */
+  private async performDrakCraft(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakCraftResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId||typeof cmd.recipeId!=="string"||cmd.recipeId.length>80)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-craft",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const current=()=>this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakCraft(cid,cmd,()=>current()?{woodworking:drakWoodworkingNearby(this.state.mapId,p.pos.x,p.pos.z)}:null);
+        if(!result.ok){fail(result.reason);return;}
+        client.send("drakCraftResult",{requestId,ok:true,recipeId:result.recipeId,output:result.output,gearRevision:result.gear.revision});
+        client.send("drakRestFeedback",{text:"Crafted "+(drakItem(result.output.itemId)?.name??result.output.itemId)+" ×"+result.output.qty});
+      });
+    }catch(e){console.error("[Drak craft]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
   private async performHarvest(sid:string,id:string){
     const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
     const client=this.clients.find(c=>c.sessionId===sid);
@@ -724,7 +746,7 @@ export class WorldRoom extends Room<WorldState> {
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
     this.onMessage("craft", (client, msg: any) => {
-      if(this.state.players.get(client.sessionId)?.drakRulesLevel){client.send("drakRestFeedback",{text:"Drak crafting is not connected yet."});return;}
+      if(this.state.players.get(client.sessionId)?.drakRulesLevel){void this.performDrakCraft(client,msg);return;}
       const payload = validate(schemas.craft, msg);
       if (!payload) return;
       this.craftingSvc.handleCraft(client, payload.recipeId, payload.benchTier ?? 0);

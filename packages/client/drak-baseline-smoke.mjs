@@ -671,6 +671,40 @@ async function main() {
     const learnedRow=await db.character.findUniqueOrThrow({where:{id:wizardAccount.characterId}});
     assert.deepEqual(JSON.parse(learnedRow.drakKnowledgeJson),after.state);
     console.log("[PASS] authenticated Engram learning, concurrent spend, character isolation and durable knowledge");
+    // Reuse the winner of the real harvesting race. Top up via real harvest
+    // actions against a disposable regenerated node, not a fabricated bag.
+    await db.drakResourceNode.update({where:{id:node.id},data:{revision:101,remaining:6,respawnAt:null}});
+    await waitFor("renewed tree for crafting materials",()=>back.state.monsters.get(node.id)?.resourceRevision===101&&!back.state.monsters.get(node.id)?.dead);
+    const craftPath="/api/auth/characters/"+winner.account.characterId+"/drak-gear";
+    let wood=1;
+    for(let i=0;i<2;i++){
+      await sleep(1350);
+      back.send("attack",{targetId:node.id});
+      const expected=wood+1;
+      const until=Date.now()+12000;
+      while(Date.now()<until){wood=(await loadGear(craftPath,winner.account.token)).bag.wood_log??0;if(wood>=expected)break;await sleep(100);}
+      assert.ok(wood>=expected,"wood did not reach saved bag");
+      if(wood>=3)break;
+    }
+    const materials=await loadGear(craftPath,winner.account.token),learned=await readKnowledge(winner.account,"/api/auth/characters/"+winner.account.characterId+"/drak-knowledge");
+    assert.ok(materials.bag.wood_log>=3);
+    const craftCommand={recipeId:"recipe_wood_axe",gearRevision:materials.revision,knowledgeRevision:learned.state.revision,requestId:"ci-axe"};
+    const crafted=[];back.onMessage("drakCraftResult",m=>{if(m.ok)crafted.push(m);});
+    back.send("craft",craftCommand);back.send("craft",craftCommand);
+    await waitFor("crafted axe",()=>crafted.length===1);
+    const axeSaved=await loadGear(craftPath,winner.account.token);
+    assert.equal(axeSaved.bag.wood_axe,1);
+    assert.equal(axeSaved.bag.wood_log??0,materials.bag.wood_log-3);
+    assert.equal(axeSaved.revision,materials.revision+1);
+    await post(craftPath,{revision:axeSaved.revision,command:{kind:"equip",slot:"main_hand",itemId:"wood_axe"}},winner.account.token);
+    await waitFor("crafted tool replicated",()=>JSON.parse(back.state.players.get(back.sessionId).drakVisualGearJson).slots.main_hand==="wood_axe");
+    await sleep(1350);
+    back.send("attack",{targetId:node.id});
+    const expectedWood=(axeSaved.bag.wood_log??0)+3;
+    const deadline=Date.now()+12000;let harvested=0;
+    while(Date.now()<deadline){harvested=(await loadGear(craftPath,winner.account.token)).bag.wood_log??0;if(harvested>=expectedWood)break;await sleep(100);}
+    assert.equal(harvested,expectedWood);
+    console.log("[PASS] real gather-to-craft-to-equip-to-improved-harvest loop");
 
 
   }finally{await db.$disconnect();}

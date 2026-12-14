@@ -52,7 +52,7 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
  if(!open||!character||!token)return null;
  return <div className="drak-world-inventory" role="dialog" aria-modal="true" data-no-screen-joy onPointerDown={e=>e.stopPropagation()}>
   <Suspense fallback={<div className="drak-frame p-4">Opening character &amp; inventory… <button onClick={toggle}>Close</button></div>}>
-   <DrakInventory key={character.id} character={character} token={token} gold={gold} progress={progress} featureNotice={featureNotice} onFeatureChoice={choice=>{setFeatureNotice("Saving choice…");room.send("drakFeatureChoice",choice);}} onClose={toggle} onLegacy={()=>setLegacy(true)}
+   <DrakInventory room={room} key={character.id} character={character} token={token} gold={gold} progress={progress} featureNotice={featureNotice} onFeatureChoice={choice=>{setFeatureNotice("Saving choice…");room.send("drakFeatureChoice",choice);}} onClose={toggle} onLegacy={()=>setLegacy(true)}
      onUpdate={gear=>{const state=useStore.getState();state.setCharacters((state.characters??[]).map(c=>c.id===character.id&&(!c.drakGear||gear.revision>=c.drakGear.revision)?{...c,drakGear:gear}:c));}}/>
   </Suspense>
  </div>;
