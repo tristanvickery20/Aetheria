@@ -1,5 +1,5 @@
 import {abilityModifier,attackRoll,rollDamage,applyDamageAffinity,testModifier,die,applyHpDelta,maximumHitPoints,type Dice,type RandomSource,type DamageAffinity,type RollMode} from "./drakRules.js";
-import {deriveDrakWeapon,deriveDrakArmor,drakItem,readDrakGear,type GearStateV1} from "./drakEquipment.js";
+import {deriveDrakWeapon,deriveDrakArmor,drakItem,readDrakGear,canTwoWeaponAttack,type GearStateV1} from "./drakEquipment.js";
 import type {FighterProfileV1} from "./drakCharacter.js";
 
 /** Stateless combat rules. The owning room supplies validated gear, live HP,
@@ -87,6 +87,18 @@ export function resolveFighterWeapon(profile:FighterProfileV1,gear:GearStateV1,t
  const hit=roll.hit||critical;
  const damage=hit?rollDamage(weapon.dice,weapon.damageModifier,critical,rng).total:0;
  return {natural:roll.natural,attackTotal:roll.total,hit,critical,damage:applyDamageAffinity(damage,target.affinity),mode,ranged:true};
+}
+/** 2014-style two-weapon bonus attack: a positive ability modifier does not
+ * contribute to damage, but a negative modifier still does. */
+export function resolveFighterOffHand(profile:FighterProfileV1,gear:GearStateV1,target:{ac:number;affinity:DamageAffinity},rng:RandomSource){
+ if(!canTwoWeaponAttack(gear))return null;
+ const weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"off_hand",{bonusAttack:true});
+ if(!weapon)return null;
+ const roll=attackRoll(weapon.attackBonus,target.ac,"normal",rng);
+ const critical=roll.critical||!!(profile.subclass==="champion"&&profile.level>=3&&roll.natural===19);
+ const hit=roll.hit||critical;
+ const damage=hit?rollDamage(weapon.dice,weapon.damageModifier,critical,rng).total:0;
+ return {natural:roll.natural,attackTotal:roll.total,hit,critical,damage:applyDamageAffinity(damage,target.affinity)};
 }
 export function resolveFighterIncoming(profile:FighterProfileV1,gear:GearStateV1,attack:{bonus:number;dice:Dice;modifier:number},rng:RandomSource,mode:RollMode="normal"){
  const ac=fighterArmorClass(profile,gear),roll=attackRoll(attack.bonus,ac,mode,rng);

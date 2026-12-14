@@ -40,6 +40,8 @@ export class Player extends Schema {
   @type("number") drakArmorClass = 0;
   @type("boolean") drakSecondWindSpent = false;
   @type("boolean") drakActionSurgeSpent = false;
+  @type("number") drakBonusReadyAt = 0; // transient real-time bonus action recovery
+  @type("number") drakOffHandUntil = 0; // transient eligibility from ordinary melee action
   @type("number") drakHitDiceSpent = 0;
   @type("number") drakLongRestReadyAt = 0;
   @type("string") drakRestKind = "";

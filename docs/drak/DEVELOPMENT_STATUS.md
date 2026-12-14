@@ -60,3 +60,6 @@ Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render
 
 ### Phase 12C — ranged cover and presentation
 12B passed CI 49289522966 and assets 49289522950; deployment dep-dcfub7t6e07s73e3gagg initiated. Added conservative terrain/registered-obstacle line of sight, bounded cosmetic projectile pool and a dedicated ranged ammunition network fixture. 12C CI pending. Dedicated bow draw/release animation remains incomplete and must not be reported as working. Next verify/deploy and off-hand integration; existing manual acceptance/performance remain pending.
+
+### Phase 12D — off-hand candidate
+Added shared off-hand resolver, authoritative bonus-action window and Second Wind shared cooldown, slot 5 and regression tests. 12D candidate unverified; deploy only following green CI. Do not assume dedicated bow animation or nonwolf paths are complete. No owner action required until consolidated acceptance.
