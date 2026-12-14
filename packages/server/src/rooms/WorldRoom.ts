@@ -1641,12 +1641,24 @@ export class WorldRoom extends Room<WorldState> {
     });
   }
 
+  private drakQuestNearby(sid:string,questId:string,turnIn:boolean){
+    const p=this.state.players.get(sid);
+    if(!p)return false;
+    if(!p.drakRulesLevel)return true;
+    const q=typeof questId==="string"&&Object.hasOwn(QUESTS,questId)?QUESTS[questId]:undefined;
+    const npc=q&&NPCS.find(n=>n.id===(turnIn?q.turnIn:q.giver));
+    return !!q&&!!npc&&!p.dead&&q.minLevel<=p.level&&npc.mapId===this.state.mapId&&Math.hypot(p.pos.x-npc.x,p.pos.z-npc.z)<=4;
+  }
   handleQuestAccept(client: Client, questId: string) {
+    if(!this.drakQuestNearby(client.sessionId,questId,false))return;
     this.questSvc.handleQuestAccept(client.sessionId, questId);
+    if(this.state.players.get(client.sessionId)?.drakRulesLevel)void this.savePlayer(client.sessionId);
   }
 
-  handleQuestTurnIn(client: Client, questId: string) {
-    this.questSvc.handleQuestTurnIn(client.sessionId, questId);
+  async handleQuestTurnIn(client: Client, questId: string) {
+    if(!this.drakQuestNearby(client.sessionId,questId,true))return;
+    await this.questSvc.handleQuestTurnIn(client.sessionId, questId);
+    if(this.state.players.get(client.sessionId)?.drakRulesLevel)await this.savePlayer(client.sessionId);
   }
 
   onMonsterKilled(killerSid: string, monsterKind: string) {
