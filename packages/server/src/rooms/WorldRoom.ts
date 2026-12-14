@@ -35,7 +35,7 @@ import {
   type ProposeMsg, type AcceptProposalMsg, type DeclineProposalMsg, type DivorceMsg,
 } from "@game/shared";
 import { prisma } from "../db.js";
-import {advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
+import {chooseFighterFeature,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
 import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
@@ -132,6 +132,34 @@ export class WorldRoom extends Room<WorldState> {
       });
       return result;
     }finally{this.merchantBusy.delete(a);this.merchantBusy.delete(b);}
+  }
+  private sendFighterProfile(sid:string){
+    const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const profile=p&&this.fighterProfiles.get(p);
+    if(cid&&profile)this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateProfile",{characterId:cid,profile});
+  }
+  private async chooseFighterFeature(client:Client,command:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    if(!p||!cid||!this.fighterContext(p))return;
+    const reply=(ok:boolean,text:string)=>client.send("drakFeatureResult",{ok,text});
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead||p.drakRestKind){reply(false,"Feature choice unavailable.");return;}
+        const current=this.fighterProfiles.get(p);
+        if(!current||!chooseFighterFeature(current,command)){reply(false,"Choice already made or not unlocked.");this.sendFighterProfile(sid);return;}
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakProfileJson:true}});
+        const stored=readDrakProfile(row?.drakProfileJson);
+        const next=stored&&chooseFighterFeature(stored,command);
+        if(!row||!next){reply(false,"Saved choice unavailable. Reconnect to refresh.");return;}
+        const updated=await prisma.character.updateMany({where:{id:cid,drakProfileJson:row.drakProfileJson},data:{drakProfileJson:JSON.stringify(next)}});
+        if(updated.count!==1){reply(false,"Character changed. Reconnect to refresh.");return;}
+        // A party XP award may arrive during the DB await. Retain that newer level.
+        const live=this.fighterProfiles.get(p)??current;
+        this.fighterProfiles.set(p,{...live,fightingStyle:next.fightingStyle,subclass:next.subclass});
+        this.combatSvc.recalcStats(p);
+        this.sendFighterProfile(sid);reply(true,"Fighter feature saved.");
+      });
+    }catch(e){console.error("[Drak feature choice]",e);reply(false,"Unable to save choice.");}
   }
   private claimingLoot=new Set<string>();
   private fighterContext(p:Player){
@@ -458,6 +486,12 @@ export class WorldRoom extends Room<WorldState> {
       if(msg==="second_wind")this.drakRest.secondWind(p);
       else if(msg==="cancel")this.drakRest.cancel(p);
       else if(msg==="short"||msg==="long")this.drakRest.start(p,msg,Date.now());
+    });
+    this.onMessage("drakProfileRequest",client=>{
+      if(this.checkRateLimit(client.sessionId,"drak-profile",4,1000))this.sendFighterProfile(client.sessionId);
+    });
+    this.onMessage("drakFeatureChoice",(client,msg:unknown)=>{
+      if(this.checkRateLimit(client.sessionId,"drak-feature",3,1000))void this.chooseFighterFeature(client,msg);
     });
     this.onMessage("drakActionSurge",(client,msg:unknown)=>{
       const p=this.state.players.get(client.sessionId);
@@ -2030,6 +2064,7 @@ export class WorldRoom extends Room<WorldState> {
         if(next.levelsGained>0){
           this.drakRest.cancel(r);
           this.combatSvc.recalcStats(r);
+          this.sendFighterProfile(r.id);
           this.broadcast("levelup",{playerId:r.id,level:r.level,name:r.name});
           this.clients.find(c=>c.sessionId===r.id)?.send("drakRestFeedback",{text:"Level "+r.level+" · Maximum HP "+r.maxHp+" · Proficiency +"+next.proficiency});
         }
