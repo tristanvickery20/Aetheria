@@ -94,16 +94,20 @@ const [buying, setBuying] = useState<string | null>(null);
       <div className="panel-title" {...draggable.titleProps}><span>Merchant Mira</span><span className="flex gap-2 items-center"><span className="text-yellow-200">{me.zeny.toLocaleString()} gold</span><button onClick={close} aria-label="Close merchant">×</button></span></div>
       <p className="text-xs text-slate-300">Trade wolf materials for gold. Purchase equipment for your journey.</p>
       {!near?<p className="text-rose-400">Walk closer to Mira to trade.</p>:<>
-        <div className="flex gap-2"><button onClick={()=>setTab("buy")} className={tab!=="sell"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Buy</button><button onClick={()=>setTab("sell")} className={tab==="sell"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Sell loot</button></div>
+        <div className="flex gap-2"><button onClick={()=>setTab("buy")} className={tab==="buy"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Buy</button><button onClick={()=>setTab("sell")} className={tab==="sell"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Sell loot</button><button onClick={()=>setTab("quests")} className={tab==="quests"?"bg-amber-700 px-3 rounded":"bg-slate-700 px-3 rounded"}>Quests</button></div>
         {err&&<p role="alert" className="text-rose-400 text-xs">{err}</p>}{receipt&&<p role="status" className="text-emerald-300 text-xs">{receipt}</p>}
         <div className="space-y-1 max-h-[42dvh] overflow-y-auto">
-          {offers.map(([id,price])=>{
+          {tab!=="quests"&&offers.map(([id,price])=>{
             const qty=gear?.bag[id as DrakItemId]??0;
             if(tab==="sell"&&!qty)return null;
             return <div key={id} className="flex items-center gap-2 p-2 bg-slate-800 rounded text-sm"><div className="flex-1">{drakItem(id)?.name}<div className="text-xs text-slate-400">{tab==="sell"?"Owned: "+qty:"In bag: "+qty}</div></div><span className="text-yellow-200">{price}g</span><button className="bg-emerald-700 disabled:opacity-40 px-2 py-1 rounded" disabled={!gear||!!buying||(tab!=="sell"&&me.zeny<price)} onClick={()=>send(tab==="sell"?"sell":"buy",id,1)}>{tab==="sell"?"Sell 1":"Buy"}</button>{tab==="sell"&&qty>1&&<button disabled={!!buying} className="bg-amber-700 px-2 py-1 rounded" onClick={()=>send("sell",id,Math.min(99,qty))}>Sell {Math.min(99,qty)}</button>}</div>;
           })}
           {tab==="sell"&&!offers.some(([id])=>(gear?.bag[id as DrakItemId]??0)>0)&&<p className="text-slate-400 text-xs">No wolf materials to sell.</p>}
-          {tab!=="sell"&&<div className="flex items-center gap-2 p-2 bg-slate-800 rounded text-sm"><div className="flex-1">Healing potion<div className="text-xs text-slate-400">2d4 + 2 HP · Legacy supplies</div></div><span className="text-yellow-200">50g</span><button disabled={!!buying||me.zeny<50} className="bg-emerald-700 disabled:opacity-40 px-2 py-1 rounded" onClick={()=>{setBuying("hp_potion");setErr(null);setReceipt("");room.send("shopBuy",{npcId:npc.id,itemId:"hp_potion",qty:1});}}>Buy</button></div>}
+          {tab==="buy"&&<div className="flex items-center gap-2 p-2 bg-slate-800 rounded text-sm"><div className="flex-1">Healing potion<div className="text-xs text-slate-400">2d4 + 2 HP · Legacy supplies</div></div><span className="text-yellow-200">50g</span><button disabled={!!buying||me.zeny<50} className="bg-emerald-700 disabled:opacity-40 px-2 py-1 rounded" onClick={()=>{setBuying("hp_potion");setErr(null);setReceipt("");room.send("shopBuy",{npcId:npc.id,itemId:"hp_potion",qty:1});}}>Buy</button></div>}
+          {tab==="quests"&&npcQuestIds.filter(id=>QUESTS[id].minLevel<=5).map(id=>{
+            const q=QUESTS[id],active=quests.active[id]!==undefined,done=quests.completed.includes(id),progress=quests.active[id]??0;
+            return <div key={id} className="bg-slate-800 rounded p-2 text-sm space-y-1"><strong>{q.name}</strong><p className="text-xs text-slate-300">{q.desc}</p><p className="text-xs text-yellow-200">{q.reward.exp} XP · {q.reward.zeny} gold</p>{done?<span className="text-emerald-300">Completed</span>:me.level<q.minLevel?<span className="text-xs">Requires level {q.minLevel}</span>:active?<><span className="text-xs">{progress}/{q.objective.count}</span><button disabled={progress<q.objective.count} className="ml-2 bg-amber-700 rounded px-2 py-1 disabled:opacity-40" onClick={()=>room.send("questTurnIn",{questId:id})}>Turn in</button></>:<button className="bg-emerald-800 rounded px-2 py-1" onClick={()=>room.send("questAccept",{questId:id})}>Accept</button>}</div>;
+          })}
         </div>
       </>}
     </div></FocusTrap>;
