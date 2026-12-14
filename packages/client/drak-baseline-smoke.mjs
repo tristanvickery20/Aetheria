@@ -626,12 +626,14 @@ async function main() {
     await db.drakResourceNode.upsert({where:{id:node.id},create:{id:node.id,revision:99,remaining:1},update:{revision:99,remaining:1,respawnAt:null}});
     await waitFor("one remaining wood projected to peer",()=>node.hp===1&&node.resourceRevision===99);
     const gatherers=[];
-    for(const job of ["fighter","wizard"]){
-      const name="ci_"+tag+"_g"+job[0];
-      const user=await post("/api/auth/register",{username:name,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
-      const created=await post("/api/auth/characters",{name,job,appearance:{race:"elf"}},user.token);
-      const account={name,token:user.token,characterId:created.character.id};
-      await db.character.update({where:{id:account.characterId},data:{posX:node.pos.x,posZ:node.pos.z}});
+    // Reuse previously authenticated disposable characters rather than
+    // exceeding production registration rate limits. Both have empty wood bags.
+    await wizardBack.leave();rooms.delete(wizardBack);
+    await waitFor("Wizard fixture left",()=>!second.state.players.has(wizardBack.sessionId));
+    for(const account of [orcAccount,wizardAccount]){
+      const row=await db.character.findUniqueOrThrow({where:{id:account.characterId}});
+      assert.equal(JSON.parse(row.drakGearJson).bag.wood_log,undefined);
+      await db.character.update({where:{id:account.characterId},data:{posX:node.pos.x,posZ:node.pos.z,hp:row.maxHp}});
       const r=await connect(account,roomId),receipts=[];
       gatherers.push({account,r,receipts});
       r.onMessage("drakHarvestFeedback",m=>{if(m.ok)receipts.push(m);});
