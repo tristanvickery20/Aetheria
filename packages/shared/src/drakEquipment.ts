@@ -50,6 +50,13 @@ export const DRAK_ITEM_CATALOG={
   wolf_pelt:{kind:"supply",name:"Wolf pelt",slots:[]},
   wolf_fang:{kind:"supply",name:"Wolf fang",slots:[]},
   wolf_meat:{kind:"supply",name:"Raw wolf meat",slots:[]},
+  wood_log:{kind:"supply",name:"Wood log",slots:[]},
+  stone_chunk:{kind:"supply",name:"Stone",slots:[]},
+  berry:{kind:"supply",name:"Wild berries",slots:[]},
+  iron_ore:{kind:"supply",name:"Iron ore",slots:[]},
+  crystal:{kind:"supply",name:"Magic crystal",slots:[]},
+  wood_axe:{kind:"held",name:"Wooden axe",slots:["main_hand"]},
+  iron_pickaxe:{kind:"held",name:"Iron pickaxe",slots:["main_hand"]},
 } as const satisfies Record<string,DrakItemDef>;
 export type DrakItemId=keyof typeof DRAK_ITEM_CATALOG;
 export function drakItem(id:unknown):DrakItemDef|undefined{

@@ -34,3 +34,5 @@ export * from "./drakProgression.js";
 export * from "./drakSpells.js";
 
 export * from "./drakWizard.js";
+
+export * from "./drakGathering.js";
