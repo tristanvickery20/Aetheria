@@ -177,3 +177,5 @@ Replace both always-visible legacy rows for migrated characters with one context
 
 ### Phase 20H-D candidate — control regression and first-attack safety
 19C 6b6750a verified live; 20A promoted. Prevent first close-range attack with tool from resolving before draw; deliberate engagement may open combat for Wizard without auto-casting. Existing weapon attacks unchanged, queued draw gates ranged/spell/gather input; no replay/automatic attack. Hotbar keyboard ignores inventory and form input, pending item action disables slots. Added actual two-client combat/weapon replication smoke using disposable Fighter, atomic two-handed stow unit test; test build site avoids nearby enemies. Exit and mobile interaction still need validation. Candidate not live.
+
+20H isolated PR #2 CI 49392487081: compilation, server/shared unit tests and builds passed, network script stopped at parse time because control fixture redeclared self. Renamed only the new fixture binding to controlSelf; no gameplay changes. Rerun exact full gate before deploying. 20A 7788a2b verified live dep-dcg5jpuq1p3s73ers70g.

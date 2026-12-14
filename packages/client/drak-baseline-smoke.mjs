@@ -772,9 +772,9 @@ async function main() {
     delete combatGear.bag.wood_axe;
     await db.character.update({where:{id:orcAccount.characterId},data:{posX:controlWolf.pos.x,posZ:controlWolf.pos.z,hp:controlRow.maxHp,drakGearJson:JSON.stringify(combatGear)}});
     const controls=await connect(orcAccount,roomId);
-    const self=()=>controls.state.players.get(controls.sessionId);
+    const controlSelf=()=>controls.state.players.get(controls.sessionId);
     const controlPath="/api/auth/characters/"+orcAccount.characterId+"/drak-gear";
-    await waitFor("authoritative combat entry and preferred weapon draw",()=>self()?.drakInCombat&&JSON.parse(self().drakVisualGearJson).slots.main_hand==="longsword");
+    await waitFor("authoritative combat entry and preferred weapon draw",()=>controlSelf()?.drakInCombat&&JSON.parse(controlSelf().drakVisualGearJson).slots.main_hand==="longsword");
     await waitFor("peer sees combat and drawn weapon",()=>{const p=second.state.players.get(controls.sessionId);return p?.drakInCombat&&JSON.parse(p.drakVisualGearJson).slots.main_hand==="longsword";});
     const drawn=await loadGear(controlPath,orcAccount.token);
     assert.equal(drawn.revision,combatGear.revision+1);
