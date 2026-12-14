@@ -5,6 +5,7 @@ import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
 import {publishDrakGear} from "./services/DrakGearUpdates.js";
+import {readWizardProfile} from "@game/shared";
 import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, fighterMaxHp,DRAK_HEALTH_VERSION,readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
@@ -151,17 +152,20 @@ export function validatePassword(password: string): string | null {
 }
 
 function summarizeCharacter(c: any) {
+  const gear=readDrakGearJson(c.drakGearJson);
   const profile=readDrakProfile(c.drakProfileJson);
+  const wizard=c.job==="wizard"&&gear?readWizardProfile(c.drakProfileJson,gear):null;
   return {
     id: c.id,
     name: c.name,
     job: c.job,
-    level: profile?.level??c.level,
+    level: profile?.level??wizard?.level??c.level,
     exp: c.exp,
     mapId: c.mapId,
     appearance: c.appearance,
     drakProfile: profile,
-    drakGear: readDrakGearJson(c.drakGearJson),
+    drakWizardProfile: wizard,
+    drakGear: gear,
     createdAt: c.createdAt,
   };
 }
