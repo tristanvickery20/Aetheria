@@ -8,9 +8,13 @@ export type FighterProfileV1 = {
   classId: "fighter";
   race: DrakRace;
   level: number;
+  fightingStyle?: FighterStyle;
+  subclass?: "champion";
   scores: AbilityScores;
   equipment: { weapon: FighterWeapon; armor: FighterArmor; shield: boolean };
 };
+export const FIGHTER_STYLES = ["defense","dueling","great_weapon_fighting"] as const;
+export type FighterStyle = typeof FIGHTER_STYLES[number];
 export type FighterWeapon = "longsword" | "greatsword" | "longbow";
 export type FighterArmor = "unarmored" | "leather" | "chain_mail";
 export const FIGHTER_SAVES: readonly Ability[] = ["str","con"];
@@ -47,10 +51,13 @@ export function readDrakProfile(json:unknown):FighterProfileV1|null {
       !p.scores||!ABILITIES.every(k=>Number.isInteger(p.scores[k])&&p.scores[k]>=1&&p.scores[k]<=30)||
       !p.equipment||!hasOwn(FIGHTER_WEAPONS,p.equipment.weapon)||!hasOwn(FIGHTER_ARMOR,p.equipment.armor)||
       typeof p.equipment.shield!=="boolean")return null;
+    if(p.fightingStyle!==undefined&&!FIGHTER_STYLES.includes(p.fightingStyle))return null;
+    if(p.subclass!==undefined&&(p.subclass!=="champion"||p.level<3))return null;
     const weapon=p.equipment.weapon as FighterWeapon;
     const armor=p.equipment.armor as FighterArmor;
     if(FIGHTER_WEAPONS[weapon].twoHanded&&p.equipment.shield)return null;
     return {version:1,classId:"fighter",race:p.race,level:p.level,
+      ...(p.fightingStyle?{fightingStyle:p.fightingStyle as FighterStyle}:{}),...(p.subclass?{subclass:"champion" as const}:{}),
       scores:{str:p.scores.str,dex:p.scores.dex,con:p.scores.con,int:p.scores.int,wis:p.scores.wis,cha:p.scores.cha},
       equipment:{weapon,armor,shield:p.equipment.shield}};
   }catch{return null;}
@@ -68,4 +75,15 @@ export function deriveFighterProfile(p:FighterProfileV1) {
     attackBonus:testModifier(scores[weapon.ability],level,true),
     damageModifier:modifiers[weapon.ability],
     hitDie:10,weapon,armor};
+}
+
+/** Permanent first-slice choices; caller must persist on the authoritative server.
+ * No auto-selection: old characters and future builds remain uncommitted. */
+export function chooseFighterFeature(profile:FighterProfileV1,input:unknown):FighterProfileV1|null{
+ const p=readDrakProfile(JSON.stringify(profile));
+ if(!p||!input||typeof input!=="object")return null;
+ const c=input as {kind?:unknown;choice?:unknown};
+ if(c.kind==="style"&&!p.fightingStyle&&FIGHTER_STYLES.includes(c.choice as FighterStyle))return {...p,fightingStyle:c.choice as FighterStyle};
+ if(c.kind==="subclass"&&!p.subclass&&p.level>=3&&c.choice==="champion")return {...p,subclass:"champion"};
+ return null;
 }
