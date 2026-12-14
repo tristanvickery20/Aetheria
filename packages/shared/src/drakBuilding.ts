@@ -7,6 +7,11 @@
  * LICENSE/NOTICE: docs/third-party/jgengine.
  */
 import {readDrakGear,type GearStateV1,type DrakItemId} from "./drakEquipment.js";
+import {MAPS,HOUSE_SLOTS} from "./maps.js";
+import {CAVES} from "./biomes.js";
+import {NPCS} from "./npcs.js";
+import {DRAK_RESOURCE_MANIFEST} from "./drakGathering.js";
+import * as terrain from "./drakTerrain.js";
 
 export const DRAK_BUILD_GRID=4;
 export const DRAK_BUILD_HEIGHT=2.6;
@@ -17,7 +22,7 @@ export type BuildKind="foundation"|"wall"|"doorway"|"door"|"roof";
 export type BuildEdge="north"|"east"|"south"|"west";
 export type BuildPiece=Readonly<{id:string;ownerId:string;kind:BuildKind;ix:number;iz:number;y:number;edge?:BuildEdge;supportId?:string;slot:string}>;
 export type BuildCommand={kind:"foundation";ix:number;iz:number}|{kind:"foundation";supportId:string;edge:BuildEdge}|{kind:"wall"|"doorway";supportId:string;edge:BuildEdge}|{kind:"door"|"roof";supportId:string};
-export type BuildContext={ownerId:string;mapId:string;position:{x:number;z:number};halfExtent:number;ground:(x:number,z:number)=>number;blocked:(x:number,z:number,r:number)=>boolean};
+export type BuildContext={ownerId:string;mapId:string;position:{x:number;z:number};halfExtent:number;ground:(x:number,z:number)=>number;blocked:(x:number,z:number,r:number)=>boolean;actorBlocked?:(piece:Omit<BuildPiece,"id">)=>boolean};
 const offsets:Readonly<Record<BuildEdge,readonly[number,number]>>=Object.freeze({north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]});
 function validEdge(v:unknown):v is BuildEdge{return typeof v==="string"&&Object.hasOwn(offsets,v);}
 function validIndex(v:unknown):v is number{return typeof v==="number"&&Number.isSafeInteger(v)&&Math.abs(v)<=10000;}
@@ -90,6 +95,7 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
  const t=drakBuildTransform(piece);
  if(Math.hypot(t.x-ctx.position.x,t.z-ctx.position.z)>DRAK_BUILD_REACH)return fail("range");
  if(placed.some(p=>p.slot===slot))return fail("occupied");
+ if(ctx.actorBlocked?.(piece))return fail("blocked");
  return {ok:true,piece};
 }
 
@@ -112,4 +118,41 @@ export function planDrakBuildKit(input:unknown,gear:GearStateV1,placed:readonly 
  if(qty===1)delete s.bag[kit];else s.bag[kit]=qty-1;
  s.revision++;
  return {ok:true,piece:plan.piece,gear:s,kit};
+}
+
+/** Reuse authored geography. No terrain changes or resource suppression:
+ * exclude nodes even while depleted so they can always regenerate. */
+export function drakBuildGroundBlocked(x:number,z:number,r:number){
+ const overlaps=(o:{x:number;z:number},radius:number)=>Math.hypot(x-o.x,z-o.z)<r+radius;
+ if(![x,z,r].every(Number.isFinite)||r<0||r>5)return true;
+ if(CAVES.some(o=>overlaps(o,o.r))||HOUSE_SLOTS.some(o=>overlaps(o,3))||MAPS.field.portals.some(o=>overlaps(o,5))||
+ (MAPS.field.waters??[]).some(o=>overlaps(o,o.radius))||NPCS.some(o=>o.mapId==="field"&&overlaps(o,2))||
+ DRAK_RESOURCE_MANIFEST.some(o=>overlaps(o,1.1))||MAPS.field.spawns.some(o=>overlaps(o,1)))return true;
+ for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)if(terrain.isWater(x+dx,z+dz))return true;
+ const {cx,cz}=terrain.worldToChunk(x,z);
+ for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)if(terrain.chunkObstacles(cx+dx,cz+dz).some(o=>overlaps(o,o.r)))return true;
+ return false;
+}
+export function drakBuildWorldContext(ownerId:string,mapId:string,position:{x:number;z:number}):BuildContext{
+ return {ownerId,mapId,position,halfExtent:MAPS.field.size/2,ground:(x,z)=>terrain.groundHeight(mapId,x,z),blocked:drakBuildGroundBlocked};
+}
+export function readBuildProjection(s:{id:string;ownerId:string;buildKind:string;ix:number;iz:number;y:number;edge:string;supportId:string;slot:string}):BuildPiece|null{
+ const kind=s.buildKind;
+ if(kind!=="foundation"&&kind!=="wall"&&kind!=="doorway"&&kind!=="door"&&kind!=="roof")return null;
+ if(!s.id||!s.ownerId||!s.slot||!validIndex(s.ix)||!validIndex(s.iz)||!Number.isFinite(s.y))return null;
+ if((kind==="wall"||kind==="doorway"||kind==="door")&&!validEdge(s.edge))return null;
+ return {id:s.id,ownerId:s.ownerId,kind,ix:s.ix,iz:s.iz,y:s.y,slot:s.slot,...(validEdge(s.edge)?{edge:s.edge}:{}),...(s.supportId?{supportId:s.supportId}:{})};
+}
+/** Wall/post footprint, using existing circular obstacle registry. Doors are
+ * intentionally nonblocking until persisted open/close is implemented. */
+export function drakBuildObstacles(p:Pick<BuildPiece,"kind"|"ix"|"iz"|"y"|"edge">):{x:number;z:number;r:number}[]{
+ if(p.kind!=="wall"&&p.kind!=="doorway")return [];
+ const t=drakBuildTransform(p),alongZ=t.yaw!==0;
+ const result:{x:number;z:number;r:number}[]=[];
+ for(let i=-9;i<=9;i++){
+  const offset=i*.2;
+  if(p.kind==="doorway"&&Math.abs(offset)<.9)continue;
+  result.push({x:t.x+(alongZ?0:offset),z:t.z+(alongZ?offset:0),r:.23});
+ }
+ return result;
 }

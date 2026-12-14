@@ -17,6 +17,7 @@ import { keyEq } from "../utils/keyMatch";
 import { DamageNumbers } from "./DamageNumbers";
 import { SkillEffects } from "./SkillEffects";
 import { DrakProjectiles } from "./DrakProjectiles";
+import { DrakStructures } from "./DrakStructures";
 import { Environment } from "./Environment";
 import { DistantMountains } from "./DistantMountains";
 import { AmbientParticles } from "./AmbientParticles";
@@ -493,6 +494,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       <AmbientParticles room={room} />
       <LandDust />
       <DrakProjectiles room={room} />
+      <DrakStructures room={room} />
       <Weather room={room} />
       {/* invisible click-catcher slightly above textured ground */}
       <mesh

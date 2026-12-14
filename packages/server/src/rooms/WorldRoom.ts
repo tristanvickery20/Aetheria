@@ -60,6 +60,8 @@ import { DrakRest } from "../services/DrakRest.js";
 import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
+import {commitDrakPlacement,listDrakStructures} from "../services/DrakBuilding.js";
+import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
 import {drakWoodworkingNearby} from "@game/shared";
 import {drakResourceNode,isDrakResourceKind,DRAK_HARVEST_MS,DRAK_HARVEST_REACH,type DrakResourceState} from "@game/shared";
 import {readWizardProfile,deriveWizardProfile,advanceDrakWizard,type WizardProfileV1} from "@game/shared";
@@ -121,6 +123,61 @@ export class WorldRoom extends Room<WorldState> {
     finally{this.resourceRefreshing=false;}
   }
   /** Existing target + Attack interaction; no new client command or actor. */
+  private buildingReady=false;
+  private buildingRefreshAt=0;
+  private buildingRefreshing=false;
+  private buildingEpoch=0;
+  private buildings:BuildPiece[]=[];
+  private syncBuildings(pieces:BuildPiece[]){
+    this.buildings=pieces;
+    const prior=new Map(Array.from(this.state.structures).filter(s=>s.buildKind).map(s=>[s.id,s]));
+    const keep=new Set(pieces.map(p=>p.id));
+    for(let i=this.state.structures.length-1;i>=0;i--){
+      const s=this.state.structures[i];if(s.buildKind&&!keep.has(s.id))this.state.structures.splice(i,1);
+    }
+    for(const p of pieces){
+      if(prior.has(p.id))continue;
+      const t=drakBuildTransform(p),s=new StructureSchema();
+      s.id=p.id;s.itemId=DRAK_BUILD_KITS[p.kind];s.ownerId=p.ownerId;s.buildKind=p.kind;
+      s.ix=p.ix;s.iz=p.iz;s.y=p.y;s.x=t.x;s.z=t.z;s.edge=p.edge??"";s.supportId=p.supportId??"";s.slot=p.slot;
+      this.state.structures.push(s);
+    }
+    this.collisionSvc.updateDrakStructures(pieces);
+  }
+  private async refreshBuildings(){
+    if(this.state.mapId!=="field"||this.buildingRefreshing)return;
+    this.buildingRefreshing=true;const epoch=this.buildingEpoch;
+    try{
+      const pieces=await listDrakStructures("field");
+      if(this.state.mapId==="field"&&epoch===this.buildingEpoch){this.syncBuildings(pieces);this.buildingReady=true;}
+    }catch(e){this.buildingReady=false;console.error("[Drak structures]",e);}
+    finally{this.buildingRefreshing=false;}
+  }
+  private async performDrakPlacement(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakBuildResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-place",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const current=()=>this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakPlacement(cid,cmd,()=>{
+          if(!current())return null;
+          const ctx=drakBuildWorldContext(cid,this.state.mapId,{x:p.pos.x,z:p.pos.z});
+          return {...ctx,actorBlocked:piece=>drakBuildObstacles(piece).some(o=>Array.from(this.state.players.values()).some(a=>!a.dead&&Math.hypot(a.pos.x-o.x,a.pos.z-o.z)<o.r+.3))};
+        });
+        if(!result.ok){fail(result.reason);return;}
+        this.buildingEpoch++;
+        if(this.state.mapId==="field")this.syncBuildings([...this.buildings.filter(s=>s.id!==result.structure.id),result.structure]);
+        client.send("drakBuildResult",{requestId,ok:true,structureId:result.structure.id,gearRevision:result.gear.revision});
+      });
+    }catch(e){console.error("[Drak placement]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
   private async performDrakCraft(client:Client,input:unknown){
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
     const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
@@ -745,6 +802,7 @@ export class WorldRoom extends Room<WorldState> {
     });
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
+    this.onMessage("drakPlace", (client,msg:unknown)=>{void this.performDrakPlacement(client,msg);});
     this.onMessage("craft", (client, msg: any) => {
       if(this.state.players.get(client.sessionId)?.drakRulesLevel){void this.performDrakCraft(client,msg);return;}
       const payload = validate(schemas.craft, msg);
@@ -2461,6 +2519,8 @@ export class WorldRoom extends Room<WorldState> {
     );
     this.tickChunkSpawns(dt);
     if(this.state.mapId==="field"&&this.state.players.size>0&&Date.now()-this.resourceRefreshAt>=2000){this.resourceRefreshAt=Date.now();void this.refreshResources();}
+    if(this.state.mapId==="field"&&this.state.players.size>0&&Date.now()-this.buildingRefreshAt>=2500){this.buildingRefreshAt=Date.now();void this.refreshBuildings();}
+    if(this.state.mapId!=="field"&&this.buildingReady){this.buildingEpoch++;this.buildingReady=false;this.syncBuildings([]);}
 
     // Periodic autosave — every 20s, save all real players. Prevents data loss on crash.
     this.autoSaveAcc += dt;

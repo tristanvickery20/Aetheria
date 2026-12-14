@@ -6,18 +6,21 @@
  *
  * Obstacle: { x, z, r } where r = collision radius in world units.
  */
-import { type MapId, drakTerrain } from "@game/shared";
+import { type MapId, drakTerrain,drakBuildObstacles,type BuildPiece } from "@game/shared";
 
 export type Obstacle = { x: number; z: number; r: number };
 
 export class CollisionService {
   private obstacles:Obstacle[]=[];
   private resources:Obstacle[]|null=null;
+  private modular:Obstacle[]=[];
+  updateDrakStructures(pieces:readonly BuildPiece[]){this.modular=pieces.flatMap(drakBuildObstacles);}
+
   private chunks=new Map<string,Obstacle[]>();
   constructor(private mapId:MapId){this.setMap(mapId);}
   setMap(mapId:MapId){
     if(this.mapId===mapId&&this.resources!==null)return;
-    this.mapId=mapId;this.chunks.clear();this.resources=null;
+    this.mapId=mapId;this.chunks.clear();this.resources=null;this.modular=[];
     // Coordinates in MAPS are already world coordinates (Spawn.spawnMonster
     // passes them through unchanged); scaling them creates invisible walls.
     this.obstacles=mapId==="field"?drakTerrain.villageObstacles.map(o=>({...o})):[];
@@ -32,7 +35,7 @@ export class CollisionService {
     this.resources=obstacles;
   }
   private nearby(x:number,z:number):Obstacle[]{
-    const out=[...this.obstacles,...(this.resources??[])];
+    const out=[...this.obstacles,...(this.resources??[]),...this.modular.filter(o=>Math.abs(o.x-x)<32&&Math.abs(o.z-z)<32)];
     if(this.mapId!=="field")return out;
     const {cx,cz}=drakTerrain.worldToChunk(x,z);
     for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
