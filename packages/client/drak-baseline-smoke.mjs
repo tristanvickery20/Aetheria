@@ -768,7 +768,7 @@ async function main() {
     const priorOrc=winner.account.characterId===orcAccount.characterId?returned:gatherers.find(g=>g.account.characterId===orcAccount.characterId)?.r;
     assert.ok(priorOrc,"known Fighter fixture connection");
     if(priorOrc){const oldSid=priorOrc.sessionId;await priorOrc.leave();rooms.delete(priorOrc);await waitFor("fighter left before control fixture",()=>!second.state.players.has(oldSid));}
-    const controlWolf=await waitFor("living hostile for controls",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0));
+    const controlWolf=await waitFor("isolated living hostile for controls",()=>Array.from(second.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead&&m.hp>0).sort((a,b)=>Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,b.pos)))-Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,a.pos))))[0]);
     const controlRow=await db.character.findUniqueOrThrow({where:{id:orcAccount.characterId}});
     const priorGear=JSON.parse(controlRow.drakGearJson);
     // Isolated CI fixture gear. Preserve other bag entries; actual draw is a
@@ -779,7 +779,25 @@ async function main() {
     const controls=await connect(orcAccount,roomId);
     const controlSelf=()=>controls.state.players.get(controls.sessionId);
     const controlPath="/api/auth/characters/"+orcAccount.characterId+"/drak-gear";
-    await waitFor("authoritative combat entry and preferred weapon draw",()=>controlSelf()?.drakInCombat&&JSON.parse(controlSelf().drakVisualGearJson).slots.main_hand==="longsword");
+    const controlTarget=await waitFor("nearby control hostile",()=>{const p=controlSelf();return p&&Array.from(controls.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&distance(p.pos,m.pos)<=2.5);});
+    // Explicit engagement if AI has not yet chosen this player. Repeat only
+    // until drawn; do not automatically attack after the successful draw.
+    let drawFeedback;
+    controls.onMessage("drakCombatFeedback",m=>{drawFeedback=m;});
+    controls.onMessage("drakRestFeedback",m=>{drawFeedback=m;});
+    try{
+      const until=Date.now()+10000;
+      while(Date.now()<until){
+        if(controlSelf()?.drakInCombat&&JSON.parse(controlSelf().drakVisualGearJson).slots.main_hand==="longsword")break;
+        if(!controlSelf()?.drakInCombat)controls.send("attack",{targetId:controlTarget.id});
+        await sleep(200);
+      }
+      assert.ok(controlSelf()?.drakInCombat&&JSON.parse(controlSelf().drakVisualGearJson).slots.main_hand==="longsword","authoritative combat entry and preferred weapon draw");
+    }catch(e){
+      const p=controlSelf(),m=controls.state.monsters.get(controlTarget.id),saved=await db.character.findUniqueOrThrow({where:{id:orcAccount.characterId},select:{drakGearJson:true,hp:true,posX:true,posZ:true}});
+      console.error("[control fixture]",JSON.stringify({combat:p?.drakInCombat,hp:p?.hp,dead:p?.dead,position:p?.pos,gear:p?.drakVisualGearJson,target:m&&{id:m.id,targetId:m.targetId,hp:m.hp,pos:m.pos},saved,feedback:drawFeedback}));
+      throw e;
+    }
     await waitFor("peer sees combat and drawn weapon",()=>{const p=second.state.players.get(controls.sessionId);return p?.drakInCombat&&JSON.parse(p.drakVisualGearJson).slots.main_hand==="longsword";});
     const drawn=await loadGear(controlPath,orcAccount.token);
     assert.equal(drawn.revision,combatGear.revision+1);
