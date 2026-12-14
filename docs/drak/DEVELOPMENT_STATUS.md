@@ -65,3 +65,6 @@ Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render
 
 ### Phase 12D — integrated off-hand actions
 12C passed corrected CI 49290756380 and assets 49290756367; deployment dep-dcfuejtg1s2s73btek80 initiated. Integrated off-hand candidate 53576e8 on top of corrected fixture. Slot 5, two-light-melee eligibility, single strike after ordinary action, shared Second Wind cooldown, server replay/gear checks and new network smoke. Await exact head CI before deploying. Dedicated bow and off-hand animations, manual mobile acceptance and wider combat migration still outstanding. No production character or account data manually modified.
+
+### Phase 12D — verification and acceptance handoff
+CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7f93473a930de8c853320a; deployment dep-dcfufr3ncjis73erf250 initiated. See FIGHTER_ACCEPTANCE.md for consolidated owner checks and remaining scope. Recommended next technical milestone: incremental creature/attack routing migration beyond wolves, before new classes; provisional, no additional lore or class choices. This documentation does not change the game.
