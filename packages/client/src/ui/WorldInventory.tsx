@@ -1,6 +1,6 @@
 import {lazy,Suspense,useEffect,useState} from "react";
 import type {Room} from "colyseus.js";
-import {readDrakGear,type WorldState} from "@game/shared";
+import {readDrakGear,readDrakProfile,type WorldState} from "@game/shared";
 import {useStore} from "../store";
 import {Inventory} from "./Inventory";
 import {useExclusiveModal} from "../hooks/useExclusiveModal";
@@ -13,6 +13,7 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
  const token=useStore(s=>s.token);
  const character=useStore(s=>s.characters?.find(c=>c.id===s.characterId));
  const [legacy,setLegacy]=useState(false);
+ const [featureNotice,setFeatureNotice]=useState("");
  const [gold,setGold]=useState<number|undefined>(undefined);
  const [progress,setProgress]=useState<{level:number;xp:number}|undefined>(undefined);
  useEffect(()=>{if(!open)return;const refresh=()=>{const me=room.state.players.get(room.sessionId);setGold(me?.zeny);if(me?.drakRulesLevel)setProgress(old=>old?.level===me.drakRulesLevel&&old.xp===me.exp?old:{level:me.drakRulesLevel,xp:me.exp});};refresh();const id=setInterval(refresh,200);return()=>clearInterval(id);},[room,open]);
@@ -21,6 +22,16 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
    if(!gear||v?.characterId!==state.characterId)return;
    state.setCharacters((state.characters??[]).map(c=>c.id===v.characterId&&(!c.drakGear||gear.revision>c.drakGear.revision)?{...c,drakGear:gear}:c));
  }),[room]);
+ useEffect(()=>{
+  const offProfile=room.onMessage("drakPrivateProfile",v=>{
+   const profile=readDrakProfile(JSON.stringify(v?.profile)),state=useStore.getState();
+   if(!profile||v.characterId!==state.characterId)return;
+   state.setCharacters((state.characters??[]).map(c=>c.id===v.characterId?{...c,drakProfile:profile,level:profile.level}:c));
+  });
+  const offResult=room.onMessage("drakFeatureResult",v=>setFeatureNotice(typeof v?.text==="string"?v.text:"Feature choice unavailable."));
+  return()=>{offProfile?.();offResult?.();};
+ },[room]);
+ useEffect(()=>{if(open){setFeatureNotice("");room.send("drakProfileRequest",{});}},[room,open]);
  const useDrak=!!(character?.drakGear&&character.drakProfile&&token)&&!legacy;
  useEffect(()=>{if(!open)setLegacy(false);},[open]);
  useExclusiveModal("inventory",open&&useDrak,()=>{if(useStore.getState().inventoryOpen)toggle();});
@@ -37,7 +48,7 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
  if(!open||!character||!token)return null;
  return <div className="drak-world-inventory" role="dialog" aria-modal="true" data-no-screen-joy onPointerDown={e=>e.stopPropagation()}>
   <Suspense fallback={<div className="drak-frame p-4">Opening character &amp; inventory… <button onClick={toggle}>Close</button></div>}>
-   <DrakInventory key={character.id} character={character} token={token} gold={gold} progress={progress} onClose={toggle} onLegacy={()=>setLegacy(true)}
+   <DrakInventory key={character.id} character={character} token={token} gold={gold} progress={progress} featureNotice={featureNotice} onFeatureChoice={choice=>{setFeatureNotice("Saving choice…");room.send("drakFeatureChoice",choice);}} onClose={toggle} onLegacy={()=>setLegacy(true)}
      onUpdate={gear=>{const state=useStore.getState();state.setCharacters((state.characters??[]).map(c=>c.id===character.id&&(!c.drakGear||gear.revision>=c.drakGear.revision)?{...c,drakGear:gear}:c));}}/>
   </Suspense>
  </div>;
