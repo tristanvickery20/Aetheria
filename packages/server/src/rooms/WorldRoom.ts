@@ -36,9 +36,9 @@ import {
 } from "@game/shared";
 import { prisma } from "../db.js";
 import {chooseFighterFeature,fighterFeatureHealth,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
-import {subscribeDrakGear,publicDrakGear} from "../services/DrakGearUpdates.js";
+import {subscribeDrakGear,publicDrakGear,publishDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
-import {drakItem,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
+import {drakItem,fighterWeaponRange,spendFighterAmmo,DRAK_BASIC_ATTACK_MS,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
 import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 import {DrakTrade,exchangeDrakTrade} from "../services/DrakTrade.js";
 import type {DrakTradeOffer} from "@game/shared";
@@ -96,6 +96,7 @@ export class WorldRoom extends Room<WorldState> {
   private saveQueue=new Map<string,Promise<void>>();
   private walletBaseline=new WeakMap<Player,number>();
   private merchantBusy=new Set<string>();
+  private rangedPending=new Set<string>();
   private enqueueCharacterWrite(cid:string,action:()=>Promise<void>){return this.enqueueCharacterWrites([cid],action);}
   private enqueueCharacterWrites(ids:string[],action:()=>Promise<void>){
     const keys=[...new Set(ids)];
@@ -132,6 +133,34 @@ export class WorldRoom extends Room<WorldState> {
       });
       return result;
     }finally{this.merchantBusy.delete(a);this.merchantBusy.delete(b);}
+  }
+  private async performRangedAttack(sid:string,targetId:string,surge=false){
+    const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const feedback=(reason:string)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",{reason});
+    if(!p||!cid||p.dead||p.drakRestKind||this.rangedPending.has(sid)||!this.checkRateLimit(sid,"drak-ranged",4,1000))return;
+    const remaining=DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0));
+    if(!surge&&remaining>0){feedback("action_recovering");return;}
+    if(surge&&(p.drakActionSurgeSpent||remaining<=0)){feedback(p.drakActionSurgeSpent?"surge_spent":"surge_requires_recovery");return;}
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(this.state.players.get(sid)!==p||this.playerCharId.get(sid)!==cid||p.dead)return;
+        const row=await prisma.character.findUnique({where:{id:cid},select:{drakGearJson:true,job:true,drakHealthVersion:true}});
+        const gear=readDrakGearJson(row?.drakGearJson);
+        if(!row||row.job!=="fighter"||row.drakHealthVersion!==1||!gear){feedback("ammo_unavailable");return;}
+        const plan=this.combatSvc.prepareRangedAttack(sid,targetId,gear,surge);
+        if(!plan)return;
+        const next=spendFighterAmmo(gear,plan.qty);
+        if(!next){feedback("no_ammo");return;}
+        const updated=await prisma.character.updateMany({
+          where:{id:cid,job:"fighter",drakHealthVersion:1,drakGearJson:row.drakGearJson,...(surge?{drakActionSurgeSpent:false}:{})},
+          data:{drakGearJson:JSON.stringify(next),...(surge?{drakActionSurgeSpent:true}:{})}
+        });
+        if(updated.count!==1){feedback("ammo_conflict");return;}
+        plan.fire();publishDrakGear(cid,next);
+      });
+    }catch(e){console.error("[Drak ranged ammo]",e);feedback("ammo_unavailable");}
+    finally{this.rangedPending.delete(sid);}
   }
   private sendFighterProfile(sid:string){
     const p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
@@ -489,7 +518,7 @@ export class WorldRoom extends Room<WorldState> {
     });
     this.onMessage("drakRecovery",(client,msg:unknown)=>{
       const p=this.state.players.get(client.sessionId);
-      if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-recovery",4,1000))return;
+      if(!p||!this.fighterContext(p)||this.rangedPending.has(client.sessionId)||!this.checkRateLimit(client.sessionId,"drak-recovery",4,1000))return;
       if(msg==="second_wind")this.drakRest.secondWind(p);
       else if(msg==="cancel")this.drakRest.cancel(p);
       else if(msg==="short"||msg==="long")this.drakRest.start(p,msg,Date.now());
@@ -503,7 +532,9 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("drakActionSurge",(client,msg:unknown)=>{
       const p=this.state.players.get(client.sessionId);
       if(!p||!this.fighterContext(p)||!this.checkRateLimit(client.sessionId,"drak-surge",4,1000)||typeof msg!=="string"||msg.length>128)return;
-      if(p.drakRestKind)return;
+      if(p.drakRestKind||this.rangedPending.has(p.id))return;
+      const fighter=this.fighterContext(p);
+      if(fighter&&fighterWeaponRange(fighter.gear).ranged){void this.performRangedAttack(p.id,msg,true);return;}
       if(this.combatSvc.handleActionSurge(p.id,msg))void this.savePlayer(p.id);
     });
     this.onMessage("attack", (client, msg: AttackMsg) => {
@@ -1754,7 +1785,12 @@ export class WorldRoom extends Room<WorldState> {
     const attacker = this.state.players.get(attackerId);
     const target = this.state.players.get(targetId);
     if (attacker && target) return;
+    if(this.rangedPending.has(attackerId))return;
     if(attacker)this.drakRest.cancel(attacker);
+    const fighter=attacker&&this.fighterContext(attacker);
+    if(fighter&&fighterWeaponRange(fighter.gear).ranged&&this.state.monsters.get(targetId)?.kind==="wolf"){
+      void this.performRangedAttack(attackerId,targetId);return;
+    }
     this.combatSvc.handleAttack(attackerId, targetId);
   }
 

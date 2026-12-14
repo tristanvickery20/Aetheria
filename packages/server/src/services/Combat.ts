@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterWeaponRange,fighterAmmoId,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -184,10 +184,59 @@ export class Combat {
     return this.handleFighterWolfAttack(attacker,target,fighter,true);
   }
 
+  /** Plan only from an authenticated saved gear snapshot; the room must commit
+   * its ammunition debit before calling fire. Rolls are generated once. */
+  prepareRangedAttack(sid:string,targetId:string,gear:GearStateV1,surge=false){
+    const attacker=this.state.players.get(sid),target=this.state.monsters.get(targetId);
+    const fighter=attacker&&this.callbacks.fighterContext?.(attacker);
+    const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(sid,data);
+    if(!attacker||!target||target.kind!=="wolf"||!fighter||attacker.dead||attacker.hp<=0||target.dead||target.hp<=0||attacker.drakRestKind)return null;
+    if(fighter.gear.revision!==gear.revision||!fighterWeaponRange(gear).ranged)return null;
+    if(this.isStunned(attacker)){feedback({reason:"stunned"});return null;}
+    const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
+    if(fighterWeaponAttackMode(gear,distance)===null){feedback({reason:"out_of_range"});return null;}
+    const remaining=DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0));
+    if(surge){
+      if(!fighterHasActionSurge(fighter.profile.level)||attacker.drakActionSurgeSpent){feedback({reason:"surge_spent"});return null;}
+      if(remaining<=0){feedback({reason:"surge_requires_recovery"});return null;}
+    }else if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return null;}
+    const ammo=fighterAmmoId(gear),available=ammo?(gear.bag[ammo]??0):0;
+    if(!ammo||available<1){feedback({reason:"no_ammo"});return null;}
+    const count=Math.min(available,fighterWeaponAttacksPerAction(fighter.profile.level,gear));
+    const planned:NonNullable<ReturnType<typeof resolveFighterWeapon>>[]=[];
+    let hp=target.hp;
+    for(let i=0;i<count&&hp>0;i++){
+      const roll=resolveFighterWeapon(fighter.profile,gear,DRAK_WOLF,distance,Math.random);
+      if(!roll)break;
+      planned.push(roll);if(roll.hit)hp-=roll.damage;
+    }
+    if(!planned.length)return null;
+    let fired=false;
+    return {qty:planned.length,fire:()=>{
+      if(fired)return false;fired=true;
+      if(surge)attacker.drakActionSurgeSpent=true;else this.lastAttack.set(sid,Date.now());
+      // A committed shot is spent even if a peer kills the target or the
+      // shooter disconnects before the asynchronous database write returns.
+      if(this.state.players.get(sid)!==attacker||attacker.dead||attacker.hp<=0||this.state.monsters.get(targetId)!==target||target.dead||target.hp<=0)return false;
+      const rolls=[];
+      for(const result of planned){
+        if(target.dead||target.hp<=0)break;
+        const damage=Math.min(result.damage,target.hp);
+        if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
+        else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
+        rolls.push({...result,damage});
+      }
+      if(rolls.length)feedback({kind:"attack",...rolls[rolls.length-1],rolls,surge,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:surge?Math.max(0,DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0))):DRAK_BASIC_ATTACK_MS,weapon:gear.slots.main_hand,ammoSpent:planned.length});
+      return true;
+    }};
+  }
+
   private handleFighterWolfAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
     if(attacker.hp<=0||target.dead||target.hp<=0)return false;
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return false;}
+    // Ranged wolf attacks must pass through the room's persisted ammo gate.
+    if(fighterWeaponRange(fighter.gear).ranged){feedback({reason:"ammo_unavailable"});return false;}
     const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
     if(fighterWeaponAttackMode(fighter.gear,distance)===null){feedback({reason:"out_of_range"});return false;}
     const now=Date.now(),remaining=DRAK_BASIC_ATTACK_MS-(now-(this.lastAttack.get(attacker.id)??0));

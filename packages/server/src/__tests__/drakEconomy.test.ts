@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {randomUUID} from "node:crypto";
-import {makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,addDrakReward,planDrakMerchant,drakMerchantNearby,readDrakGearJson,DRAK_MAX_GOLD} from "@game/shared";
+import {makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,addDrakReward,planDrakMerchant,drakMerchantNearby,readDrakGearJson,spendFighterAmmo,DRAK_MAX_GOLD} from "@game/shared";
 import {prisma} from "../db.js";
 import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 const cmd=(kind:"buy"|"sell",itemId:string,qty:number,revision:number)=>({kind,itemId,qty,revision,npcId:"merchant_field"});
@@ -16,6 +16,13 @@ describe("Drak merchant rules",()=>{
   if(!bought.ok)throw Error("purchase");
   expect(bought.gear.bag.dagger).toBe((sold.gear.bag.dagger??0)+1);
   expect(bought.gear.slots).toEqual(gear.slots);
+ });
+ it("sells ranged equipment and ammo at server-owned prices",()=>{
+  const g=makeDrakStarterGear("fighter","fighter_archer")!;
+  const bought=planDrakMerchant(g,100,cmd("buy","arrows",20,g.revision));
+  expect(bought).toMatchObject({ok:true,gold:80,gear:{bag:{arrows:40}}});
+  expect(spendFighterAmmo(g,2)?.bag.arrows).toBe(18);
+  expect(g.bag.arrows).toBe(20);
  });
  it("rejects stale, forged, negative, unaffordable and excessive requests",()=>{
   const g=initial(),rev=g.revision;

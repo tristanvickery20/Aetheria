@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,fighterWeaponAttackMode,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {DrakRest} from "../services/DrakRest.js";
 function setup(level:number,starter:string=DEFAULT_FIGHTER_STARTER){
@@ -37,14 +37,17 @@ describe("world Fighter attack actions",()=>{
  });
  it("uses ranged Dexterity, enforces range before recovery or Surge, and applies disadvantage",()=>{
   const s=setup(2,"fighter_archer");
-  s.m.pos.x=25;s.combat.handleAttack(s.p.id,s.m.id);
+  s.m.pos.x=25;expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)).toBeNull();
   expect(s.last.has(s.p.id)).toBe(false);expect(s.m.hp).toBe(100);
-  s.m.pos.x=10;s.combat.handleAttack(s.p.id,s.m.id);
+  s.m.pos.x=10;const plan=s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)!;
+  expect(plan.qty).toBe(1);expect(s.m.hp).toBe(100);
+  expect(spendFighterAmmo(s.gear,plan.qty)?.bag.arrows).toBe(19);
+  expect(plan.fire()).toBe(true);expect(plan.fire()).toBe(false);
   expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({ranged:true,mode:"normal",attackTotal:17});
   expect(s.m.hp).toBeLessThan(100);
-  s.m.pos.x=25;expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(false);
+  s.m.pos.x=25;expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear,true)).toBeNull();
   expect(s.p.drakActionSurgeSpent).toBe(false);
-  s.m.pos.x=13;expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);
+  s.m.pos.x=13;expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear,true)?.fire()).toBe(true);
   expect(s.feedback.mock.calls.at(-1)?.[1].mode).toBe("disadvantage");
   expect(fighterWeaponAttackMode(s.gear,1)).toBe("disadvantage");
   expect(fighterWeaponAttackMode(s.gear,24)).toBe("disadvantage");
@@ -53,11 +56,28 @@ describe("world Fighter attack actions",()=>{
   expect(resolveFighterWeapon(s.profile,s.gear,DRAK_WOLF,1,()=>random[i++])?.hit).toBe(false);
  });
  it("Extra Attack works with bows but Loading limits a crossbow to one shot per action",()=>{
-  const s=setup(5,"fighter_archer");s.m.pos.x=8;s.combat.handleAttack(s.p.id,s.m.id);
+  const s=setup(5,"fighter_archer");s.m.pos.x=8;
+  const first=s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)!;
+  expect(first.qty).toBe(2);expect(first.fire()).toBe(true);
   expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(2);
-  s.gear.slots.main_hand="light_crossbow";s.advance(DRAK_BASIC_ATTACK_MS);
-  s.combat.handleAttack(s.p.id,s.m.id);
+  s.gear.slots.main_hand="light_crossbow";s.gear.bag.bolts=2;s.advance(DRAK_BASIC_ATTACK_MS);
+  const second=s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)!;
+  expect(second.qty).toBe(1);expect(second.fire()).toBe(true);
   expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(1);
+  expect(spendFighterAmmo(s.gear,1)?.bag.bolts).toBe(1);
+  expect(spendFighterAmmo(s.gear,1)?.bag.arrows).toBe(20);
+ });
+ it("rejects empty ammo, limits Extra Attack to available ammunition and stops planning on lethal hit",()=>{
+  const s=setup(5,"fighter_archer");s.m.pos.x=8;delete s.gear.bag.arrows;
+  expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)).toBeNull();
+  expect(s.last.has(s.p.id)).toBe(false);
+  s.gear.bag.arrows=1;
+  expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)?.qty).toBe(1);
+  expect(spendFighterAmmo(s.gear,2)).toBeNull();
+  expect(spendFighterAmmo(s.gear,1)?.bag.arrows).toBeUndefined();
+  s.gear.bag.arrows=20;s.m.hp=1;
+  expect(s.combat.prepareRangedAttack(s.p.id,s.m.id,s.gear)?.qty).toBe(1);
+  s.combat.handleAttack(s.p.id,s.m.id);expect(s.m.hp).toBe(1); // no free shot bypass
  });
  it("restores spent Surge even at full health and does not restore on interruption",()=>{
   const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;

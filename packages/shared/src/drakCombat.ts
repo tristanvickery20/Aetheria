@@ -1,5 +1,5 @@
 import {abilityModifier,attackRoll,rollDamage,applyDamageAffinity,testModifier,die,applyHpDelta,maximumHitPoints,type Dice,type RandomSource,type DamageAffinity,type RollMode} from "./drakRules.js";
-import {deriveDrakWeapon,deriveDrakArmor,drakItem,type GearStateV1} from "./drakEquipment.js";
+import {deriveDrakWeapon,deriveDrakArmor,drakItem,readDrakGear,type GearStateV1} from "./drakEquipment.js";
 import type {FighterProfileV1} from "./drakCharacter.js";
 
 /** Stateless combat rules. The owning room supplies validated gear, live HP,
@@ -27,6 +27,19 @@ export function fighterWeaponRange(gear:GearStateV1){
  if(item?.kind!=="weapon"||item.mode!=="ranged")return {ranged:false,normal:DRAK_MELEE_REACH,max:DRAK_MELEE_REACH,loading:false};
  const normal=gear.slots.main_hand==="longbow"?12:8;
  return {ranged:true,normal,max:normal*2,loading:item.properties.includes("loading")};
+}
+export function fighterAmmoId(gear:GearStateV1):"arrows"|"bolts"|null{
+ const item=drakItem(gear.slots.main_hand);
+ return item?.kind==="weapon"&&item.mode==="ranged"&&item.properties.includes("ammunition")?(item.properties.includes("loading")?"bolts":"arrows"):null;
+}
+/** Trusted server reducer: consumes only ammunition for the equipped weapon. */
+export function spendFighterAmmo(gear:GearStateV1,qty:number):GearStateV1|null{
+ const next=readDrakGear(gear);
+ if(!next||!Number.isSafeInteger(qty)||qty<1||qty>2||next.revision>=Number.MAX_SAFE_INTEGER)return null;
+ const id=fighterAmmoId(next);if(!id)return null;
+ const n=next.bag[id]??0;if(n<qty)return null;
+ if(n===qty)delete next.bag[id];else next.bag[id]=n-qty;
+ next.revision++;return next;
 }
 export function fighterWeaponAttackMode(gear:GearStateV1,distance:number):RollMode|null{
  const range=fighterWeaponRange(gear);

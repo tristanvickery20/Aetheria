@@ -54,3 +54,6 @@ Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render
 
 ### Phase 12A — ranged bridge
 11C tests passed (CI 49288313696, assets 49288313659); deployment dep-dcfu817f3r2c73a49ok0 initiated, verify live separately. Added wolf ranged attack resolver, range/roll modes, loading property, HUD feedback and automated combat regression tests. Ammunition, line-of-sight and specific animation/projectile presentation remain incomplete; do not call ranged combat finished. 12A CI not verified yet. Next finish ranged integration then dual-wield bonus action. No owner action required now.
+
+### Phase 12B — ammunition implementation
+12A CI 49288825432 and assets 49288825350 passed; Render deployment dep-dcfu9aavcj2c73efruk0 initiated. Added authoritative ammo debit for ranged wolf attacks, merchant weapons and ammunition, private inventory updates, one in-flight action, and regression coverage. 12B tests pending; do not deploy until green. Pending line-of-sight, projectile/animation presentation, real network ammunition test and dual wielding. No owner task now.

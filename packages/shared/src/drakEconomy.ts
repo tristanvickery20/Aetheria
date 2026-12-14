@@ -3,7 +3,7 @@ import {NPCS} from "./npcs.js";
 
 /** Preview gold values, not a conversion of the original zeny balance. */
 export const DRAK_MAX_GOLD=2147483647;
-export const DRAK_MERCHANT_BUY={dagger:20,handaxe:50,shortsword:100,longsword:150,greatsword:500,shield:100,leather:100,chain_mail:750,torch:5} as const satisfies Partial<Record<DrakItemId,number>>;
+export const DRAK_MERCHANT_BUY={dagger:20,handaxe:50,shortsword:100,longsword:150,greatsword:500,shield:100,leather:100,chain_mail:750,torch:5,shortbow:250,longbow:500,light_crossbow:250,arrows:1,bolts:1} as const satisfies Partial<Record<DrakItemId,number>>;
 export const DRAK_MERCHANT_SELL={wolf_pelt:10,wolf_meat:4,wolf_fang:6} as const satisfies Partial<Record<DrakItemId,number>>;
 export type DrakMerchantCommand={kind:"buy"|"sell";itemId:string;qty:number;revision:number;npcId:string};
 export type DrakMerchantFailure="invalid"|"stale"|"funds"|"not_owned"|"capacity"|"conflict"|"unavailable";
