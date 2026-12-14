@@ -18,10 +18,10 @@ export const DRAK_BUILD_HEIGHT=2.6;
 export const DRAK_BUILD_REACH=6;
 export const DRAK_BUILD_CAP=80;
 export const DRAK_BUILD_WORLD_CAP=480;
-export type BuildKind="foundation"|"wall"|"doorway"|"door"|"roof"|"workbench"|"campfire"|"storage";
+export type BuildKind="foundation"|"wall"|"doorway"|"door"|"roof"|"workbench"|"campfire"|"storage"|"forge";
 export type BuildEdge="north"|"east"|"south"|"west";
 export type BuildPiece=Readonly<{id:string;ownerId:string;kind:BuildKind;ix:number;iz:number;y:number;edge?:BuildEdge;supportId?:string;slot:string;doorOpen?:boolean;revision?:number}>;
-export type BuildCommand={kind:"foundation";ix:number;iz:number}|{kind:"foundation";supportId:string;edge:BuildEdge}|{kind:"wall"|"doorway";supportId:string;edge:BuildEdge}|{kind:"door"|"roof"|"workbench"|"campfire"|"storage";supportId:string};
+export type BuildCommand={kind:"foundation";ix:number;iz:number}|{kind:"foundation";supportId:string;edge:BuildEdge}|{kind:"wall"|"doorway";supportId:string;edge:BuildEdge}|{kind:"door"|"roof"|"workbench"|"campfire"|"storage"|"forge";supportId:string};
 export type BuildContext={ownerId:string;mapId:string;position:{x:number;z:number};halfExtent:number;ground:(x:number,z:number)=>number;blocked:(x:number,z:number,r:number)=>boolean;actorBlocked?:(piece:Omit<BuildPiece,"id">)=>boolean};
 const offsets:Readonly<Record<BuildEdge,readonly[number,number]>>=Object.freeze({north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]});
 function validEdge(v:unknown):v is BuildEdge{return typeof v==="string"&&Object.hasOwn(offsets,v);}
@@ -48,7 +48,7 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
  if(!ctx.ownerId||!Number.isFinite(ctx.halfExtent)||ctx.halfExtent<=0||!Number.isFinite(ctx.position.x)||!Number.isFinite(ctx.position.z)||!input||typeof input!=="object"||Array.isArray(input))return fail("invalid");
  if(placed.length>=DRAK_BUILD_WORLD_CAP||placed.filter(p=>p.ownerId===ctx.ownerId).length>=DRAK_BUILD_CAP)return fail("capacity");
  const cmd=input as Record<string,unknown>,kind=cmd.kind;
- if(kind!=="foundation"&&kind!=="wall"&&kind!=="doorway"&&kind!=="door"&&kind!=="roof"&&kind!=="workbench"&&kind!=="campfire"&&kind!=="storage")return fail("invalid");
+ if(kind!=="foundation"&&kind!=="wall"&&kind!=="doorway"&&kind!=="door"&&kind!=="roof"&&kind!=="workbench"&&kind!=="campfire"&&kind!=="storage"&&kind!=="forge")return fail("invalid");
  let ix:number,iz:number,y:number,edge:BuildEdge|undefined,supportId:string|undefined,slot:string;
  if(kind==="foundation"&&cmd.supportId===undefined){
   if(!validIndex(cmd.ix)||!validIndex(cmd.iz))return fail("invalid");
@@ -64,7 +64,7 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
    edge=base.edge;
   }else{
    if(base.kind!=="foundation")return fail("support");
-   if(kind!=="roof"&&kind!=="workbench"&&kind!=="campfire"&&kind!=="storage"){
+   if(kind!=="roof"&&kind!=="workbench"&&kind!=="campfire"&&kind!=="storage"&&kind!=="forge"){
     if(!validEdge(cmd.edge))return fail("invalid");
     if(kind==="foundation"){const [dx,dz]=offsets[cmd.edge];ix+=dx;iz+=dz;}else edge=cmd.edge;
    }
@@ -87,7 +87,7 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
   const has=(e:BuildEdge)=>placed.some(p=>p.ownerId===ctx.ownerId&&(p.kind==="wall"||p.kind==="doorway")&&p.slot==="edge:"+drakEdgeSlot(ix,iz,e)&&Math.abs(p.y-y)<.01);
   if(!(has("north")&&has("south"))&&!(has("east")&&has("west")))return fail("support");
   slot="roof:"+key(ix,iz);
- }else if(kind==="workbench"||kind==="campfire"||kind==="storage"){
+ }else if(kind==="workbench"||kind==="campfire"||kind==="storage"||kind==="forge"){
   // One furniture/station anchor per foundation for the first slice.
   slot="fixture:"+key(ix,iz);
  }else{
@@ -103,7 +103,7 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
 }
 
 export const DRAK_BUILD_KITS=Object.freeze({
- foundation:"timber_foundation_kit",wall:"timber_wall_kit",doorway:"timber_doorway_kit",door:"timber_door_kit",roof:"timber_roof_kit",workbench:"workbench_kit",campfire:"campfire_kit",storage:"storage_chest_kit",
+ foundation:"timber_foundation_kit",wall:"timber_wall_kit",doorway:"timber_doorway_kit",door:"timber_door_kit",roof:"timber_roof_kit",workbench:"workbench_kit",campfire:"campfire_kit",storage:"storage_chest_kit",forge:"forge_kit",
 } as const satisfies Record<BuildKind,DrakItemId>);
 export type BuildKitResult={ok:true;piece:Omit<BuildPiece,"id">;gear:GearStateV1;kit:DrakItemId}|{ok:false;reason:Extract<PlanResult,{ok:false}>["reason"]|"stale"|"kit_required"|"conflict"|"unavailable"};
 /** Place exactly one previously crafted kit; a failed placement never spends
@@ -141,14 +141,14 @@ export function drakBuildWorldContext(ownerId:string,mapId:string,position:{x:nu
 }
 export function readBuildProjection(s:{id:string;ownerId:string;buildKind:string;ix:number;iz:number;y:number;edge:string;supportId:string;slot:string;doorOpen?:boolean;revision?:number}):BuildPiece|null{
  const kind=s.buildKind;
- if(kind!=="foundation"&&kind!=="wall"&&kind!=="doorway"&&kind!=="door"&&kind!=="roof"&&kind!=="workbench"&&kind!=="campfire"&&kind!=="storage")return null;
+ if(kind!=="foundation"&&kind!=="wall"&&kind!=="doorway"&&kind!=="door"&&kind!=="roof"&&kind!=="workbench"&&kind!=="campfire"&&kind!=="storage"&&kind!=="forge")return null;
  if(!s.id||!s.ownerId||!s.slot||!validIndex(s.ix)||!validIndex(s.iz)||!Number.isFinite(s.y))return null;
  if((kind==="wall"||kind==="doorway"||kind==="door")&&!validEdge(s.edge))return null;
  return {id:s.id,ownerId:s.ownerId,kind,ix:s.ix,iz:s.iz,y:s.y,slot:s.slot,...(validEdge(s.edge)?{edge:s.edge}:{}),...(s.supportId?{supportId:s.supportId}:{}),...(kind==="door"?{doorOpen:s.doorOpen!==false,revision:s.revision??0}:{})};
 }
 /** Wall/post footprint, using existing circular obstacle registry. Closed doors fill the gap. */
 export function drakBuildObstacles(p:Pick<BuildPiece,"kind"|"ix"|"iz"|"y"|"edge"|"doorOpen">):{x:number;z:number;r:number}[]{
- if(p.kind==="workbench"||p.kind==="campfire"||p.kind==="storage"){const t=drakBuildTransform(p);return [{x:t.x,z:t.z,r:p.kind==="workbench"?.65:.55}];}
+ if(p.kind==="workbench"||p.kind==="campfire"||p.kind==="storage"||p.kind==="forge"){const t=drakBuildTransform(p);return [{x:t.x,z:t.z,r:p.kind==="workbench"?.65:.55}];}
  if(p.kind!=="wall"&&p.kind!=="doorway"&&!(p.kind==="door"&&p.doorOpen===false))return [];
  const t=drakBuildTransform(p),alongZ=t.yaw!==0;
  const result:{x:number;z:number;r:number}[]=[];
@@ -179,7 +179,7 @@ export function planDrakDoor(piece:BuildPiece,ownerId:string,position:{x:number;
 
 /** Stations are tied to actual persisted pieces and accessible to the owner
  * only in this initial permissions model. Shared-party access follows later. */
-export function drakFixtureNearby(pieces:readonly BuildPiece[],kind:"workbench"|"campfire",ownerId:string,mapId:unknown,x:number,z:number,visible?:(x:number,z:number)=>boolean):boolean{
+export function drakFixtureNearby(pieces:readonly BuildPiece[],kind:"workbench"|"campfire"|"forge",ownerId:string,mapId:unknown,x:number,z:number,visible?:(x:number,z:number)=>boolean):boolean{
  if(mapId!=="field"||!ownerId||!Number.isFinite(x)||!Number.isFinite(z))return false;
  return pieces.some(p=>{if(p.kind!==kind||p.ownerId!==ownerId)return false;const t=drakBuildTransform(p);return Math.hypot(t.x-x,t.z-z)<=3&&(!visible||visible(t.x,t.z));});
 }

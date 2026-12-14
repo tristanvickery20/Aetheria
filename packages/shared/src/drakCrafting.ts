@@ -3,7 +3,13 @@ import {readDrakGear,addDrakReward,drakItem,type DrakItemId,type GearStateV1} fr
 import {drakEngram,knowsDrakRecipe,readDrakKnowledge,type DrakKnowledge} from "./drakEngrams.js";
 import {NPCS} from "./npcs.js";
 
-export type DrakCraftStation="hand"|"woodworking";
+export type DrakCraftStation="hand"|"woodworking"|"cooking"|"smithing"|"leatherworking";
+export type DrakStationAccess={woodworking:boolean;cooking?:boolean;smithing?:boolean;leatherworking?:boolean};
+export function drakHasStation(station:DrakCraftStation,access:boolean|DrakStationAccess):boolean{
+ if(station==="hand")return true;
+ if(typeof access==="boolean")return station==="woodworking"&&access;
+ return access[station]===true;
+}
 type Ingredient=Readonly<{itemId:DrakItemId;qty:number}>;
 type DrakCraftRecipe=Readonly<{id:string;inputs:readonly Ingredient[];output:Ingredient;station:DrakCraftStation}>;
 const make=(id:string,inputs:readonly Ingredient[],output:Ingredient,station:DrakCraftStation):DrakCraftRecipe=>{
@@ -32,6 +38,14 @@ export const DRAK_CRAFT_RECIPES:readonly DrakCraftRecipe[]=Object.freeze([
  make("recipe_workbench",[{itemId:"wood_log",qty:6},{itemId:"stone_chunk",qty:2}],{itemId:"workbench_kit",qty:1},"hand"),
  make("recipe_campfire",[{itemId:"wood_log",qty:3},{itemId:"stone_chunk",qty:3}],{itemId:"campfire_kit",qty:1},"hand"),
  make("recipe_storage_chest",[{itemId:"wood_log",qty:5}],{itemId:"storage_chest_kit",qty:1},"woodworking"),
+ // Adapt inherited cooked-meat recipe to the persistent wolf reward IDs.
+ make("recipe_cooked_meat",[{itemId:"wolf_meat",qty:1},{itemId:"wood_log",qty:1}],{itemId:"cooked_wolf_meat",qty:1},"cooking"),
+ make("recipe_forge",[{itemId:"stone_chunk",qty:12},{itemId:"wood_log",qty:4}],{itemId:"forge_kit",qty:1},"woodworking"),
+ make("recipe_iron_ingot",[{itemId:"iron_ore",qty:2},{itemId:"wood_log",qty:1}],{itemId:"iron_ingot",qty:1},"smithing"),
+ make("recipe_longsword",[{itemId:"iron_ingot",qty:3},{itemId:"wood_log",qty:1}],{itemId:"longsword",qty:1},"smithing"),
+ // Legacy leather recipe used raw meat. Use actual pelts instead, with
+ // the woodworking bench as the temporary leatherworking surface.
+ make("recipe_leather_armor",[{itemId:"wolf_pelt",qty:6}],{itemId:"leather",qty:1},"leatherworking"),
 ]);
 const byId=new Map(DRAK_CRAFT_RECIPES.map(r=>[r.id,r]));
 export function drakCraftRecipe(id:unknown){return typeof id==="string"?byId.get(id)??null:null;}
@@ -46,7 +60,7 @@ export type DrakCraftCommand=Readonly<{recipeId:string;gearRevision:number;knowl
 export type DrakCraftResult={ok:true;gear:GearStateV1;recipeId:string;output:Ingredient}|{ok:false;reason:"invalid"|"stale"|"unknown_recipe"|"not_learned"|"station"|"materials"|"capacity"|"unavailable"|"conflict"};
 /** Pure transaction. Station access is provided by the authenticated room,
  * never by the client command. One batch per action; no fake queue/timer. */
-export function planDrakCraft(gear:GearStateV1,knowledge:DrakKnowledge,level:number,command:unknown,woodworking:boolean):DrakCraftResult{
+export function planDrakCraft(gear:GearStateV1,knowledge:DrakKnowledge,level:number,command:unknown,access:boolean|DrakStationAccess):DrakCraftResult{
  const s=readDrakGear(gear),k=readDrakKnowledge(knowledge,level);
  if(!s||!k||!command||typeof command!=="object"||Array.isArray(command))return {ok:false,reason:"invalid"};
  const cmd=command as Partial<DrakCraftCommand>;
@@ -54,7 +68,7 @@ export function planDrakCraft(gear:GearStateV1,knowledge:DrakKnowledge,level:num
  const recipe=drakCraftRecipe(cmd.recipeId),engram=drakEngram(cmd.recipeId);
  if(!recipe||!engram)return {ok:false,reason:"unknown_recipe"};
  if(level<engram.level||!knowsDrakRecipe(k,recipe.id)||!engram.requires.every(r=>knowsDrakRecipe(k,r)))return {ok:false,reason:"not_learned"};
- if(recipe.station==="woodworking"&&!woodworking)return {ok:false,reason:"station"};
+ if(!drakHasStation(recipe.station,access))return {ok:false,reason:"station"};
  if(recipe.inputs.some(x=>(s.bag[x.itemId]??0)<x.qty))return {ok:false,reason:"materials"};
  for(const input of recipe.inputs){
   const left=s.bag[input.itemId]!-input.qty;

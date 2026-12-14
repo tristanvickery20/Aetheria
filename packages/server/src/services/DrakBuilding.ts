@@ -5,7 +5,7 @@ import {publishDrakGear} from "./DrakGearUpdates.js";
 class BuildConflict extends Error {}
 type StructureRow={id:string;ownerId:string;kind:string;ix:number;iz:number;y:number;edge:string|null;supportId:string|null;slot:string;doorOpen:boolean;revision:number};
 function pieceOf(row:StructureRow):BuildPiece{
- if(!["foundation","wall","doorway","door","roof","workbench","campfire","storage"].includes(row.kind)||!Number.isSafeInteger(row.ix)||!Number.isSafeInteger(row.iz)||!Number.isFinite(row.y)||!row.slot||
+ if(!["foundation","wall","doorway","door","roof","workbench","campfire","storage","forge"].includes(row.kind)||!Number.isSafeInteger(row.ix)||!Number.isSafeInteger(row.iz)||!Number.isFinite(row.y)||!row.slot||
  (row.edge!==null&&!["north","east","south","west"].includes(row.edge))||
  (["wall","doorway","door"].includes(row.kind)&&!row.edge))throw Error("Invalid persisted structure");
  return {id:row.id,ownerId:row.ownerId,kind:row.kind as BuildKind,ix:row.ix,iz:row.iz,y:row.y,slot:row.slot,...(row.edge?{edge:row.edge as BuildEdge}:{}),...(row.supportId?{supportId:row.supportId}:{}),...(row.kind==="door"?{doorOpen:row.doorOpen,revision:row.revision}:{})};

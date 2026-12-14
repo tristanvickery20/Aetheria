@@ -32,7 +32,7 @@ describe("per-character Engram learning",()=>{
   expect(knowledgeSpent(s)).toBe(6);
   expect(knowledgeEntitlement(2)-knowledgeSpent(s)).toBe(5);
   expect(learn(s,"recipe_workbench",2)).toMatchObject({ok:true,points:3});
-  expect(DRAK_ENGRAMS).toHaveLength(18);
+  expect(DRAK_ENGRAMS).toHaveLength(20);
  });
  it("rejects corrupt saves and never resets or grants them implicitly",()=>{
   for(const learned of [["recipe_timber_wall"],["recipe_wood_axe"],["bad"],["recipe_iron_pickaxe","recipe_iron_pickaxe"],["recipe_forge"]]){

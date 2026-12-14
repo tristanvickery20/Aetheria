@@ -238,7 +238,12 @@ export class WorldRoom extends Room<WorldState> {
     this.rangedPending.add(sid);
     try{
       await this.enqueueCharacterWrite(cid,async()=>{
-        const result=await commitDrakCraft(cid,cmd,()=>current()?{woodworking:drakWoodworkingNearby(this.state.mapId,p.pos.x,p.pos.z)||drakFixtureNearby(this.buildings,"workbench",cid,this.state.mapId,p.pos.x,p.pos.z)}:null);
+        const result=await commitDrakCraft(cid,cmd,()=>{
+          if(!current())return null;
+          const near=(kind:"workbench"|"campfire"|"forge")=>this.buildingReady&&drakFixtureNearby(this.buildings,kind,cid,this.state.mapId,p.pos.x,p.pos.z,(x,z)=>this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,x,z));
+          const woodworking=drakWoodworkingNearby(this.state.mapId,p.pos.x,p.pos.z)||near("workbench");
+          return {woodworking,leatherworking:woodworking,cooking:near("campfire"),smithing:near("forge")};
+        });
         if(!result.ok){fail(result.reason);return;}
         client.send("drakCraftResult",{requestId,ok:true,recipeId:result.recipeId,output:result.output,gearRevision:result.gear.revision});
         client.send("drakRestFeedback",{text:"Crafted "+(drakItem(result.output.itemId)?.name??result.output.itemId)+" ×"+result.output.qty});
@@ -518,7 +523,7 @@ export class WorldRoom extends Room<WorldState> {
       wizard:p=>this.wizardContext(p),
       applyWizard:(p,profile)=>{this.wizardProfiles.set(p,profile);this.sendFighterProfile(p.id);},
       monsters:()=>this.state.monsters.values(),mapId:()=>this.state.mapId,
-      campfire:p=>drakFixtureNearby(this.buildings,"campfire",this.playerCharId.get(p.id)??"",this.state.mapId,p.pos.x,p.pos.z),
+      campfire:p=>this.buildingReady&&drakFixtureNearby(this.buildings,"campfire",this.playerCharId.get(p.id)??"",this.state.mapId,p.pos.x,p.pos.z,(x,z)=>this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,x,z)),
       moving:p=>{const i=this.intents.get(p.id);return !!i&&Math.hypot(i.mx,i.mz)>.01;},
       recentAttack:(p,now)=>now-(this.lastAttack.get(p.id)??-Infinity)<6000,
       feedback:(p,text)=>this.clients.find(c=>c.sessionId===p.id)?.send("drakRestFeedback",{text}),

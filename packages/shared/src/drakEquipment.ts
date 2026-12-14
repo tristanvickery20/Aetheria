@@ -65,6 +65,9 @@ export const DRAK_ITEM_CATALOG={
   workbench_kit:{kind:"supply",name:"Woodworking bench kit",slots:[]},
   campfire_kit:{kind:"supply",name:"Campfire kit",slots:[]},
   storage_chest_kit:{kind:"supply",name:"Storage chest kit",slots:[]},
+  forge_kit:{kind:"supply",name:"Forge kit",slots:[]},
+  iron_ingot:{kind:"supply",name:"Iron ingot",slots:[]},
+  cooked_wolf_meat:{kind:"supply",name:"Cooked wolf meat",slots:[]},
 } as const satisfies Record<string,DrakItemDef>;
 export type DrakItemId=keyof typeof DRAK_ITEM_CATALOG;
 export function drakItem(id:unknown):DrakItemDef|undefined{

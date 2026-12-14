@@ -28,6 +28,8 @@ export const DRAK_ENGRAMS:readonly EngramDef[]=Object.freeze([
  entry("recipe_bolts","Crossbow bolts","woodworking",2,1,["recipe_workbench"]),
  entry("recipe_leather_armor","Leather armor","leatherworking",3,2),
  entry("recipe_forge","Forge","smithing",3,2,["recipe_workbench"]),
+ entry("recipe_iron_ingot","Smelt iron","smithing",3,1,["recipe_forge"]),
+ entry("recipe_longsword","Longsword","smithing",3,2,["recipe_iron_ingot"]),
  entry("recipe_stone_foundation","Stone foundation","woodworking",4,2,["recipe_timber_foundation","recipe_workbench"]),
  entry("recipe_stone_wall","Stone wall","woodworking",4,2,["recipe_stone_foundation","recipe_timber_wall"]),
  entry("recipe_hp_potion","Healing potion","alchemy",4,2),
