@@ -71,3 +71,5 @@ CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7
 
 ### Phase 13A — early enemy rules
 12D verified live as dep-dcfufr3ncjis73erf250. Migrated slime, bat and spider through the existing Fighter rules and consistent spawn/respawn HP registry; wolf unchanged. Added tests and real slime network check. 13A CI pending. Provisional stats, legacy nonwolf loot/XP retained; gathering, bosses, remaining creatures unchanged. See FIGHTER_ACCEPTANCE.md for owner checks; no grinding or forced choices. Next verify and deploy, then migrate remaining early-world hostiles and tighten legacy routes.
+
+13A first CI 49292395638 passed type checks and server tests but shared drakHealth regression rejected added hp on wolf incoming definition. Preserve original DRAK_WOLF return contract and expose only incoming attack fields for other migrated enemies. Rerun required; no 13A deployment until green. 13B candidate 001fcc6 retained on drak/phase-13b-field-creatures separately; incorporate this compatibility fix on integration.

@@ -139,7 +139,8 @@ export function restoreFighterHealth(profile:FighterProfileV1,saved:{hp:number;m
  * Keep danger proportional without importing the legacy 100+ damage scale.
  */
 export function drakEnemyAttack(kind:string,legacyAttack:number){
- const creature=drakCreature(kind);if(creature)return creature;
+ if(kind==="wolf")return DRAK_WOLF;
+ const creature=drakCreature(kind);if(creature){const {hp,ac,affinity,...attack}=creature;return attack;}
  if(legacyAttack<=5)return {bonus:2,dice:{count:1,sides:4},modifier:0,recoveryMs:4000};
  if(legacyAttack<=12)return {bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000};
  if(legacyAttack<=25)return {bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000};
