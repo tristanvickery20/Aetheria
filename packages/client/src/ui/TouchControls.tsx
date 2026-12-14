@@ -280,7 +280,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
     for (const [, m] of room.state.monsters) {
       if (m.dead) continue;
       const cfg = (MONSTERS as any)[m.kind];
-      if (cfg?.aggroRange !== -1 || (me.drakRulesLevel&&m.kind!=="chicken")) continue;
+      if(me.drakRulesLevel?!(m.kind==="chicken"||m.kind==="wolf"&&m.drakSubdued):cfg?.aggroRange!==-1)continue;
       const d = Math.hypot(m.pos.x - me.pos.x, m.pos.z - me.pos.z);
       if (d < nd) { nd = d; nearAnimalId = m.id; }
     }
@@ -347,9 +347,12 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
             onClick={() => room.send("mount", {})}
           />
         )}
+        {me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
+          <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={()=>room.send("drakSubdue",{monsterId:targetId})}/>
+        )}
         {nearAnimalId && (
           <ActionBtn
-            label="🌾" name={t('touch.feed')} hint={t('touch.feedHint')}
+            label={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"🍖":"🌾"} name={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"Feed meat":t('touch.feed')} hint={t('touch.feedHint')}
             size="sm" variant="bot-on"
             onClick={() => {
               if(!me?.drakRulesLevel){room.send("feedAnimal",{monsterId:nearAnimalId});return;}

@@ -52,3 +52,30 @@ describe.skipIf(!ciDb)("Drak taming persisted transaction",()=>{
   }finally{await prisma.user.delete({where:{id:user.id}});}
  },15000);
 });
+
+describe.skipIf(!ciDb)("Drak wolf transaction uses the same ownership commit",()=>{
+ it("requires knockout, persists one wolf and rejects competing owner and replay",async()=>{
+  const user=await prisma.user.create({data:{username:"wolf_"+randomUUID(),passwordHash:"fixture"}});
+  try{
+   const create=()=>prisma.character.create({data:{userId:user.id,name:"wolf_"+randomUUID(),job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify({...emptyDrakGear(),bag:{wolf_meat:5}})}});
+   const [a,b]=await Promise.all([create(),create()]);
+   let now=0;const svc=new DrakTamingService(()=>now),token={};
+   const target={id:"wolf1",kind:"wolf",alive:true,x:1,z:0};
+   const actor=(id:string)=>({id,alive:true,x:0,z:0});
+   const access=(id:string)=>()=>({actor:actor(id),target});
+   const request=(id:string,expectedRevision:number)=>({characterId:id,userId:user.id,targetId:target.id,expectedRevision});
+   expect(await svc.feed(token,request(a.id,0),access(a.id))).toEqual({ok:false,reason:"awake"});
+   expect(svc.strike(token,actor(a.id),target,7)).toMatchObject({ok:true,state:{subdued:false}});
+   now=1250;expect(svc.strike(token,actor(a.id),target,7)).toMatchObject({ok:true,state:{subdued:true}});
+   expect(await svc.feed(token,request(b.id,0),access(b.id))).toEqual({ok:false,reason:"busy"});
+   expect(await svc.feed(token,request(a.id,0),access(a.id))).toMatchObject({ok:true,pet:null});
+   now=6250;expect(await svc.feed(token,request(a.id,1),access(a.id))).toMatchObject({ok:true,pet:null});
+   now=11250;expect(await svc.feed(token,request(a.id,2),access(a.id))).toMatchObject({ok:true,pet:{kind:"wolf"}});
+   expect(await svc.feed(token,request(a.id,3),access(a.id))).toEqual({ok:false,reason:"consumed"});
+   const saved=await prisma.character.findUniqueOrThrow({where:{id:a.id}});
+   expect(readDrakGearJson(saved.drakGearJson)?.bag.wolf_meat).toBe(2);
+   expect(JSON.parse(saved.petsJson)).toHaveLength(1);
+   expect(readDrakGearJson((await prisma.character.findUniqueOrThrow({where:{id:b.id}})).drakGearJson)?.bag.wolf_meat).toBe(5);
+  }finally{await prisma.user.delete({where:{id:user.id}});}
+ },15000);
+});

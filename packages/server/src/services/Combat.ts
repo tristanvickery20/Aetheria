@@ -68,6 +68,7 @@ export class Combat {
       rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
       tamingLocked?:(m:Monster)=>boolean;
       onCreatureDeath?:(m:Monster)=>void;
+      onCreatureDamage?:(m:Monster,share:number)=>void;
     }
   ) {}
 
@@ -309,6 +310,30 @@ export class Combat {
     return true;
   }
 
+  /** Explicit nonlethal action shares the normal attack clock and D20 resolver.
+   * Never changes HP, grants XP/loot or opens an off-hand window. */
+  handleWolfStrike(sid:string,targetId:string,apply:(damage:number)=>{ok:false;reason:string}|{ok:true;state:{subdued:boolean;torpor:number;maxTorpor:number}|null}){
+    const p=this.state.players.get(sid),target=this.state.monsters.get(targetId);
+    const fighter=p&&this.callbacks.fighterContext?.(p);
+    const creature=drakCreature("wolf");
+    if(!p||!target||!fighter||!creature||p.dead||p.hp<=0||p.drakRestKind||p.mounted||p.flying||target.kind!=="wolf"||target.dead||target.hp<=0||target.drakSubdued||this.callbacks.tamingLocked?.(target))return {ok:false as const,reason:"unavailable"};
+    if(this.isStunned(p))return {ok:false as const,reason:"stunned"};
+    if(fighterWeaponRange(fighter.gear).ranged)return {ok:false as const,reason:"melee_required"};
+    const distance=Math.hypot(p.pos.x-target.pos.x,p.pos.z-target.pos.z);
+    if(distance>DRAK_MELEE_REACH)return {ok:false as const,reason:"range"};
+    if(this.callbacks.rangedLineOfSight?.(p,target)!==true)return {ok:false as const,reason:"line_of_sight"};
+    const now=Date.now(),remaining=DRAK_BASIC_ATTACK_MS-(now-(this.lastAttack.get(sid)??0));
+    if(remaining>0)return {ok:false as const,reason:"action_recovering",remainingMs:remaining};
+    const roll=resolveFighterWeapon(fighter.profile,fighter.gear,creature,distance,Math.random);
+    if(!roll)return {ok:false as const,reason:"unavailable"};
+    const result=apply(roll.hit?roll.damage:0);
+    if(!result.ok)return result;
+    this.lastAttack.set(sid,now);this.offHandWindows.delete(p);p.drakOffHandUntil=0;
+    if(!result.state?.subdued){target.targetId=sid;this.callbacks.engaged?.(p,target);}
+    else target.targetId="";
+    return {ok:true as const,hit:roll.hit,natural:roll.natural,attackTotal:roll.attackTotal,torpor:result.state?.torpor??0,maxTorpor:result.state?.maxTorpor??0,subdued:result.state?.subdued??false,remainingMs:DRAK_BASIC_ATTACK_MS};
+  }
+
   private handleFighterCreatureAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
     const creature=drakCreature(target.kind);
@@ -413,8 +438,10 @@ export class Combat {
 
   dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false) {
     if(target.id.startsWith("rn1:")||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return;
+    const priorHp=target.hp;
     target.hp = Math.max(0, target.hp - dmg);
-    target.targetId = attacker.id;
+    if(target.hp>0&&target.hp<priorHp)this.callbacks.onCreatureDamage?.(target,(priorHp-target.hp)/Math.max(1,target.maxHp));
+    target.targetId = target.drakSubdued?"":attacker.id;
     this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit, ...(spell?{spell:true}:{}) });
     if (target.hp === 0 && !target.dead) {
       target.dead = true;
@@ -526,7 +553,9 @@ export class Combat {
         const last = this.statusTickAcc.get(key) ?? now;
         if (now - last >= def.tickMs) {
           this.statusTickAcc.set(key, now);
+          const priorHp=m.hp;
           m.hp = Math.max(0, m.hp - def.tickDmg);
+          if(m.hp>0&&m.hp<priorHp)this.callbacks.onCreatureDamage?.(m,(priorHp-m.hp)/Math.max(1,m.maxHp));
           this.callbacks.broadcast("damage", { targetId: m.id, amount: def.tickDmg, from: s.fromId || s.kind });
           if (m.hp === 0 && !m.dead) {
             m.dead = true;

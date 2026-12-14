@@ -97,6 +97,9 @@ export class Monster extends Schema {
   @type("boolean") dead = false;
   @type("string") targetId = "";
   @type([StatusEffect]) statuses = new ArraySchema<StatusEffect>();
+  @type("boolean") drakSubdued = false;
+  @type("number") drakTorpor = 0; // integer percent
+  @type("number") drakTameProgress = 0;
 }
 
 export class GroundItem extends Schema {

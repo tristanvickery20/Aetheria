@@ -17,6 +17,7 @@ export class CombatService {
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
       wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
       tamingSettled?:(m:Monster)=>boolean;
+      tamingLocked?:(m:Monster)=>boolean;
       /** Room clock so respawn timeouts pause correctly with simulationInterval. */
       clock?: { setTimeout: (cb: () => void, ms: number) => any };
     }
@@ -88,6 +89,7 @@ export class CombatService {
 
     for (const [, m] of this.state.monsters) {
       if (m.dead) continue;
+      if(m.drakSubdued||this.callbacks.tamingLocked?.(m)){m.targetId="";continue;}
       const cfg = (MONSTERS as any)[m.kind];
       if (!cfg || cfg.aggroRange === 0) continue;
       const def = MONSTERS[m.kind as MonsterKind];
