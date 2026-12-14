@@ -124,3 +124,5 @@
 .drak-perf-overlay{left:auto;right:max(8px,env(safe-area-inset-right));top:34%;max-width:min(46vw,240px);font:10px/1.25 monospace;z-index:27;}
 @media(max-height:540px) and (orientation:landscape){.drak-perf-overlay{top:28%;font-size:9px;padding:3px 5px;}}
 @media(orientation:portrait) and (max-width:700px){.drak-perf-overlay{top:38%;max-width:52vw;}}
+
+.drak-mode-switch{display:flex;align-items:center;justify-content:space-between;gap:5px;font:11px Georgia,serif;color:#e4d1ae;min-height:24px}.drak-mode-switch button,.drak-place-overlay button,.drak-place-overlay select{border:1px solid #89704c;padding:4px 7px;background:#211813;color:#f1dfb9;border-radius:3px;font-size:11px}.drak-quick-slot{font-size:clamp(7px,1.2vw,12px);line-height:1.1;text-align:center;padding:9px 2px 5px;overflow-wrap:anywhere}.drak-quick-active{outline:2px solid #e1ba76;outline-offset:-2px}.drak-place-overlay{position:absolute;bottom:100%;left:0;width:min(340px,100%);max-height:48dvh;overflow:auto;padding:6px;font-size:12px;touch-action:pan-y}.drak-place-overlay label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:3px 0}.drak-place-overlay p{margin:3px 0}

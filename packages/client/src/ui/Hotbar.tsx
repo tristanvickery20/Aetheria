@@ -63,7 +63,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
       if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
       if(isWizard){const n=Number(e.code.match(/^Digit([1-7])$/)?.[1]);if(Number.isInteger(n)){e.preventDefault();if(n===4||n===5){const kind=n===4?"short":"long";room.send("drakRecovery",me?.drakRestKind===kind?"cancel":kind);}else castWizardSlot(n-1);}return;}
-      if(me?.drakRulesLevel){if(e.code==="Digit5"&&targetId){e.preventDefault();room.send("drakOffHand",targetId);return;}if(e.code==="Digit4"&&me.drakRulesLevel>=2&&targetId){e.preventDefault();room.send("drakActionSurge",targetId);return;}const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
+      if(me?.drakRulesLevel){if(e.code==="Digit6"&&targetId){e.preventDefault();room.send("attack",{targetId});return;}if(e.code==="Digit5"&&targetId){e.preventDefault();room.send("drakOffHand",targetId);return;}if(e.code==="Digit4"&&me.drakRulesLevel>=2&&targetId){e.preventDefault();room.send("drakActionSurge",targetId);return;}const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
       // Layout-independent: derive digit from e.code ("Digit1"..."Digit9")
       const codeMatch = e.code.match(/^Digit(\d)$/);
       const n = codeMatch ? parseInt(codeMatch[1], 10) : parseInt(e.key, 10);
@@ -123,6 +123,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
       }
       if(me.drakRulesLevel>=2&&idx===3)return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={me.dead||!!me.drakRestKind||me.drakActionSurgeSpent||!targetId} title="Action Surge: extra attack during recovery; once per rest" aria-label="Action Surge" onClick={()=>room.send("drakActionSurge",targetId)}><span className="drak-slot-key">4</span><span>Surge</span><span className="drak-slot-count">{me.drakActionSurgeSpent?0:1}</span></button>;
       if(me.drakRulesLevel&&idx===4)return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={!offHandReady||me.dead||!!me.drakRestKind||!targetId} title={dual?"Off-hand strike after a main-hand attack; costs bonus action":"Equip two light melee weapons"} aria-label="Off-hand attack" onClick={()=>room.send("drakOffHand",targetId)}><span className="drak-slot-key">5</span><span>Offhand</span><span className="drak-slot-count">{offHandReady?1:0}</span></button>;
+      if(me.drakRulesLevel&&idx===5)return <button type="button" key={idx} className="drak-slot drak-recovery-slot" disabled={me.dead||!!me.drakRestKind||!targetId} title="Basic attack" onClick={()=>room.send("attack",{targetId})}><span className="drak-slot-key">6</span><span>Attack</span></button>;
       const skill = me.drakRulesLevel?undefined:job.skills.find(s=>s.hotkey===idx+1);
       if(!skill) return <button type="button" key={idx} disabled className="drak-slot drak-empty" title="Unassigned ability slot"><span className="drak-slot-key">{idx+1}</span></button>;
       const last=lastCastRef.current.get(skill.id) ?? -Infinity;

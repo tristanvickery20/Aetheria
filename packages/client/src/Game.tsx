@@ -9,7 +9,7 @@ import { HUD } from "./ui/HUD";
 import "./ui/DrakHud.css";
 import { Chat } from "./ui/Chat";
 import { WorldInventory } from "./ui/WorldInventory";
-import { Hotbar } from "./ui/Hotbar";
+import { DrakContextBar } from "./ui/DrakContextBar";
 import { JobPicker } from "./ui/JobPicker";
 import { StatPanel } from "./ui/StatPanel";
 import { NpcDialog } from "./ui/NpcDialog";
@@ -35,7 +35,7 @@ import { DailyReward } from "./ui/DailyReward";
 import { TutorialFinger } from "./ui/TutorialFinger";
 import { LevelUpCelebration } from "./ui/LevelUpCelebration";
 import { BossSpawnToast } from "./ui/BossSpawnToast";
-import { ItemHotbar } from "./ui/ItemHotbar";
+
 import { ScreenJoystick } from "./ui/ScreenJoystick";
 import { WaypointControls } from "./ui/WaypointControls";
 import { QuestTracker } from "./ui/QuestTracker";
@@ -309,8 +309,7 @@ return (
       <Chat room={room} />
       <WorldInventory room={room} />
       <div className="drak-frame drak-actions" data-no-screen-joy>
-        <Hotbar room={room} />
-        <ItemHotbar room={room} />
+        <DrakContextBar room={room} />
         <div className="drak-rules" title="Drak rules are not yet implemented">
           {["Action","Bonus","Reaction","Move"].map(label=><div key={label}>{label}<span>Not implemented</span></div>)}
         </div>
