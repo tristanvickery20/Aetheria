@@ -363,6 +363,55 @@ async function main() {
   assert.equal(boughtBack.state.players.get(boughtBack.sessionId).zeny,receipt.gold);
   await waitFor("merchant gear persisted",()=>visual(boughtBack,boughtBack.sessionId)?.revision===3);
   console.log("[PASS] real merchant purchase, rejected replay, owner/peer synchronization and saved gold");
+  // A second real Fighter trades in the ordinary field room.
+  const tradingCharacter=await post("/api/auth/characters",{name:b.name+"_trade",job:"fighter",appearance:{race:"dwarf"}},b.token);
+  const partnerAccount={...b,characterId:tradingCharacter.character.id};
+  const partner=await connect(partnerAccount,roomId);
+  let tradeSeq=0;
+  for(let i=0;i<80&&distance(position(partner),position(boughtBack))>3.3;i++){
+    const p=position(partner),q=position(boughtBack),d=distance(p,q);
+    partner.send("input",{mx:(q.x-p.x)/d,mz:(q.z-p.z)/d,rotY:0,seq:++tradeSeq});
+    await sleep(100);
+  }
+  partner.send("input",{mx:0,mz:0,rotY:0,seq:++tradeSeq});await sleep(300);
+  assert.ok(distance(position(partner),position(boughtBack))<=4,"trade partner unreachable");
+  let invite, av,bv,doneA=0,doneB=0;
+  partner.onMessage("drakTrade:invite",m=>{invite=m;});
+  boughtBack.onMessage("drakTrade:state",m=>{av=m;});
+  partner.onMessage("drakTrade:state",m=>{bv=m;});
+  boughtBack.onMessage("drakTrade:done",()=>doneA++);
+  partner.onMessage("drakTrade:done",()=>doneB++);
+  boughtBack.send("drakTrade:request",{toSid:partner.sessionId});
+  await waitFor("trade invitation",()=>invite);
+  partner.send("drakTrade:accept",{id:invite.id});
+  await waitFor("trade open",()=>av?.id===invite.id&&bv?.id===invite.id);
+  const aGold=boughtBack.state.players.get(boughtBack.sessionId).zeny,bGold=partner.state.players.get(partner.sessionId).zeny;
+  boughtBack.send("drakTrade:offer",{id:av.id,version:av.version,offer:{gearRevision:3,items:[{itemId:"dagger",qty:1}],gold:0}});
+  await waitFor("trade offer visible to peer",()=>bv?.version===1&&bv.them.items[0]?.itemId==="dagger");
+  boughtBack.send("drakTrade:confirm",{id:av.id,version:1});
+  await waitFor("first confirm",()=>bv?.themConfirmed);
+  partner.send("drakTrade:offer",{id:bv.id,version:1,offer:{gearRevision:bv.me.gearRevision,items:[],gold:5}});
+  await waitFor("both confirmations reset",()=>av?.version===2&&!av.meConfirmed&&!av.themConfirmed&&bv?.version===2);
+  partner.send("drakTrade:confirm",{id:bv.id,version:1}); // stale, cannot commit
+  await sleep(250);assert.equal(doneA,0);
+  partner.send("drakTrade:confirm",{id:bv.id,version:2});
+  await waitFor("partner confirmed current revision",()=>av?.themConfirmed);
+  boughtBack.send("drakTrade:confirm",{id:av.id,version:2});
+  await waitFor("both trade receipts",()=>doneA===1&&doneB===1);
+  await waitFor("trade gold replicated",()=>boughtBack.state.players.get(boughtBack.sessionId).zeny===aGold+5&&partner.state.players.get(partner.sessionId).zeny===bGold-5);
+  const partnerPath="/api/auth/characters/"+partnerAccount.characterId+"/drak-gear";
+  const loadGear=async(path,token)=>(await (await fetch(HTTP+path,{headers:{Authorization:"Bearer "+token}})).json()).gear;
+  const ag=await loadGear(gearPath,a.token),bg=await loadGear(partnerPath,b.token);
+  assert.equal(ag.bag.dagger??0,(receipt.gear.bag.dagger??0)-1);
+  assert.equal(bg.bag.dagger??0,(tradingCharacter.character.drakGear.bag.dagger??0)+1);
+  assert.deepEqual(ag.slots,receipt.gear.slots);
+  boughtBack.send("drakTrade:confirm",{id:av.id,version:2});await sleep(250);assert.equal(doneA,1);
+  const partnerSid=partner.sessionId;await partner.leave();rooms.delete(partner);
+  await waitFor("trade partner saved",()=>!boughtBack.state.players.has(partnerSid));
+  const partnerBack=await connect(partnerAccount,roomId);
+  assert.equal(partnerBack.state.players.get(partnerBack.sessionId).zeny,bGold-5);
+  assert.deepEqual(await loadGear(partnerPath,b.token),bg);
+  console.log("[PASS] real two-Fighter trade, changed-offer reconfirmation, persisted gold and bag, replay rejection");
   const bId=await trialCombat(a,b);
   await practiceCombat(a,b,bId);
   console.log("[DONE] legacy baseline + isolated combat network trial passed; browser rendering and touch not tested");
