@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import type { Room } from "colyseus.js";
-import { JOBS, readDrakGearJson, canTwoWeaponAttack, type JobId, type Player, type WorldState } from "@game/shared";
+import { JOBS, readDrakGearJson, canTwoWeaponAttack, fullCasterSlots, DRAK_SPELLS, type DrakSpellId, type JobId, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 
+const WIZARD_SLOTS:Readonly<Record<number,{spellId:DrakSpellId;slot:0|1|2|3;label:string}>>={
+ 0:{spellId:"fire_bolt",slot:0,label:"Fire Bolt"},1:{spellId:"acid_splash",slot:0,label:"Acid"},2:{spellId:"magic_missile",slot:1,label:"Missile I"},
+ 5:{spellId:"magic_missile",slot:2,label:"Missile II"},6:{spellId:"magic_missile",slot:3,label:"Missile III"}
+};
 export function Hotbar({ room }: { room: Room<WorldState> }) {
   const [, setTick] = useState(0);
   const targetId = useStore((s) => s.targetMonsterId);
   const lastCastRef = useRef<Map<string, number>>(new Map());
+  const wizardProfile=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.drakWizardProfile);
+  const [wizardReadyAt,setWizardReadyAt]=useState(0);
+  const lastRequest=useRef(0);
 
   useEffect(() => {
     // 200ms = 5Hz. Matches other UI panels + CLAUDE.md polling rule.
@@ -27,6 +34,21 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   const me: Player | undefined = room.state.players.get(room.sessionId);
   const job = me ? JOBS[me.job as JobId] : null;
   const jobId = me?.job;
+  const isWizard=!!me?.drakRulesLevel&&jobId==="wizard";
+  useEffect(()=>{setWizardReadyAt(0);lastRequest.current=0;if(isWizard)room.send("drakProfileRequest",{});},[room,isWizard]);
+  useEffect(()=>room.onMessage("drakCombatFeedback",v=>{if(v?.kind==="spell"&&Number.isFinite(v.remainingMs))setWizardReadyAt(Date.now()+Math.max(0,v.remainingMs));}),[room]);
+  useEffect(()=>{if(!isWizard||wizardProfile)return;const id=setInterval(()=>room.send("drakProfileRequest",{}),1000);return()=>clearInterval(id);},[room,isWizard,wizardProfile]);
+  function wizardSlotReady(idx:number){
+    const def=WIZARD_SLOTS[idx];
+    if(!def||!wizardProfile||!me||me.dead||me.drakRestKind||!targetId||Date.now()<wizardReadyAt)return false;
+    const known=wizardProfile.spells.known.includes(def.spellId);
+    return known&&(def.slot===0||(wizardProfile.spells.prepared.includes(def.spellId)&&fullCasterSlots(wizardProfile.level)[def.slot-1]>wizardProfile.spells.spent[def.slot-1]));
+  }
+  function castWizardSlot(idx:number){
+    if(!wizardSlotReady(idx)||!wizardProfile||!targetId||Date.now()-lastRequest.current<350)return;
+    const def=WIZARD_SLOTS[idx];lastRequest.current=Date.now();
+    room.send("drakCastSpell",{targetId,spellId:def.spellId,slot:def.slot,expectedRevision:wizardProfile.spells.revision});
+  }
 
   // Reset cooldown tracker when the player advances/changes class. Without
   // this, a same-id skill across two jobs (e.g. Swordsman bash @1500ms vs
@@ -40,6 +62,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
       if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      if(isWizard){const n=Number(e.code.match(/^Digit([1-7])$/)?.[1]);if(Number.isInteger(n)){e.preventDefault();if(n===4||n===5){const kind=n===4?"short":"long";room.send("drakRecovery",me?.drakRestKind===kind?"cancel":kind);}else castWizardSlot(n-1);}return;}
       if(me?.drakRulesLevel){if(e.code==="Digit5"&&targetId){e.preventDefault();room.send("drakOffHand",targetId);return;}if(e.code==="Digit4"&&me.drakRulesLevel>=2&&targetId){e.preventDefault();room.send("drakActionSurge",targetId);return;}const key=e.code==="Digit1"?"second_wind":e.code==="Digit2"?"short":e.code==="Digit3"?"long":null;if(key){e.preventDefault();room.send("drakRecovery",key);}return;}
       // Layout-independent: derive digit from e.code ("Digit1"..."Digit9")
       const codeMatch = e.code.match(/^Digit(\d)$/);
@@ -56,7 +79,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [room, job, targetId, me]);
+  }, [room, job, targetId, me,isWizard,wizardProfile,wizardReadyAt]);
 
   if (!me || !job) return null;
   const gear=me.drakRulesLevel?readDrakGearJson(me.drakVisualGearJson):null;
@@ -77,6 +100,20 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
 
   return <div className="drak-slot-row" aria-label="Ability slots">
     {Array.from({length:12},(_,idx) => {
+      if(isWizard){
+        const def=WIZARD_SLOTS[idx];
+        if(def){
+          const slots=wizardProfile?fullCasterSlots(wizardProfile.level):[0,0,0];
+          const count=def.slot===0?"∞":Math.max(0,slots[def.slot-1]-(wizardProfile?.spells.spent[def.slot-1]??0));
+          return <button type="button" key={idx} disabled={!wizardSlotReady(idx)} className="drak-slot drak-recovery-slot" title={DRAK_SPELLS[def.spellId].name+(def.slot?" · Slot "+def.slot:" · Cantrip")} aria-label={def.label} onClick={()=>castWizardSlot(idx)}><span className="drak-slot-key">{idx+1}</span><span>{def.label}</span><span className="drak-slot-count">{count}</span></button>;
+        }
+        if(idx===3||idx===4){
+          const kind=idx===3?"short":"long",active=me.drakRestKind===kind;
+          const blocked=me.dead||(!active&&!!me.drakRestKind)||(idx===4&&!active&&me.drakLongRestReadyAt>Date.now());
+          return <button type="button" key={idx} disabled={blocked} className="drak-slot drak-recovery-slot" title={active?"Cancel rest":kind+" rest"} onClick={()=>room.send("drakRecovery",active?"cancel":kind)}><span className="drak-slot-key">{idx+1}</span><span>{active?"Stop":idx===3?"Short":"Long"}</span><span className="drak-slot-count">{idx===3?Math.max(0,me.drakRulesLevel-me.drakHitDiceSpent):me.drakLongRestReadyAt>Date.now()?Math.ceil((me.drakLongRestReadyAt-Date.now())/60000)+"m":""}</span></button>;
+        }
+        return <button type="button" key={idx} disabled className="drak-slot drak-empty" title="Unassigned ability slot"><span className="drak-slot-key">{idx+1}</span></button>;
+      }
       if(me.drakRulesLevel&&idx<3){
         const kinds=["second_wind","short","long"] as const,kind=kinds[idx];
         const name=["Second Wind","Short Rest","Long Rest"][idx];

@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {randomUUID} from "node:crypto";
-import {Player,emptyDrakGear,addDrakReward,planDrakTrade,readDrakTradeOffer,readDrakGearJson,DRAK_MAX_GOLD,type DrakTradeOffer} from "@game/shared";
+import {createWizardProfile,Player,emptyDrakGear,addDrakReward,planDrakTrade,readDrakTradeOffer,readDrakGearJson,DRAK_MAX_GOLD,type DrakTradeOffer} from "@game/shared";
 import {DrakTrade,exchangeDrakTrade} from "../services/DrakTrade.js";
 import {prisma} from "../db.js";
 const initial=()=>addDrakReward(emptyDrakGear(),"wolf_pelt",3)!;
@@ -47,11 +47,11 @@ describe("Drak trade rules",()=>{
 });
 const ciDb=process.env.NODE_ENV==="test"&&process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?");
 describe.skipIf(!ciDb)("PostgreSQL trade atomicity",()=>{
- it("commits once under concurrent replay and leaves both wallets unchanged on rejection",async()=>{
+ it.each(["fighter","wizard"] as const)("commits once with %s partner and preserves both wallets on rejection",async(job)=>{
   const tag="trade_"+randomUUID(),user=await prisma.user.create({data:{username:tag,passwordHash:"fixture"}});
   try{
    const a=await prisma.character.create({data:{userId:user.id,name:tag+"a",job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify(initial()),zeny:100}});
-   const b=await prisma.character.create({data:{userId:user.id,name:tag+"b",job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify(emptyDrakGear()),zeny:50}});
+   const b=await prisma.character.create({data:{userId:user.id,name:tag+"b",job,drakProfileJson:job==="wizard"?JSON.stringify(createWizardProfile("elf")):null,drakHealthVersion:1,drakGearJson:JSON.stringify(emptyDrakGear()),zeny:50}});
    const aa={id:a.id,offer:offer(1,0,[{itemId:"wolf_pelt",qty:2}]),delta:3},bb={id:b.id,offer:offer(0,10),delta:0};
    const results=await Promise.all([exchangeDrakTrade(aa,bb),exchangeDrakTrade(bb,aa)]);
    expect(results.filter(r=>r.ok)).toHaveLength(1);

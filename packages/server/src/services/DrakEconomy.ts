@@ -34,10 +34,10 @@ export async function exchangeDrakMerchant(characterId:string,command:unknown,pe
    const result=await prisma.$transaction(async(tx):Promise<DrakMerchantResult>=>{
     const c=await tx.character.findUnique({where:{id:characterId},select:{drakGearJson:true,drakHealthVersion:true,job:true,zeny:true}});
     const gear=readDrakGearJson(c?.drakGearJson);
-    if(!c||!gear||c.job!=="fighter"||c.drakHealthVersion!==1)return {ok:false,reason:"unavailable"};
+    if(!c||!gear||(c.job!=="fighter"&&c.job!=="wizard")||c.drakHealthVersion!==1)return {ok:false,reason:"unavailable"};
     const result=planDrakMerchant(gear,c.zeny+pendingDelta,command);
     if(!result.ok)return result;
-    const updated=await tx.character.updateMany({where:{id:characterId,drakHealthVersion:1,job:"fighter",drakGearJson:c.drakGearJson,zeny:c.zeny},data:{drakGearJson:JSON.stringify(result.gear),zeny:result.gold}});
+    const updated=await tx.character.updateMany({where:{id:characterId,drakHealthVersion:1,job:c.job,drakGearJson:c.drakGearJson,zeny:c.zeny},data:{drakGearJson:JSON.stringify(result.gear),zeny:result.gold}});
     if(updated.count!==1)throw new RetryWallet();
     return result;
    });

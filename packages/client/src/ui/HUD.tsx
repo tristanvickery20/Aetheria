@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
-import { parseAppearance, drakRaceName, type Player, type WorldState } from "@game/shared";
+import { parseAppearance, drakRaceName, drakSpell, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
 import { drakHeading } from "../scene/drakHeading";
 
@@ -21,13 +21,18 @@ export function HUD({ room }: { room: Room<WorldState> }) {
   useEffect(()=>{setRestFeedback(null);return room.onMessage("drakRestFeedback",v=>{if(typeof v?.text==="string")setRestFeedback({text:v.text,until:Date.now()+4500});});},[room]);
   useEffect(()=>{setCombat(null);setIncoming(null);setReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{
     if(!v||typeof v!=="object")return;
-    const reasons:Record<string,string>={out_of_range:"Move within weapon range",offhand_equipment:"Equip two light melee weapons.",offhand_requires_attack:"Main-hand attack first.",bonus_recovering:"Bonus action recovering.",line_of_sight:"Shot blocked. Find a clear line of sight.",no_ammo:"No ammunition. Buy arrows or bolts from Mira.",ammo_conflict:"Inventory changed. Try again.",ammo_unavailable:"Unable to confirm ammunition.",unsupported_weapon:"Equip a supported weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",surge_spent:"Action Surge spent. Rest to recover it.",surge_requires_recovery:"Attack first, then use Action Surge during recovery",use_weapon_attack:"Use your equipped weapon attack",legacy_skill_unavailable:"Legacy abilities unavailable for Fighters"};
+    const reasons:Record<string,string>={out_of_range:"Move within weapon range",offhand_equipment:"Equip two light melee weapons.",offhand_requires_attack:"Main-hand attack first.",bonus_recovering:"Bonus action recovering.",line_of_sight:"Shot blocked. Find a clear line of sight.",no_ammo:"No ammunition. Buy arrows or bolts from Mira.",ammo_conflict:"Inventory changed. Try again.",ammo_unavailable:"Unable to confirm ammunition.",unsupported_weapon:"Equip a supported weapon",stunned:"Cannot attack while stunned",action_recovering:"Action recovering",surge_spent:"Action Surge spent. Rest to recover it.",surge_requires_recovery:"Attack first, then use Action Surge during recovery",use_weapon_attack:"Use your equipped weapon attack",legacy_skill_unavailable:"Legacy abilities unavailable",use_spell:"Select a spell on the ability bar",not_prepared:"Spell not prepared",no_spell_slot:"No spell slots remaining",stale_revision:"Spell state changed. Try again.",profile_conflict:"Character state changed. Try again.",hands_occupied:"Free a hand or use a focus",untrained_armor:"Remove untrained armor",spell_unavailable:"Spell unavailable",cast_committed_target_unavailable:"Spell spent; target no longer available"};
     let text="";
     if(v.kind==="attack"||v.kind==="incoming"){
       const modifier=v.attackTotal-v.natural;
       text=(v.kind==="attack"?(v.offHand?"Off-hand":v.surge?"Surge":v.ranged?"Ranged":"You"):String(v.enemy??"Wolf"))+" · d20: "+v.natural+(modifier>=0?" + ":" − ")+Math.abs(modifier)+" = "+v.attackTotal+" vs AC "+v.ac+(v.mode==="disadvantage"?" · Disadvantage":"")+(v.hit?" · "+v.damage+" damage"+(v.critical?" · Critical":""):" · Miss");
       if(v.kind==="attack"&&Array.isArray(v.rolls)&&v.rolls.length>1)text=(v.surge?"Surge":"Extra Attack")+" · "+v.rolls.map((r:any)=>"d20 "+r.natural+" = "+r.attackTotal+(r.hit?" ("+r.damage+" dmg)":" miss")).join(" / ");
       (v.kind==="incoming"?setIncoming:setCombat)({text,until:Date.now()+4500});
+    }else if(v.kind==="spell"){
+      const spell=drakSpell(v.spellId),r=v.roll;
+      text=(spell?.name??"Spell")+" · "+(v.damage>0?v.damage+" damage":"No damage");
+      if(r)text+=" · d20 "+r.natural+" = "+r.total+(spell?.kind==="save"?" vs DC ":" vs AC ")+r.dc;
+      setCombat({text,until:Date.now()+4500});
     }else{
       text=reasons[v.reason]??"";
       // Repeated presses during recovery should not erase the previous roll.
@@ -61,7 +66,7 @@ export function HUD({ room }: { room: Room<WorldState> }) {
             <div className="drak-name">{me.name}</div>
             <div className="drak-detail">Level {me.drakRulesLevel||me.level} · {me.job}{parseAppearance(me.appearance).race ? " · "+drakRaceName(parseAppearance(me.appearance).race):""}</div>
             <Bar icon="HP" value={me.hp} max={me.maxHp} color="#a3282b" />
-            {me.drakRulesLevel?<div className="drak-detail">AC {me.drakArmorClass} · Fighter</div>:<Bar icon="MP" value={me.mp} max={me.maxMp} color="#235a87" />}
+            {me.drakRulesLevel?<div className="drak-detail">AC {me.drakArmorClass} · {me.job==="wizard"?"Wizard":"Fighter"}</div>:<Bar icon="MP" value={me.mp} max={me.maxMp} color="#235a87" />}
           </div>
         </div>
         <div className="mt-1 flex gap-1">

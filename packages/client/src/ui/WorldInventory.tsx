@@ -1,6 +1,6 @@
 import {lazy,Suspense,useEffect,useState} from "react";
 import type {Room} from "colyseus.js";
-import {readDrakGear,readDrakProfile,type WorldState} from "@game/shared";
+import {readDrakGear,readDrakProfile,readWizardProfile,type WorldState} from "@game/shared";
 import {useStore} from "../store";
 import {Inventory} from "./Inventory";
 import {useExclusiveModal} from "../hooks/useExclusiveModal";
@@ -24,9 +24,13 @@ export function WorldInventory({room}:{room:Room<WorldState>}){
  }),[room]);
  useEffect(()=>{
   const offProfile=room.onMessage("drakPrivateProfile",v=>{
-   const profile=readDrakProfile(JSON.stringify(v?.profile)),state=useStore.getState();
-   if(!profile||v.characterId!==state.characterId)return;
-   state.setCharacters((state.characters??[]).map(c=>c.id===v.characterId?{...c,drakProfile:profile,level:profile.level}:c));
+   const state=useStore.getState();
+   if(!v||v.characterId!==state.characterId)return;
+   const profile=readDrakProfile(JSON.stringify(v.profile));
+   if(profile){state.setCharacters((state.characters??[]).map(c=>c.id===v.characterId?{...c,drakProfile:profile,level:profile.level}:c));return;}
+   const character=state.characters?.find(c=>c.id===v.characterId);
+   const wizard=character?.drakGear&&readWizardProfile(JSON.stringify(v.profile),character.drakGear);
+   if(wizard)state.setCharacters((state.characters??[]).map(c=>c.id===v.characterId&&(!c.drakWizardProfile||wizard.spells.revision>=c.drakWizardProfile.spells.revision)?{...c,drakWizardProfile:wizard,level:wizard.level}:c));
   });
   const offResult=room.onMessage("drakFeatureResult",v=>setFeatureNotice(typeof v?.text==="string"?v.text:"Feature choice unavailable."));
   return()=>{offProfile?.();offResult?.();};

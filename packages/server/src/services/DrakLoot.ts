@@ -30,10 +30,10 @@ export async function claimDrakLoot(characterId:string,mapId:string,id:string,x:
     if(Math.hypot(drop.x-x,drop.z-z)>2.5)return {ok:false,reason:"range"};
     const c=await tx.character.findUnique({where:{id:characterId},select:{drakGearJson:true,job:true,drakHealthVersion:true}});
     const gear=readDrakGearJson(c?.drakGearJson);
-    if(!c||c.job!=="fighter"||c.drakHealthVersion!==1||!gear)return {ok:false,reason:"missing"};
+    if(!c||(c.job!=="fighter"&&c.job!=="wizard")||c.drakHealthVersion!==1||!gear)return {ok:false,reason:"missing"};
     const next=addDrakReward(gear,drop.itemId,drop.qty);
     if(!next)return {ok:false,reason:"capacity"};
-    const updated=await tx.character.updateMany({where:{id:characterId,drakGearJson:c.drakGearJson},data:{drakGearJson:JSON.stringify(next)}});
+    const updated=await tx.character.updateMany({where:{id:characterId,job:c.job,drakHealthVersion:1,drakGearJson:c.drakGearJson},data:{drakGearJson:JSON.stringify(next)}});
     if(updated.count!==1)throw new RetryClaim();
     const removed=await tx.drakLootDrop.deleteMany({where:{id,characterId,mapId}});
     if(removed.count!==1)throw new RetryClaim();

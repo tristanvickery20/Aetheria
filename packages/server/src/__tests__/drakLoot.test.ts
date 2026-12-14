@@ -1,6 +1,6 @@
 import {describe,it,expect,vi} from "vitest";
 import {randomUUID} from "node:crypto";
-import {Player,ItemStack,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,addDrakReward,rollDrakWolfLoot,readDrakGearJson,changeDrakGear,ITEMS} from "@game/shared";
+import {createWizardProfile,Player,ItemStack,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,addDrakReward,rollDrakWolfLoot,readDrakGearJson,changeDrakGear,ITEMS} from "@game/shared";
 import {Inventory} from "../services/Inventory.js";
 import {prisma} from "../db.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot} from "../services/DrakLoot.js";
@@ -29,11 +29,11 @@ describe("loot and stacking",()=>{
 // Never run fixture writes against a production or personal database.
 const ciDb=process.env.NODE_ENV==="test"&&process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?");
 describe.skipIf(!ciDb)("PostgreSQL persistent loot transaction",()=>{
- it("persists unclaimed loot, rejects theft/range, and claims concurrent pickups exactly once",async()=>{
-  const tag="loot_"+randomUUID(),gear=makeDrakStarterGear("fighter",DEFAULT_FIGHTER_STARTER)!;
+ it.each(["fighter","wizard"] as const)("persists %s loot, rejects theft/range, claims concurrent pickups once",async(job)=>{
+  const tag="loot_"+randomUUID(),gear=job==="fighter"?makeDrakStarterGear("fighter",DEFAULT_FIGHTER_STARTER)!:makeDrakStarterGear("wizard","wizard_staff")!;
   const user=await prisma.user.create({data:{username:tag,passwordHash:"fixture"}});
   try{
-   const [a,b]=await Promise.all(["a","b"].map(s=>prisma.character.create({data:{userId:user.id,name:tag+s,job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify(gear)}})));
+   const [a,b]=await Promise.all(["a","b"].map(s=>prisma.character.create({data:{userId:user.id,name:tag+s,job,drakProfileJson:job==="wizard"?JSON.stringify(createWizardProfile("elf")):null,drakHealthVersion:1,drakGearJson:JSON.stringify(gear)}})));
    const drops=await createWolfLoot(a.id,"field",0,0,()=>.1);
    expect(await listDrakLoot(a.id,"field")).toHaveLength(3);
    expect(await listDrakLoot(b.id,"field")).toHaveLength(0);

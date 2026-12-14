@@ -16,12 +16,12 @@ export async function exchangeDrakTrade(a:Party,b:Party):Promise<Result>{
     const rows=await tx.character.findMany({where:{id:{in:[a.id,b.id]}},select:{id:true,job:true,drakHealthVersion:true,drakGearJson:true,zeny:true}});
     const ar=rows.find(r=>r.id===a.id),br=rows.find(r=>r.id===b.id);
     const ag=readDrakGearJson(ar?.drakGearJson),bg=readDrakGearJson(br?.drakGearJson);
-    if(!ar||!br||!ag||!bg||[ar,br].some(r=>r.job!=="fighter"||r.drakHealthVersion!==1))return {ok:false,reason:"unavailable"};
+    if(!ar||!br||!ag||!bg||[ar,br].some(r=>(r.job!=="fighter"&&r.job!=="wizard")||r.drakHealthVersion!==1))return {ok:false,reason:"unavailable"};
     const plan=planDrakTrade({gear:ag,gold:ar.zeny+a.delta},{gear:bg,gold:br.zeny+b.delta},a.offer,b.offer);
     if(!plan.ok)return plan;
     const changes=[{row:ar,next:plan.a},{row:br,next:plan.b}].sort((x,y)=>x.row.id.localeCompare(y.row.id));
     for(const {row,next} of changes){
-     const updated=await tx.character.updateMany({where:{id:row.id,job:"fighter",drakHealthVersion:1,drakGearJson:row.drakGearJson,zeny:row.zeny},data:{drakGearJson:JSON.stringify(next.gear),zeny:next.gold}});
+     const updated=await tx.character.updateMany({where:{id:row.id,job:row.job,drakHealthVersion:1,drakGearJson:row.drakGearJson,zeny:row.zeny},data:{drakGearJson:JSON.stringify(next.gear),zeny:next.gold}});
      if(updated.count!==1)throw new RetryTrade();
     }
     return plan;
@@ -39,7 +39,7 @@ export class DrakTrade {
  constructor(private cb:TradeCallbacks,private now=Date.now){}
  private eligible(a:string,b:string){
   const p=this.cb.player(a),q=this.cb.player(b),ac=this.cb.character(a),bc=this.cb.character(b);
-  return !!p&&!!q&&!!ac&&!!bc&&ac!==bc&&p.job==="fighter"&&q.job==="fighter"&&!!p.drakRulesLevel&&!!q.drakRulesLevel&&!p.dead&&!q.dead&&p.mapId===q.mapId&&Math.hypot(p.pos.x-q.pos.x,p.pos.z-q.pos.z)<=DRAK_TRADE_RANGE;
+  return !!p&&!!q&&!!ac&&!!bc&&ac!==bc&&(p.job==="fighter"||p.job==="wizard")&&(q.job==="fighter"||q.job==="wizard")&&!!p.drakRulesLevel&&!!q.drakRulesLevel&&!p.dead&&!q.dead&&p.mapId===q.mapId&&Math.hypot(p.pos.x-q.pos.x,p.pos.z-q.pos.z)<=DRAK_TRADE_RANGE;
  }
  private error(sid:string,reason:string){this.cb.send(sid,"drakTrade:error",{reason});}
  private finish(s:Session,type:string,data:unknown){

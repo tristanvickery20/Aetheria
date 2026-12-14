@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {randomUUID} from "node:crypto";
-import {makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,addDrakReward,planDrakMerchant,drakMerchantNearby,readDrakGearJson,spendFighterAmmo,DRAK_MAX_GOLD} from "@game/shared";
+import {createWizardProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,addDrakReward,planDrakMerchant,drakMerchantNearby,readDrakGearJson,spendFighterAmmo,DRAK_MAX_GOLD} from "@game/shared";
 import {prisma} from "../db.js";
 import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 const cmd=(kind:"buy"|"sell",itemId:string,qty:number,revision:number)=>({kind,itemId,qty,revision,npcId:"merchant_field"});
@@ -40,11 +40,11 @@ describe("Drak merchant rules",()=>{
 });
 const ciDb=process.env.NODE_ENV==="test"&&process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?");
 describe.skipIf(!ciDb)("PostgreSQL merchant atomicity",()=>{
- it("commits a sale only once, preserves gold through legacy delta saves and persists purchases",async()=>{
-  const tag="shop_"+randomUUID(),g=initial();
+ it.each(["fighter","wizard"] as const)("commits a %s sale only once, preserves gold through delta saves and purchases",async(job)=>{
+  const tag="shop_"+randomUUID(),g=job==="fighter"?initial():addDrakReward(makeDrakStarterGear("wizard","wizard_staff")!,"wolf_pelt",3)!;
   const user=await prisma.user.create({data:{username:tag,passwordHash:"fixture"}});
   try{
-   const c=await prisma.character.create({data:{userId:user.id,name:tag,job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify(g),zeny:100}});
+   const c=await prisma.character.create({data:{userId:user.id,name:tag,job,drakProfileJson:job==="wizard"?JSON.stringify(createWizardProfile("elf")):null,drakHealthVersion:1,drakGearJson:JSON.stringify(g),zeny:100}});
    const request=cmd("sell","wolf_pelt",2,g.revision);
    const sales=await Promise.all([exchangeDrakMerchant(c.id,request),exchangeDrakMerchant(c.id,request)]);
    expect(sales.filter(s=>s.ok)).toHaveLength(1);
