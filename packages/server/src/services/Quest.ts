@@ -54,7 +54,7 @@ export class Quest {
     const qs = this.playerQuests.get(sid);
     if (!q || !p || !qs) return;
     const prog = qs.active[questId];
-    if (prog === undefined) return;
+    if (prog === undefined || qs.completed.includes(questId) || p.dead || (p.drakRulesLevel && p.level < q.minLevel)) return;
     const goal = q.objective.kind === "kill" ? q.objective.count : q.objective.count;
     let progress = prog;
     if (q.objective.kind === "collect") progress = this.countItem(p, q.objective.itemId);
@@ -62,13 +62,14 @@ export class Quest {
     if (q.objective.kind === "collect") {
       this.removeItem(p, q.objective.itemId, q.objective.count);
     }
+    // Consume the completion synchronously, before any await or XP save.
+    delete qs.active[questId];
+    if (!qs.completed.includes(questId)) qs.completed.push(questId);
     p.zeny += q.reward.zeny;
     this.callbacks.grantExp(p, q.reward.exp);
     if (q.reward.itemId && q.reward.qty) {
       await this.callbacks.addToInventoryOrMail(p, q.reward.itemId, q.reward.qty, "QUEST");
     }
-    delete qs.active[questId];
-    if (!qs.completed.includes(questId)) qs.completed.push(questId);
     this.callbacks.sendToClient(sid, "questReward", { questId, ...q.reward });
     const nextId = (q as any).next as string | undefined;
     if (nextId && QUESTS[nextId] && !qs.completed.includes(nextId) && !(nextId in qs.active)) {
