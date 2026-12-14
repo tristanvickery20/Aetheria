@@ -1,16 +1,16 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Player,Monster,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,fighterWeaponAttackMode,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {DrakRest} from "../services/DrakRest.js";
-function setup(level:number){
+function setup(level:number,starter:string=DEFAULT_FIGHTER_STARTER){
  const p=new Player();p.id="hero";p.job="fighter";p.drakRulesLevel=level;p.hp=p.maxHp=12;
  const m=new Monster();m.id="wolf";m.kind="wolf";m.hp=m.maxHp=100;m.pos.x=1;
- const profile={...createFighterProfile("variant_human"),level},gear=makeDrakStarterGear("fighter",DEFAULT_FIGHTER_STARTER)!;
+ const profile={...createFighterProfile("variant_human"),level},gear=makeDrakStarterGear("fighter",starter)!;
  const feedback=vi.fn(),grantExp=vi.fn(),dropLoot=vi.fn(),last=new Map<string,number>();
  const combat=new Combat({players:new Map([[p.id,p]]),monsters:new Map([[m.id,m]])},last,new Map(),new Map(),new Set(),{setTimeout:vi.fn()},{
  broadcast:vi.fn(),grantExp,onMonsterKilled:vi.fn(),bumpAchievement:vi.fn(),bumpDailyChallenge:vi.fn(),dropLoot,monsterSpawn:new Map(),fighterContext:()=>({profile,gear}),sendCombatFeedback:feedback});
  let time=10000;vi.spyOn(Date,"now").mockImplementation(()=>time);vi.spyOn(Math,"random").mockReturnValue(.65);
- return {p,m,profile,combat,feedback,grantExp,dropLoot,last,advance:(ms:number)=>{time+=ms;}};
+ return {p,m,profile,gear,combat,feedback,grantExp,dropLoot,last,advance:(ms:number)=>{time+=ms;}};
 }
 afterEach(()=>vi.restoreAllMocks());
 describe("world Fighter attack actions",()=>{
@@ -34,6 +34,30 @@ describe("world Fighter attack actions",()=>{
   s.m.hp=1;s.advance(DRAK_BASIC_ATTACK_MS);s.combat.handleAttack(s.p.id,s.m.id);
   expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(1);
   expect(s.grantExp).toHaveBeenCalledTimes(1);expect(s.dropLoot).toHaveBeenCalledTimes(1);
+ });
+ it("uses ranged Dexterity, enforces range before recovery or Surge, and applies disadvantage",()=>{
+  const s=setup(2,"fighter_archer");
+  s.m.pos.x=25;s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.last.has(s.p.id)).toBe(false);expect(s.m.hp).toBe(100);
+  s.m.pos.x=10;s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({ranged:true,mode:"normal",attackTotal:17});
+  expect(s.m.hp).toBeLessThan(100);
+  s.m.pos.x=25;expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(false);
+  expect(s.p.drakActionSurgeSpent).toBe(false);
+  s.m.pos.x=13;expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);
+  expect(s.feedback.mock.calls.at(-1)?.[1].mode).toBe("disadvantage");
+  expect(fighterWeaponAttackMode(s.gear,1)).toBe("disadvantage");
+  expect(fighterWeaponAttackMode(s.gear,24)).toBe("disadvantage");
+  expect(fighterWeaponAttackMode(s.gear,24.01)).toBeNull();
+  let i=0;const random=[.95,.1];
+  expect(resolveFighterWeapon(s.profile,s.gear,DRAK_WOLF,1,()=>random[i++])?.hit).toBe(false);
+ });
+ it("Extra Attack works with bows but Loading limits a crossbow to one shot per action",()=>{
+  const s=setup(5,"fighter_archer");s.m.pos.x=8;s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(2);
+  s.gear.slots.main_hand="light_crossbow";s.advance(DRAK_BASIC_ATTACK_MS);
+  s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.feedback.mock.calls.at(-1)?.[1].rolls).toHaveLength(1);
  });
  it("restores spent Surge even at full health and does not restore on interruption",()=>{
   const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;

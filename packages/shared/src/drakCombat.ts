@@ -20,6 +20,22 @@ export function fighterMeleeSupported(gear:GearStateV1){
  const item=drakItem(gear.slots.main_hand);
  return item?.kind!=="weapon"||item.mode!=="ranged";
 }
+/** Provisional compressed world-unit ranges for the small field map.
+ * Not a literal conversion of tabletop feet; tune with device playtests. */
+export function fighterWeaponRange(gear:GearStateV1){
+ const item=drakItem(gear.slots.main_hand);
+ if(item?.kind!=="weapon"||item.mode!=="ranged")return {ranged:false,normal:DRAK_MELEE_REACH,max:DRAK_MELEE_REACH,loading:false};
+ const normal=gear.slots.main_hand==="longbow"?12:8;
+ return {ranged:true,normal,max:normal*2,loading:item.properties.includes("loading")};
+}
+export function fighterWeaponAttackMode(gear:GearStateV1,distance:number):RollMode|null{
+ const range=fighterWeaponRange(gear);
+ if(!Number.isFinite(distance)||distance<0||distance>range.max)return null;
+ return range.ranged&&(distance<=DRAK_MELEE_REACH||distance>range.normal)?"disadvantage":"normal";
+}
+export function fighterWeaponAttacksPerAction(level:number,gear:GearStateV1){
+ return fighterWeaponRange(gear).loading?1:fighterAttacksPerAction(level);
+}
 export function fighterWeaponDamageModifier(profile:FighterProfileV1,gear:GearStateV1){
  const weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
  const off=drakItem(gear.slots.off_hand);
@@ -41,6 +57,23 @@ export function resolveFighterMelee(profile:FighterProfileV1,gear:GearStateV1,ta
   }else raw=Math.max(0,1+abilityModifier(profile.scores.str));
  }
  return {natural:roll.natural,attackTotal:roll.total,hit,critical,damage:applyDamageAffinity(raw,target.affinity)};
+}
+/** Normal-world ranged resolver uses Dexterity and existing weapon dice;
+ * ammunition, projectile presentation and obstacle checks are separate gates. */
+export function resolveFighterWeapon(profile:FighterProfileV1,gear:GearStateV1,target:{ac:number;affinity:DamageAffinity},distance:number,rng:RandomSource){
+ const mode=fighterWeaponAttackMode(gear,distance);
+ if(mode===null)return null;
+ if(!fighterWeaponRange(gear).ranged){
+  const result=resolveFighterMelee(profile,gear,target,rng,mode);
+  return result?{...result,mode,ranged:false}:null;
+ }
+ const weapon=deriveDrakWeapon(gear,"fighter",profile.scores,profile.level,"main_hand");
+ if(!weapon)return null;
+ const roll=attackRoll(weapon.attackBonus,target.ac,mode,rng);
+ const critical=roll.critical||!!(profile.subclass==="champion"&&profile.level>=3&&roll.natural===19);
+ const hit=roll.hit||critical;
+ const damage=hit?rollDamage(weapon.dice,weapon.damageModifier,critical,rng).total:0;
+ return {natural:roll.natural,attackTotal:roll.total,hit,critical,damage:applyDamageAffinity(damage,target.affinity),mode,ranged:true};
 }
 export function resolveFighterIncoming(profile:FighterProfileV1,gear:GearStateV1,attack:{bonus:number;dice:Dice;modifier:number},rng:RandomSource,mode:RollMode="normal"){
  const ac=fighterArmorClass(profile,gear),roll=attackRoll(attack.bonus,ac,mode,rng);

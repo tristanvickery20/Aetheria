@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterAttacksPerAction,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterWeaponAttacksPerAction,fighterWeaponAttackMode,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterWeapon,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -188,8 +188,8 @@ export class Combat {
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
     if(attacker.hp<=0||target.dead||target.hp<=0)return false;
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return false;}
-    if(!fighterMeleeSupported(fighter.gear)){feedback({reason:"unsupported_weapon"});return false;}
-    if(Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return false;}
+    const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
+    if(fighterWeaponAttackMode(fighter.gear,distance)===null){feedback({reason:"out_of_range"});return false;}
     const now=Date.now(),remaining=DRAK_BASIC_ATTACK_MS-(now-(this.lastAttack.get(attacker.id)??0));
     if(surge){
       if(attacker.drakActionSurgeSpent){feedback({reason:"surge_spent"});return false;}
@@ -199,10 +199,10 @@ export class Combat {
       if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return false;}
       this.lastAttack.set(attacker.id,now);
     }
-    const count=fighterAttacksPerAction(fighter.profile.level);
+    const count=fighterWeaponAttacksPerAction(fighter.profile.level,fighter.gear);
     const rolls=[];
     for(let i=0;i<count&&!target.dead&&target.hp>0;i++){
-      const result=resolveFighterMelee(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
+      const result=resolveFighterWeapon(fighter.profile,fighter.gear,DRAK_WOLF,distance,Math.random);
       if(!result)break;
       const damage=Math.min(result.damage,target.hp);
       if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);

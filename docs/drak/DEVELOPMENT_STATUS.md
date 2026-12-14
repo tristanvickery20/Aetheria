@@ -51,3 +51,6 @@ Owner requested incorporation of Destiny 1 lessons. Added [DESTINY_DESIGN_PILLAR
 
 ### Phase 11C — implementation pending verification
 Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render deployment dep-dcfu5n29lscs73a6cs5g initiated. Level 4 ASI implemented in existing Fighter profile, server feature choice and character sheet; optional choice, two points, cap 20, permanent during preview; no feats/respec yet. Added unit and isolated two-client smoke coverage; results not yet available. Do not deploy 11C until both suites pass. Verify Render live status for 11A/B separately. Next Phase 12 ranged/off-hand. No owner action until useful consolidated playtest. Existing merchant/trade/progression manual checks and performance follow-up remain outstanding.
+
+### Phase 12A — ranged bridge
+11C tests passed (CI 49288313696, assets 49288313659); deployment dep-dcfu817f3r2c73a49ok0 initiated, verify live separately. Added wolf ranged attack resolver, range/roll modes, loading property, HUD feedback and automated combat regression tests. Ammunition, line-of-sight and specific animation/projectile presentation remain incomplete; do not call ranged combat finished. 12A CI not verified yet. Next finish ranged integration then dual-wield bonus action. No owner action required now.
