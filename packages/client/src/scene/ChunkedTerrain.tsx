@@ -3,7 +3,7 @@
 // Each chunk is a memoized component that renders its own toon-shaded
 // smooth heightmap terrain mesh + decor (trees/rocks/bushes).
 
-import { useEffect, useMemo, useState, useRef, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Room } from "colyseus.js";
@@ -36,8 +36,7 @@ import { toonGradient } from "./materials";
 // uniform writes, terrain draw calls, decor instance counts) this constant
 // was tightened twice already to avoid.
 const LOAD_RADIUS = 1;       // chunks loaded around player (1 = 3×3 area = ~96m wide)
-const UNLOAD_RADIUS = 1;     // chunks beyond this distance are evicted — keep equal to LOAD_RADIUS
-const STREAM_INTERVAL_MS = 300;
+const STREAM_INTERVAL_MS = 120; // build at most one new chunk per stream interval after initial load
 
 // Elevation gradient stops per biome — [ground, rockMid, peak]. Blended
 // continuously by height, written directly into a per-vertex color attribute
@@ -80,7 +79,7 @@ function applyBankTint(color: THREE.Color, bank: number): THREE.Color {
 }
 
 // ── Single chunk renderer ────────────────────────────────────────────────────
-function Chunk({ cx, cz, room }: { cx: number; cz: number; room: Room<WorldState> }) {
+const Chunk=memo(function Chunk({ cx, cz, room }: { cx: number; cz: number; room: Room<WorldState> }) {
   // Water tiles (for the animated WaterPatch instances) + decor placement —
   // both still sampled at cell centers, unrelated to the terrain mesh's
   // vertex grid below.
@@ -124,7 +123,7 @@ function Chunk({ cx, cz, room }: { cx: number; cz: number; room: Room<WorldState
       {((cx + cz) & 3) === 0 && <Signpost cx={cx} cz={cz} />}
     </group>
   );
-}
+});
 
 function Signpost({ cx, cz }: { cx: number; cz: number }) {
   const px = (cx + 0.5) * CHUNK_SIZE;
@@ -511,7 +510,7 @@ export function ChunkedTerrain({ room, onInitialReady }: { room: Room<WorldState
   const [loaded, setLoaded] = useState<Set<string>>(new Set());
   const lastCheck = useRef(0);
   const firedReady = useRef(false);
-  const lastChunk=useRef<string|null>(null);
+  const loadedRef=useRef<Set<string>>(new Set());
 
   // Fires once, right after the first batch of chunks around the player has
   // actually mounted (not just been requested) — lets the loading screen
@@ -522,7 +521,7 @@ export function ChunkedTerrain({ room, onInitialReady }: { room: Room<WorldState
     onInitialReady?.();
   }, [loaded, onInitialReady]);
 
-  // Drive chunk loading from a low-frequency tick (300ms)
+  // Drive incremental chunk loading at a bounded cadence.
   useFrame(() => {
     const now = performance.now();
     if (now - lastCheck.current < STREAM_INTERVAL_MS) return;
@@ -531,31 +530,26 @@ export function ChunkedTerrain({ room, onInitialReady }: { room: Room<WorldState
     const me = room.state.players.get(room.sessionId);
     if (!me) return;
     const { cx: pcx, cz: pcz } = worldToChunk(me.pos.x, me.pos.z);
-    const currentChunk=`${pcx},${pcz}`;
-    if(lastChunk.current===currentChunk)return;
-    lastChunk.current=currentChunk;
-
-    setLoaded((prev) => {
-      const next = new Set(prev);
-      let changed = false;
-
-      // Mount missing chunks within LOAD_RADIUS
-      for (let dx = -LOAD_RADIUS; dx <= LOAD_RADIUS; dx++) {
-        for (let dz = -LOAD_RADIUS; dz <= LOAD_RADIUS; dz++) {
-          const k = `${pcx + dx},${pcz + dz}`;
-          if (!next.has(k)) { next.add(k); changed = true; }
-        }
-      }
-      // Evict chunks beyond UNLOAD_RADIUS
-      for (const k of next) {
-        const [cx, cz] = k.split(",").map(Number);
-        if (Math.abs(cx - pcx) > UNLOAD_RADIUS || Math.abs(cz - pcz) > UNLOAD_RADIUS) {
-          next.delete(k);
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
+    const prev=loadedRef.current;
+    const desired:string[]=[];
+    // Center first (especially on teleport), then cardinal, then diagonal.
+    for(let dx=-LOAD_RADIUS;dx<=LOAD_RADIUS;dx++)for(let dz=-LOAD_RADIUS;dz<=LOAD_RADIUS;dz++)desired.push(`${pcx+dx},${pcz+dz}`);
+    desired.sort((a,b)=>{
+      const distance=(k:string)=>{const [x,z]=k.split(",").map(Number);return (x-pcx)**2+(z-pcz)**2;};
+      return distance(a)-distance(b);
     });
+    const missing=desired.filter(k=>!prev.has(k));
+    if(!missing.length&&prev.size===desired.length)return;
+    const next=new Set(prev);
+    if(!prev.size){for(const k of desired)next.add(k);} // initial terrain under loading screen
+    else {
+      if(missing.length)next.add(missing[0]);
+      const wanted=new Set(desired);
+      // Replace one outgoing chunk per new arrival. Never keep >9 resident.
+      for(const k of next)if(next.size>desired.length&&!wanted.has(k))next.delete(k);
+    }
+    loadedRef.current=next;
+    setLoaded(next);
   });
 
   return (
