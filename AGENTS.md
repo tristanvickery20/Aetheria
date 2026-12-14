@@ -3,6 +3,9 @@
 ## Mandatory reading and precedence
 Read docs/drak/MASTER_GAME_DESIGN.md and docs/drak/DEVELOPMENT_STATUS.md before work. For HUD work consult the owner-approved reference (currently in the preparation package; section 3 describes the exact layout). Read upstream CLAUDE.md, BACKLOG.md and architecture/development docs for technical history and known pitfalls. Latest explicit owner instructions override the master design; the master design overrides conflicting upstream creative direction, feature priorities and old Godot instructions. Actual checked-out code and tested results establish technical facts. Do not silently resolve open design questions.
 
+## Graphics and asset sourcing (owner direction, 2026-12-14)
+Before stylization, rendering, model, texture, animation, environment, icon or visual-effects work, read `docs/drak/GRAPHICS_ASSET_SOURCES.md`. It is the designated source catalogue and future G1–G8 graphics track. Use the listed coordinated free asset families and donor candidates first, verify exact licenses and compatibility before importing, and retain the existing rig/gameplay and iPhone performance constraints. Do not interrupt the active gameplay milestone or purchase assets without owner approval.
+
 ## Mission
 Convert Aetheria into a playable third-person dark medieval fantasy RPG for private 4–6 player cooperative sessions. No MMO scope, top-down gameplay, old Godot port, or anime-style target art. Use Aetheria's working systems, not a new engine. The owner is the creative director and occasional playtester, primarily on iPhone. Never require them to write code, use a terminal, edit config, or manually troubleshoot dependencies. Prefer browser-accessible previews and screenshots. Target zero additional spend; obtain approval for any unavoidable expense.
 
