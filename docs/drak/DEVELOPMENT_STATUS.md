@@ -57,3 +57,6 @@ Combined 11A/B head b3ab869 passed CI 49286060832 and assets 49286060929; Render
 
 ### Phase 12B — ammunition implementation
 12A CI 49288825432 and assets 49288825350 passed; Render deployment dep-dcfu9aavcj2c73efruk0 initiated. Added authoritative ammo debit for ranged wolf attacks, merchant weapons and ammunition, private inventory updates, one in-flight action, and regression coverage. 12B tests pending; do not deploy until green. Pending line-of-sight, projectile/animation presentation, real network ammunition test and dual wielding. No owner task now.
+
+### Phase 12C — ranged cover and presentation
+12B passed CI 49289522966 and assets 49289522950; deployment dep-dcfub7t6e07s73e3gagg initiated. Added conservative terrain/registered-obstacle line of sight, bounded cosmetic projectile pool and a dedicated ranged ammunition network fixture. 12C CI pending. Dedicated bow draw/release animation remains incomplete and must not be reported as working. Next verify/deploy and off-hand integration; existing manual acceptance/performance remain pending.

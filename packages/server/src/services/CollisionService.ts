@@ -77,6 +77,29 @@ export class CollisionService {
     return false;
   }
 
+  /** Conservative ranged cover using the same registered obstacle footprints
+   * as movement, plus the actual rendered terrain height. No per-tick work. */
+  hasRangedLineOfSight(ax:number,az:number,bx:number,bz:number):boolean{
+    if(![ax,az,bx,bz].every(Number.isFinite))return false;
+    const dx=bx-ax,dz=bz-az,length=Math.hypot(dx,dz);
+    if(length>24)return false;
+    if(length<.01)return true;
+    const startY=drakTerrain.groundHeight(this.mapId,ax,az)+1.2;
+    const endY=drakTerrain.groundHeight(this.mapId,bx,bz)+.65;
+    const obstacles=this.nearby((ax+bx)/2,(az+bz)/2);
+    for(const o of obstacles){
+      const t=((o.x-ax)*dx+(o.z-az)*dz)/(length*length);
+      if(t<=0||t>=1)continue;
+      if((ax+t*dx-o.x)**2+(az+t*dz-o.z)**2<o.r*o.r)return false;
+    }
+    const steps=Math.ceil(length/.5);
+    for(let i=1;i<steps;i++){
+      const t=i/steps;
+      if(drakTerrain.groundHeight(this.mapId,ax+t*dx,az+t*dz)>=startY+(endY-startY)*t)return false;
+    }
+    return true;
+  }
+
   // ── Collision resolution ─────────────────────────────────────────────────────
   // Uses axis-slide approach: try full movement → X only → Z only → full stop.
   // Multi-sample along path so fast speeds can't tunnel through obstacles.

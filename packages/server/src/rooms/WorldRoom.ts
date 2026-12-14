@@ -318,6 +318,7 @@ export class WorldRoom extends Room<WorldState> {
         dropLoot: (m,killer) => this.dropLoot(m,killer),
         monsterSpawn: this.monsterSpawn,
         fighterContext:p=>this.fighterContext(p),
+        rangedLineOfSight:(a,b)=>this.collisionSvc.hasRangedLineOfSight(a.pos.x,a.pos.z,b.pos.x,b.pos.z),
         sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data)
       }
     );

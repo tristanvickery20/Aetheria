@@ -61,6 +61,7 @@ export class Combat {
       monsterSpawn: Map<string, { kind: MonsterKind; x: number; z: number }>;
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
       sendCombatFeedback?:(sid:string,data:Record<string,unknown>)=>void;
+      rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
     }
   ) {}
 
@@ -195,6 +196,7 @@ export class Combat {
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return null;}
     const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
     if(fighterWeaponAttackMode(gear,distance)===null){feedback({reason:"out_of_range"});return null;}
+    if(this.callbacks.rangedLineOfSight&&!this.callbacks.rangedLineOfSight(attacker,target)){feedback({reason:"line_of_sight"});return null;}
     const remaining=DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0));
     if(surge){
       if(!fighterHasActionSurge(fighter.profile.level)||attacker.drakActionSurgeSpent){feedback({reason:"surge_spent"});return null;}
@@ -211,6 +213,7 @@ export class Combat {
       planned.push(roll);if(roll.hit)hp-=roll.damage;
     }
     if(!planned.length)return null;
+    const origin={x:attacker.pos.x,z:attacker.pos.z},destination={x:target.pos.x,z:target.pos.z};
     let fired=false;
     return {qty:planned.length,fire:()=>{
       if(fired)return false;fired=true;
@@ -221,6 +224,7 @@ export class Combat {
       const rolls=[];
       for(const result of planned){
         if(target.dead||target.hp<=0)break;
+        this.callbacks.broadcast("drakProjectile",{from:origin,to:destination,bolt:gear.slots.main_hand==="light_crossbow"});
         const damage=Math.min(result.damage,target.hp);
         if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
         else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
