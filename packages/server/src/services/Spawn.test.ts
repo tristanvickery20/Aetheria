@@ -41,8 +41,8 @@ describe("Spawn service unit tests", () => {
     expect(m.pos.z).toBe(20);
     expect(m.maxHp).toBe(drakCreature("slime")?.hp);
   });
-  it("keeps legacy gathering, passive and boss health unchanged",()=>{
-    for(const kind of ["tree_node","chicken","darklord","golem","spider","bat","wolf","fox","boar","orc","scorpion","ghost","yeti"] as const){
+  it("spawns every registered hostile with its configured HP and preserves noncombat HP",()=>{
+    for(const kind of Object.keys(MONSTERS)){
       spawnSvc.spawnMonster(kind,0,0);
       const m=Array.from(mockState.monsters.values()).at(-1)!;
       expect(m.maxHp).toBe(Math.floor((drakCreature(kind)?.hp??MONSTERS[kind].hp)*spawnSvc.monsterHpMultiplier(kind)));

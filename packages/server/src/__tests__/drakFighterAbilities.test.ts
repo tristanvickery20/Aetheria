@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
-import {Player,Monster,type MonsterKind,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,drakCreature,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
+import {Player,Monster,MONSTERS,GAME_CONFIG,type MonsterKind,createFighterProfile,makeDrakStarterGear,DEFAULT_FIGHTER_STARTER,resolveFighterWeapon,resolveFighterOffHand,drakCreature,fighterWeaponAttackMode,spendFighterAmmo,DRAK_WOLF,DRAK_BASIC_ATTACK_MS,DRAK_SHORT_REST_MS} from "@game/shared";
 import {Combat} from "../services/Combat.js";
 import {DrakRest} from "../services/DrakRest.js";
 function setup(level:number,starter:string=DEFAULT_FIGHTER_STARTER){
@@ -106,7 +106,7 @@ describe("world Fighter attack actions",()=>{
   s.gear.slots.off_hand="shield";expect(resolveFighterOffHand(s.profile,s.gear,DRAK_WOLF,()=>.65)).toBeNull();
  });
  it("routes migrated creatures through their own AC and weapon rules",()=>{
-  for(const kind of ["slime","bat","spider","fox","boar","orc","scorpion","ghost","yeti","golem"] as const){
+  for(const kind of Object.keys(MONSTERS).filter(k=>MONSTERS[k].aggroRange>0)){
    const s=setup(2);s.m.kind=kind;s.combat.handleAttack(s.p.id,s.m.id);
    expect(s.feedback.mock.calls.at(-1)?.[1]).toMatchObject({kind:"attack",ac:drakCreature(kind)?.ac,natural:14});
    expect(s.combat.handleActionSurge(s.p.id,s.m.id)).toBe(true);
@@ -116,7 +116,8 @@ describe("world Fighter attack actions",()=>{
    expect(plan.qty).toBe(2);expect(plan.fire()).toBe(true);
    expect(ranged.feedback.mock.calls.at(-1)?.[1]).toMatchObject({ranged:true,ac:drakCreature(kind)?.ac});
   }
-  expect(drakCreature("tree_node")).toBeNull();expect(drakCreature("chicken")).toBeNull();expect(drakCreature("darklord")).toBeNull();
+  for(const [kind,def] of Object.entries(MONSTERS))expect(!!drakCreature(kind),kind).toBe(def.aggroRange>0);
+  expect(drakCreature("__proto__")).toBeNull();
  });
  it("uses migrated creature AC for off-hand and preserves spawn-scaled HP on respawn",()=>{
   const s=setup(1);s.m.kind="orc";s.m.hp=s.m.maxHp=42;
@@ -131,6 +132,17 @@ describe("world Fighter attack actions",()=>{
   const respawn=s.timer.mock.calls[0]?.[0] as (()=>void)|undefined;
   expect(respawn).toBeTypeOf("function");respawn?.();
   expect(s.m.hp).toBe(42);expect(s.m.maxHp).toBe(42);expect(s.m.dead).toBe(false);
+ });
+ it("retains boss respawn delay and scaled health, awards kill only once",()=>{
+  const s=setup(5);s.m.kind="darklord";s.m.maxHp=180;s.m.hp=1;
+  s.spawn.set(s.m.id,{kind:"darklord",x:2,z:3});
+  s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.m.dead).toBe(true);
+  s.combat.handleAttack(s.p.id,s.m.id);
+  expect(s.grantExp).toHaveBeenCalledTimes(1);expect(s.dropLoot).toHaveBeenCalledTimes(1);
+  expect(s.timer.mock.calls[0]?.[1]).toBe(GAME_CONFIG.BOSS_RESPAWN_MS);
+  (s.timer.mock.calls[0]?.[0] as (()=>void))();
+  expect(s.m.hp).toBe(180);expect(s.m.maxHp).toBe(180);expect(s.m.dead).toBe(false);
  });
  it("restores spent Surge even at full health and does not restore on interruption",()=>{
   const s=setup(2),persist=vi.fn();s.p.drakActionSurgeSpent=true;

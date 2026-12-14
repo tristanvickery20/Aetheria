@@ -124,6 +124,21 @@ export const DRAK_CREATURES={
  ghost:{hp:24,ac:12,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
  yeti:{hp:42,ac:13,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
  golem:{hp:58,ac:16,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ // First-slice provisional elite and boss profiles; preserve existing incoming
+ // attack tiers and map/reward identity until encounter design is reviewed.
+ sand_worm:{hp:40,ac:14,affinity:"normal",bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000},
+ ice_wraith:{hp:38,ac:14,affinity:"normal",bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000},
+ swamp_serpent:{hp:65,ac:15,affinity:"normal",bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000},
+ shadow_wolf:{hp:24,ac:14,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ frost_spider:{hp:24,ac:14,affinity:"normal",bonus:3,dice:{count:1,sides:6},modifier:1,recoveryMs:5000},
+ banshee:{hp:32,ac:14,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ skeleton_captain:{hp:45,ac:16,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ darklord:{hp:90,ac:16,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ scorpion_lord:{hp:110,ac:17,affinity:"normal",bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000},
+ snowman_giant:{hp:125,ac:15,affinity:"normal",bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000},
+ bog_witch:{hp:80,ac:14,affinity:"normal",bonus:5,dice:{count:2,sides:6},modifier:2,recoveryMs:6000},
+ shadow_lord:{hp:115,ac:17,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
+ ice_giant:{hp:140,ac:16,affinity:"normal",bonus:4,dice:{count:1,sides:8},modifier:2,recoveryMs:5000},
 } as const;
 export function drakCreature(kind:unknown):typeof DRAK_CREATURES[keyof typeof DRAK_CREATURES]|null{
  return typeof kind==="string"&&Object.hasOwn(DRAK_CREATURES,kind)?DRAK_CREATURES[kind as keyof typeof DRAK_CREATURES]:null;

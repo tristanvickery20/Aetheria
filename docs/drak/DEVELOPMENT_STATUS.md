@@ -76,3 +76,6 @@ CI 49291332830 and asset compatibility 49291332895 passed on 7ebce4ac0285b6e43b7
 
 ### Phase 13B — integration
 13A compatibility fix 467b3e8 passed CI 49292758531 and assets 49292758533; deployment dep-dcfv12tg1s2s73bv8ing initiated. Integrated candidate 001fcc6 while retaining incoming attack contract fix. Added real orc ranged ammunition check in isolated CI plus deterministic scaled respawn coverage; explicitly typed mock spawn registry and kept legacy Saturday boss scaling expectations. Provisional creature profiles unchanged from candidate. Do not deploy until exact head passes required CI. No production player data modified; remaining legacy biome/dungeon/boss combat and nonwolf shared loot still outstanding.
+
+### Phase 13C — complete hostile registry candidate
+13A verified live dep-dcfv12tg1s2s73bv8ing. 13B CI was still running when candidate prepared. Added remaining 13 hostile profiles including boss-tier enemies, registry completeness, spawn and boss respawn checks. 24 registered hostile types total; all inherit existing D&D weapon and ammo routing for Fighters. Stats provisional. No new boss mechanics, map layouts, lore, quests, drops or player save changes. Keep separate until 13B clears; exact 13C CI before deploy. Next close legacy-path gaps and plan incremental class expansion.
