@@ -2208,7 +2208,7 @@ function EmoteBubble({ pulses, playerId }: { pulses: Map<string, { emote: string
   );
 }
 
-const MonsterView = React.memo(/** Mount a limited batch of nearby entities each interval. Hidden meshes
+/** Mount a limited batch of nearby entities each interval. Hidden meshes
  * still run their child useFrame animations; keeping distant ones unmounted
  * avoids that CPU cost and the huge synchronous add-patch/model build burst.
  * Server state and combat/interaction targeting remain unchanged. */
@@ -2233,7 +2233,7 @@ function NearbyMonsters({room,selectedId,attackPulses,onSelect,onHoverIn,onHover
     onHoverIn={onHoverIn} onHoverOut={onHoverOut} attackPulses={attackPulses}/>)}</>;
 }
 
-function MonsterView({ m, mapId,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;mapId:string; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
+const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;mapId:string; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
   const ref = useRef<THREE.Group>(null);
   const modelGroup = useRef<THREE.Group>(null);
   const billboardRef = useRef<THREE.Group>(null);
