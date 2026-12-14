@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {planDrakPassiveFeed,readDrakGearJson,type DrakTameActor,type DrakTameTarget,type DrakTameAttempt,type DrakTamePlan} from "@game/shared";
+import {DRAK_TAME_RESERVATION_MS,planDrakPassiveFeed,readDrakGearJson,type DrakTameActor,type DrakTameTarget,type DrakTameAttempt,type DrakTamePlan} from "@game/shared";
 import {prisma} from "../db.js";
 import {publishDrakGear} from "./DrakGearUpdates.js";
 
@@ -20,7 +20,7 @@ export class DrakTamingService {
  private readonly spawns=new WeakMap<object,SpawnState>();
  private pending=0;
  hasPending():boolean{return this.pending>0;}
- isReserved(token:object):boolean{const s=this.spawns.get(token);return !!s&&(s.busy||s.consumed||!!s.attempt&&this.now()-s.attempt.lastFeedAt<60000);}
+ isReserved(token:object):boolean{const s=this.spawns.get(token);return !!s&&(s.busy||s.consumed||!!s.attempt&&this.now()-s.attempt.lastFeedAt<DRAK_TAME_RESERVATION_MS);}
  forget(token:object):void{if(!this.isLocked(token))this.spawns.delete(token);}
  constructor(private readonly now:()=>number=Date.now){}
  isLocked(token:object):boolean{return this.spawns.get(token)?.busy===true;}

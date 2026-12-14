@@ -273,7 +273,7 @@ export class WorldRoom extends Room<WorldState> {
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),uid=this.playerUserId.get(sid);
     const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
     const targetId=cmd?.monsterId,revision=cmd?.gearRevision;
-    const fail=(reason:string)=>client.send("system",{text:"Taming: "+(({busy:"Creature or character is busy.",digesting:"Wait for the creature to digest its food.",food:"You need a berry.",full:"Your pet roster is full.",range:"Move closer.",stale:"Inventory changed; try again.",consumed:"This animal has already been tamed."} as Record<string,string>)[reason]||"Unavailable.")});
+    const fail=(reason:string)=>{client.send("drakTameResult",{ok:false,monsterId:typeof targetId==="string"?targetId:"",reason});client.send("system",{text:"Taming: "+(({busy:"Creature or character is busy.",digesting:"Wait for the creature to digest its food.",food:"You need a berry.",full:"Your pet roster is full.",range:"Move closer.",stale:"Inventory changed; try again.",consumed:"This animal has already been tamed."} as Record<string,string>)[reason]||"Unavailable.")});};
     if(!p||!cid||!uid||typeof targetId!=="string"||targetId.length>80||typeof revision!=="number"||!Number.isSafeInteger(revision))return fail("invalid");
     const animal=this.state.monsters.get(targetId);
     if(!animal||animal.kind!=="chicken")return fail("ineligible");
@@ -298,6 +298,7 @@ export class WorldRoom extends Room<WorldState> {
           }
           client.send("system",{text:"Chicken tamed! Ownership saved in your pet roster."});
         }else client.send("system",{text:"Chicken taming: "+Math.round(result.progress*100)+"%. Wait 5 seconds before feeding again."});
+        client.send("drakTameResult",{ok:true,monsterId:targetId,progress:result.progress,gearRevision:result.gear.revision,petId:result.pet?.id??null});
       });
     }catch(e){console.error("[Drak taming]",e);fail("unavailable");}
     finally{this.rangedPending.delete(sid);}
@@ -665,6 +666,7 @@ export class WorldRoom extends Room<WorldState> {
         clock: this.clock,
         fighterContext:p=>this.fighterContext(p),
         wizardContext:p=>this.wizardContext(p),
+        tamingSettled:m=>this.drakTaming.isReserved(m),
       }
     );
 
