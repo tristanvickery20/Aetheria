@@ -575,19 +575,29 @@ async function main() {
     assert.equal(orcSaved.revision,orcGear.revision+1);
     assert.ok(orcRoll.natural>=1&&orcRoll.natural<=20);
     console.log("[PASS] migrated orc HP, ranged d20 attack and persisted ammunition");
-    // Public Wizard creation stays disabled. Seed a legitimate versioned
-    // Wizard only in the disposable CI database, then exercise real messages.
+    // Create a legitimate level-one Wizard through the public API; advance
+    // only the disposable fixture for a safe real combat test.
     for(const r of [orcRoom,dualRoom,slimeRoom]){await r.leave();rooms.delete(r);}
     const wizardName="ci_"+tag+"_wz";
     const wizardUser=await post("/api/auth/register",{username:wizardName,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});
-    const wizardHero=await post("/api/auth/characters",{name:wizardName,job:"fighter",appearance:{race:"elf"}},wizardUser.token);
+    await assert.rejects(post("/api/auth/characters",{name:wizardName,job:"wizard",appearance:{race:"invalid"}},wizardUser.token),/HTTP 400/);
+    await assert.rejects(post("/api/auth/characters",{name:wizardName,job:"wizard",appearance:{race:"elf"},starterId:"fighter_archer"},wizardUser.token),/HTTP 400/);
+    const wizardHero=await post("/api/auth/characters",{name:wizardName,job:"wizard",appearance:{race:"elf"},starterId:"wizard_staff",drakWizardProfile:{level:5,scores:{int:999}}},wizardUser.token);
+    assert.equal(wizardHero.character.job,"wizard");
+    assert.equal(wizardHero.character.drakWizardProfile.level,1);
+    assert.equal(wizardHero.character.drakWizardProfile.scores.int,15);
+    assert.equal(wizardHero.character.drakGear.slots.main_hand,"quarterstaff");
+    assert.deepEqual(wizardHero.character.drakWizardProfile.spells.spent,[0,0,0]);
+    const freshWizard=await db.character.findUniqueOrThrow({where:{id:wizardHero.character.id}});
+    assert.equal(freshWizard.hp,8);assert.equal(freshWizard.maxHp,8);assert.equal(freshWizard.mp,0);assert.equal(freshWizard.drakHealthVersion,1);
     const wizardAccount={name:wizardName,token:wizardUser.token,characterId:wizardHero.character.id};
-    const wizardProfile={version:1,classId:"wizard",race:"elf",level:5,scores:{str:8,dex:13,con:14,int:15,wis:12,cha:10},spells:{version:1,revision:0,spent:[0,0,0],known:["fire_bolt","acid_splash","magic_missile"],prepared:["magic_missile"]}};
-    const wizardGear={version:1,revision:0,slots:{main_hand:"quarterstaff",off_hand:"arcane_focus"},bag:{spellbook:1,explorer_pack:1},grip:"one"};
+    const wizardProfile={...wizardHero.character.drakWizardProfile,level:5};
+    const wizardGear=wizardHero.character.drakGear;
     const victim=await waitFor("healthy Wizard target",()=>Array.from(second.state.monsters.values()).find(m=>m.kind==="orc"&&!m.dead&&m.hp>=15));
-    await db.character.update({where:{id:wizardAccount.characterId},data:{job:"wizard",level:5,exp:6500,hp:32,maxHp:32,drakProfileJson:JSON.stringify(wizardProfile),drakGearJson:JSON.stringify(wizardGear),posX:victim.pos.x,posZ:victim.pos.z}});
+    await db.character.update({where:{id:wizardAccount.characterId},data:{level:5,exp:6500,hp:32,maxHp:32,drakProfileJson:JSON.stringify(wizardProfile),posX:victim.pos.x,posZ:victim.pos.z}});
     const wizardRoom=await connect(wizardAccount,roomId);
-    let wizardPrivate,spellFeedback,spellCount=0;
+    let wizardPrivate,spellFeedback,spellCount=0,peerSpellVisual=0;
+    const offVisual=second.onMessage("drakProjectile",m=>{if(m.casterId===wizardRoom.sessionId&&m.spellId==="magic_missile")peerSpellVisual++;});
     wizardRoom.onMessage("drakPrivateProfile",m=>{wizardPrivate=m.profile;});
     wizardRoom.onMessage("drakCombatFeedback",m=>{if(m.kind==="spell"){spellFeedback=m;spellCount++;}});
     wizardRoom.send("drakProfileRequest");
@@ -597,7 +607,8 @@ async function main() {
     wizardRoom.send("drakCastSpell",cmd);wizardRoom.send("drakCastSpell",cmd);
     await waitFor("Wizard spell and slot commit",()=>spellFeedback?.spellId==="magic_missile"&&wizardPrivate?.spells?.spent?.[0]===1);
     assert.ok(spellFeedback.damage>0);
-    assert.equal(spellCount,1);
+    await waitFor("peer sees committed spell cue",()=>peerSpellVisual===1);
+    assert.equal(spellCount,1);offVisual?.();
     const wizardSid=wizardRoom.sessionId;await wizardRoom.leave();rooms.delete(wizardRoom);
     await waitFor("Wizard logout",()=>!second.state.players.get(wizardSid));
     const wizardSaved=await db.character.findUniqueOrThrow({where:{id:wizardAccount.characterId}});

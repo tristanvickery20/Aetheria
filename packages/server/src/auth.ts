@@ -5,7 +5,7 @@ import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { Redis } from "ioredis";
 import { prisma } from "./db.js";
 import {publishDrakGear} from "./services/DrakGearUpdates.js";
-import {readWizardProfile} from "@game/shared";
+import {readWizardProfile,createWizardProfile,deriveWizardProfile} from "@game/shared";
 import { GAME_CONFIG, JOBS, isDrakRace, parseAppearance, createFighterProfile, fighterMaxHp,DRAK_HEALTH_VERSION,readDrakProfile, DEFAULT_FIGHTER_STARTER, makeDrakStarterGear, readDrakGearJson, changeDrakGear, type JobId } from "@game/shared";
 import { logger } from "./logger.js";
 import { auditService } from "./services/AuditService.js";
@@ -406,12 +406,13 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
     return res.status(400).json({ error: "name has invalid characters" });
   }
   // Legacy API clients may still make novice characters. Drak creation uses
-  // Fighter explicitly; never silently grant a locked or legacy advanced job.
-  if (job !== undefined && job !== "novice" && job !== "fighter") {
+  // Explicitly allow the two integrated classes; other jobs remain locked.
+  if (job !== undefined && job !== "novice" && job !== "fighter" && job !== "wizard") {
     return res.status(400).json({error:"Class is not available in this playtest"});
   }
-  const jobId: JobId = job === "fighter" ? "fighter" : "novice";
-  if (jobId==="fighter" && (!appearance || typeof appearance!=="object" || !isDrakRace(appearance.race))) {
+  const jobId: JobId = job === "fighter" ? "fighter" : job==="wizard"?"wizard":"novice";
+  const isDrak=jobId==="fighter"||jobId==="wizard";
+  if (isDrak && (!appearance || typeof appearance!=="object" || !isDrakRace(appearance.race))) {
     return res.status(400).json({error:"Choose a valid Drak race"});
   }
   const cleanAppearance = parseAppearance(JSON.stringify(appearance??{}));
@@ -420,19 +421,22 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
   }
   const appearanceJson = JSON.stringify(cleanAppearance);
   // A package ID is a request, not a client-authored item grant.
-  const selectedStarter=starterId===undefined?DEFAULT_FIGHTER_STARTER:starterId;
-  const starterGear=jobId==="fighter"?makeDrakStarterGear("fighter",selectedStarter):null;
-  if((jobId==="fighter"&&!starterGear)||(jobId!=="fighter"&&starterId!==undefined)){
+  const selectedStarter=starterId===undefined?(jobId==="wizard"?"wizard_staff":DEFAULT_FIGHTER_STARTER):starterId;
+  const starterGear=isDrak?makeDrakStarterGear(jobId,selectedStarter):null;
+  if((isDrak&&!starterGear)||(!isDrak&&starterId!==undefined)){
     return res.status(400).json({error:"Choose a valid starter package for your class"});
   }
   // Saved together in the same character creation operation. Old gear/profile
   // fields are not migrated and live legacy inventory remains independent.
   const drakGearJson=starterGear?JSON.stringify(starterGear):null;
   const drakProfileJson = jobId==="fighter" && cleanAppearance.race
-    ? JSON.stringify(createFighterProfile(cleanAppearance.race,selectedStarter)) : null;
+    ? JSON.stringify(createFighterProfile(cleanAppearance.race,selectedStarter)) : jobId==="wizard"&&cleanAppearance.race?JSON.stringify(createWizardProfile(cleanAppearance.race,selectedStarter)):null;
 
 
   const profile=readDrakProfile(drakProfileJson);
+  const wizard=starterGear&&jobId==="wizard"?readWizardProfile(drakProfileJson,starterGear):null;
+  if(isDrak&&!profile&&!wizard)return res.status(400).json({error:"Invalid class profile"});
+  const hp=profile?fighterMaxHp(profile):wizard&&starterGear?deriveWizardProfile(wizard,starterGear).maxHp:GAME_CONFIG.PLAYER_BASE_HP;
   const count = await prisma.character.count({ where: { userId: req.user.uid } });
   if (count >= MAX_CHARACTERS_PER_USER) {
     return res.status(400).json({ error: `max ${MAX_CHARACTERS_PER_USER} characters` });
@@ -452,11 +456,11 @@ authRouter.post("/characters", authMiddleware, async (req: any, res) => {
         userId: req.user.uid,
         name,
         job: jobId,
-        hp: profile?fighterMaxHp(profile):GAME_CONFIG.PLAYER_BASE_HP,
-        maxHp: profile?fighterMaxHp(profile):GAME_CONFIG.PLAYER_BASE_HP,
-        drakHealthVersion:profile?DRAK_HEALTH_VERSION:0,
+        hp,
+        maxHp: hp,
+        drakHealthVersion:profile||wizard?DRAK_HEALTH_VERSION:0,
         atk: GAME_CONFIG.PLAYER_BASE_ATK,
-        ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:{}),
+        ...(jobId==="fighter"?{mp:JOBS.fighter.baseMaxMp,maxMp:JOBS.fighter.baseMaxMp}:jobId==="wizard"?{mp:0,maxMp:0}:{}),
         appearance: appearanceJson,
         drakProfileJson,
         drakGearJson,
