@@ -120,10 +120,21 @@ export const TERRAIN_MESH_STEP = CELL_SIZE * 2; // 4 units
 
 // Exact piecewise planar height of TerrainMesh: triangles (a,b,d) and
 // (b,c,d), split along tx+tz=1. Bilinear interpolation is not the mesh.
+// Height vertices are immutable for this deterministic world. Reuse exact
+// lattice samples instead of running noise 4 times per actor per frame.
+// Bounded FIFO cache; no approximation, no change to rendered triangles.
+const vertexHeightCache=new Map<string,number>();
+function latticeHeight(x:number,z:number):number{
+ const key=x+","+z,existing=vertexHeightCache.get(key);
+ if(existing!==undefined)return existing;
+ const height=getHeight(x,z);
+ if(vertexHeightCache.size>=4096)vertexHeightCache.delete(vertexHeightCache.keys().next().value!);
+ vertexHeightCache.set(key,height);return height;
+}
 export function getSmoothHeight(x:number,z:number):number{
  const step=TERRAIN_MESH_STEP,gx=Math.floor(x/step)*step,gz=Math.floor(z/step)*step;
  const tx=(x-gx)/step,tz=(z-gz)/step;
- const a=getHeight(gx,gz),b=getHeight(gx,gz+step),c=getHeight(gx+step,gz+step),d=getHeight(gx+step,gz);
+ const a=latticeHeight(gx,gz),b=latticeHeight(gx,gz+step),c=latticeHeight(gx+step,gz+step),d=latticeHeight(gx+step,gz);
  return tx+tz<=1?a+(d-a)*tx+(b-a)*tz:c+(b-c)*(1-tx)+(d-c)*(1-tz);
 }
 export function groundHeight(mapId:string,x:number,z:number):number{
