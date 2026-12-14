@@ -42,3 +42,5 @@ export * from "./drakEngrams.js";
 export * from "./drakCrafting.js";
 
 export * from "./drakBuilding.js";
+
+export * from "./drakStorage.js";

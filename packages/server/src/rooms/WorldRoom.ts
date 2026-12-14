@@ -60,6 +60,7 @@ import { DrakRest } from "../services/DrakRest.js";
 import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
+import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
 import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,drakFixtureNearby,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
 import {drakWoodworkingNearby} from "@game/shared";
@@ -178,6 +179,30 @@ export class WorldRoom extends Room<WorldState> {
         client.send("drakBuildResult",{requestId,ok:true,structureId:result.structure.id,gearRevision:result.gear.revision});
       });
     }catch(e){console.error("[Drak placement]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performDrakStorage(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const requestId=typeof cmd?.requestId==="string"&&cmd.requestId.length<=80?cmd.requestId:"";
+    const fail=(reason:string)=>client.send("drakStorageResult",{requestId,ok:false,reason});
+    if(!p||!cid||!cmd||!requestId||typeof cmd.id!=="string"||cmd.id.length>128||(cmd.action!=="read"&&cmd.action!=="transfer"))return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-storage",6,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid))return fail("busy");
+    const id=cmd.id;
+    const access=()=>this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p))?{x:p.pos.x,z:p.pos.z,visible:(x:number,z:number)=>this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,x,z)}:null;
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        if(cmd.action==="read"){
+          const storage=await loadDrakStorage(cid,id,access);
+          if(!storage){fail("unavailable");return;}
+          client.send("drakStorageResult",{requestId,id,ok:true,storage});return;
+        }
+        const result=await commitDrakStorage(cid,id,cmd,access);
+        if(!result.ok){fail(result.reason);return;}
+        client.send("drakStorageResult",{requestId,id,ok:true,storage:result.storage,gearRevision:result.gear.revision});
+      });
+    }catch(e){console.error("[Drak storage]",e);fail("unavailable");}
     finally{this.rangedPending.delete(sid);}
   }
   private async performDrakDoor(client:Client,input:unknown){
@@ -826,6 +851,7 @@ export class WorldRoom extends Room<WorldState> {
     });
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
+    this.onMessage("drakStorage",(client,msg:unknown)=>{void this.performDrakStorage(client,msg);});
     this.onMessage("drakDoor",(client,msg:unknown)=>{void this.performDrakDoor(client,msg);});
     this.onMessage("drakPlace", (client,msg:unknown)=>{void this.performDrakPlacement(client,msg);});
     this.onMessage("craft", (client, msg: any) => {
