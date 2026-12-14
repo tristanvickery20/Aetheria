@@ -46,3 +46,5 @@ export * from "./drakBuilding.js";
 export * from "./drakStorage.js";
 
 export * from "./drakFood.js";
+
+export * from "./drakActionBar.js";
