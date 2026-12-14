@@ -209,6 +209,7 @@ model DrakStructure {
   edge String?
   supportId String?
   doorOpen Boolean @default(true)
+  storageJson String? // private contents; never projected to world state
   revision Int @default(0)
   slot String
   createdAt DateTime @default(now())

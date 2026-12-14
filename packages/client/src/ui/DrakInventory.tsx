@@ -6,6 +6,7 @@ import {SavedHeroModel} from "../scene/models/SavedHeroModel";
 import {type CharacterSummary} from "../store";
 import "./DrakInventory.css";
 import {DrakBuildControls} from "./DrakBuildControls";
+import {DrakStoragePanel} from "./DrakStoragePanel";
 import type {Room} from "colyseus.js";
 import {drakCraftRecipe,drakWoodworkingNearby,planDrakCraft,drakFixtureNearby,readBuildProjection,type BuildPiece,type WorldState} from "@game/shared";
 import {DRAK_ENGRAMS,drakEngram,knowsDrakRecipe,readDrakKnowledge,knowledgeEntitlement,knowledgeSpent,learnDrakEngram,type DrakKnowledge} from "@game/shared";
@@ -207,6 +208,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
       })}</>:<p role="status">{knowledgeError?"Recipe knowledge unavailable":"Loading recipe knowledge…"}</p>}
       {knowledgeError&&<p role="alert" className="di-error">{knowledgeError}</p>}
      </div>}
+    {room&&tab==="inventory"&&<DrakStoragePanel room={room} ownerId={character.id} gear={gear}/>}
     <div className="di-queue"><h2>Crafting status</h2><p role="status">{craftNotice||"Single-batch crafting. Timed queues pending."}</p></div><footer>{gold!==undefined&&<strong>{gold.toLocaleString()} gold · </strong>}{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer>
    </section>
   </div>
