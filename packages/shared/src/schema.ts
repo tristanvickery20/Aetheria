@@ -135,6 +135,8 @@ export class ChestSchema extends Schema {
 
 export class StructureSchema extends Schema {
   @type("string") buildKind = ""; // empty for legacy structures
+  @type("boolean") doorOpen = true;
+  @type("number") revision = 0;
   @type("number") ix = 0;
   @type("number") iz = 0;
   @type("number") y = 0;

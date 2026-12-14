@@ -705,6 +705,59 @@ async function main() {
     while(Date.now()<deadline){harvested=(await loadGear(craftPath,winner.account.token)).bag.wood_log??0;if(harvested>=expectedWood)break;await sleep(100);}
     assert.equal(harvested,expectedWood);
     console.log("[PASS] real gather-to-craft-to-equip-to-improved-harvest loop");
+    // Choose a valid site using the same shared geography as the room.
+    const {planDrakBuild,drakBuildWorldContext}=await import("@game/shared");
+    let site;
+    for(let ix=-18;ix<=18&&!site;ix++)for(let iz=-18;iz<=18&&!site;iz++){
+      const ctx=drakBuildWorldContext(winner.account.characterId,"field",{x:ix*4,z:iz*4});
+      if(planDrakBuild({kind:"foundation",ix,iz},[],ctx).ok)site={ix,iz};
+    }
+    assert.ok(site,"no buildable authored site");
+    const savedBuilder=await loadGear(craftPath,winner.account.token);
+    // Isolated fixture materials; actual recipes and placement run over network.
+    await back.leave();rooms.delete(back);
+    await waitFor("builder disconnected",()=>!second.state.players.get(back.sessionId));
+    await db.character.update({where:{id:winner.account.characterId},data:{posX:site.ix*4,posZ:site.iz*4,drakGearJson:JSON.stringify({...savedBuilder,bag:{...savedBuilder.bag,wood_log:20,stone_chunk:4}})}});
+    const builder=await connect(winner.account,roomId);
+    const kp="/api/auth/characters/"+winner.account.characterId+"/drak-knowledge";
+    let k=await readKnowledge(winner.account,kp);
+    for(const recipeId of ["recipe_timber_foundation","recipe_timber_wall","recipe_timber_doorway","recipe_timber_door"]){
+      if(!k.state.learned.includes(recipeId)){await post(kp,{recipeId,revision:k.state.revision},winner.account.token);k=await readKnowledge(winner.account,kp);}
+    }
+    let craftReceipt,placedReceipt,doorReceipt;
+    builder.onMessage("drakCraftResult",m=>{if(m.ok)craftReceipt=m;});
+    builder.onMessage("drakBuildResult",m=>{if(m.ok)placedReceipt=m;});
+    builder.onMessage("drakDoorResult",m=>{if(m.ok)doorReceipt=m;});
+    async function craftAndPlace(recipeId,placement){
+      const g=await loadGear(craftPath,winner.account.token);craftReceipt=undefined;
+      builder.send("craft",{recipeId,gearRevision:g.revision,knowledgeRevision:k.state.revision,requestId:recipeId});
+      await waitFor("crafted "+recipeId,()=>craftReceipt?.recipeId===recipeId);
+      const kit=await loadGear(craftPath,winner.account.token);placedReceipt=undefined;
+      const command={placement,gearRevision:kit.revision,requestId:recipeId+"-place"};
+      builder.send("drakPlace",command);
+      await waitFor("placed "+recipeId,()=>placedReceipt?.ok);
+      const receipt=placedReceipt;
+      const saved=await loadGear(craftPath,winner.account.token);
+      assert.equal(saved.revision,kit.revision+1);
+      assert.equal(saved.bag[craftReceipt.output.itemId],undefined);
+      await waitFor("peer sees "+recipeId,()=>Array.from(second.state.structures).find(p=>p.id===receipt.structureId));
+      return receipt.structureId;
+    }
+    // World loading is asynchronous, existing room is already initialized.
+    const foundation=await craftAndPlace("recipe_timber_foundation",{kind:"foundation",...site});
+    const frame=await craftAndPlace("recipe_timber_doorway",{kind:"doorway",supportId:foundation,edge:"north"});
+    const door=await craftAndPlace("recipe_timber_door",{kind:"door",supportId:frame});
+    builder.send("drakDoor",{id:door,open:false,revision:0});
+    await waitFor("door closed",()=>doorReceipt?.open===false);
+    await waitFor("peer sees closed door",()=>Array.from(second.state.structures).find(p=>p.id===door&&p.doorOpen===false));
+    assert.equal((await db.drakStructure.findUniqueOrThrow({where:{id:door}})).doorOpen,false);
+    await builder.leave();rooms.delete(builder);
+    await waitFor("builder left",()=>!second.state.players.get(builder.sessionId));
+    const returned=await connect(winner.account,roomId);
+    await waitFor("closed door persists on reconnect",()=>Array.from(returned.state.structures).find(p=>p.id===door&&p.doorOpen===false));
+    returned.send("drakDoor",{id:door,open:true,revision:1});
+    await waitFor("door reopened",()=>Array.from(second.state.structures).find(p=>p.id===door&&p.doorOpen===true&&p.revision===2));
+    console.log("[PASS] crafted construction kits, peer visibility, persisted door state and reconnect");
 
 
   }finally{await db.$disconnect();}

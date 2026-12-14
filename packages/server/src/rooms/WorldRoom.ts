@@ -60,7 +60,7 @@ import { DrakRest } from "../services/DrakRest.js";
 import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
-import {commitDrakPlacement,listDrakStructures} from "../services/DrakBuilding.js";
+import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
 import {StructureSchema,drakBuildWorldContext,drakBuildTransform,drakBuildObstacles,DRAK_BUILD_KITS,type BuildPiece} from "@game/shared";
 import {drakWoodworkingNearby} from "@game/shared";
 import {drakResourceNode,isDrakResourceKind,DRAK_HARVEST_MS,DRAK_HARVEST_REACH,type DrakResourceState} from "@game/shared";
@@ -136,9 +136,11 @@ export class WorldRoom extends Room<WorldState> {
       const s=this.state.structures[i];if(s.buildKind&&!keep.has(s.id))this.state.structures.splice(i,1);
     }
     for(const p of pieces){
-      if(prior.has(p.id))continue;
+      const existing=prior.get(p.id);
+      if(existing){existing.doorOpen=p.doorOpen!==false;existing.revision=p.revision??0;continue;}
       const t=drakBuildTransform(p),s=new StructureSchema();
       s.id=p.id;s.itemId=DRAK_BUILD_KITS[p.kind];s.ownerId=p.ownerId;s.buildKind=p.kind;
+      s.doorOpen=p.doorOpen!==false;s.revision=p.revision??0;
       s.ix=p.ix;s.iz=p.iz;s.y=p.y;s.x=t.x;s.z=t.z;s.edge=p.edge??"";s.supportId=p.supportId??"";s.slot=p.slot;
       this.state.structures.push(s);
     }
@@ -176,6 +178,27 @@ export class WorldRoom extends Room<WorldState> {
         client.send("drakBuildResult",{requestId,ok:true,structureId:result.structure.id,gearRevision:result.gear.revision});
       });
     }catch(e){console.error("[Drak placement]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
+  }
+  private async performDrakDoor(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const fail=(reason:string)=>client.send("drakDoorResult",{ok:false,reason});
+    if(!p||!cid||!cmd||typeof cmd.id!=="string"||cmd.id.length>128)return fail("invalid");
+    if(!this.checkRateLimit(sid,"drak-door",4,1000)||this.rangedPending.has(sid))return fail("busy");
+    const current=()=>this.buildingReady&&this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p));
+    if(!current())return fail("unavailable");
+    const id=cmd.id;
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await commitDrakDoor(cid,id,cmd,()=>current()?{position:{x:p.pos.x,z:p.pos.z},blocked:piece=>drakBuildObstacles(piece).some(o=>Array.from(this.state.players.values()).some(a=>!a.dead&&Math.hypot(a.pos.x-o.x,a.pos.z-o.z)<o.r+.3))}:null);
+        if(!result.ok){fail(result.reason);return;}
+        this.buildingEpoch++;
+        if(this.state.mapId==="field")this.syncBuildings([...this.buildings.filter(s=>s.id!==id),result.piece]);
+        client.send("drakDoorResult",{ok:true,id,open:result.piece.doorOpen,revision:result.piece.revision});
+      });
+    }catch(e){console.error("[Drak door]",e);fail("unavailable");}
     finally{this.rangedPending.delete(sid);}
   }
   private async performDrakCraft(client:Client,input:unknown){
@@ -802,6 +825,7 @@ export class WorldRoom extends Room<WorldState> {
     });
 
     this.onMessage("buildHouse", (client) => this.housingSvc.handleBuildHouse(client));
+    this.onMessage("drakDoor",(client,msg:unknown)=>{void this.performDrakDoor(client,msg);});
     this.onMessage("drakPlace", (client,msg:unknown)=>{void this.performDrakPlacement(client,msg);});
     this.onMessage("craft", (client, msg: any) => {
       if(this.state.players.get(client.sessionId)?.drakRulesLevel){void this.performDrakCraft(client,msg);return;}

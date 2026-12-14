@@ -208,6 +208,8 @@ model DrakStructure {
   y Float
   edge String?
   supportId String?
+  doorOpen Boolean @default(true)
+  revision Int @default(0)
   slot String
   createdAt DateTime @default(now())
   @@unique([mapId, slot])
