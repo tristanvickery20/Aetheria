@@ -1,6 +1,6 @@
 import {
   Player, Monster, StatusEffect, StatusKind, STATUS_DEFS, MONSTERS, MonsterKind, GAME_CONFIG, JOBS, JobId, derived, maxMpFor, ITEMS, HOUSE_SLOTS, STAT_POINTS_PER_LEVEL,
-  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterMaxHp,fighterArmorClass,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
+  caveAt, ACHIEVEMENTS, DRAK_MELEE_REACH,DRAK_BASIC_ATTACK_MS,DRAK_WOLF,fighterAttacksPerAction,fighterHasActionSurge,fighterMaxHp,fighterArmorClass,resolveFighterMelee,fighterMeleeSupported,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 
 // Which monster kind counts toward each cave's clear achievement.
@@ -174,22 +174,46 @@ export class Combat {
 
   /** Real-world bridge: mutate the existing Monster once via the existing death
    * and reward path. No copied encounter HP or duplicate loot grant. */
-  private handleFighterWolfAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1}){
+  /** Action Surge supplies a second attack action during ordinary recovery.
+   * Validate before spending; the normal recovery clock is not extended. */
+  handleActionSurge(sid:string,targetId:string):boolean{
+    const attacker=this.state.players.get(sid),target=this.state.monsters.get(targetId);
+    if(!attacker||attacker.dead||attacker.hp<=0||!target||target.kind!=="wolf"||attacker.drakRestKind)return false;
+    const fighter=this.callbacks.fighterContext?.(attacker);
+    if(!fighter||!fighterHasActionSurge(fighter.profile.level))return false;
+    return this.handleFighterWolfAttack(attacker,target,fighter,true);
+  }
+
+  private handleFighterWolfAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
-    if(target.dead||target.hp<=0)return;
-    if(this.isStunned(attacker)){feedback({reason:"stunned"});return;}
-    if(!fighterMeleeSupported(fighter.gear)){feedback({reason:"unsupported_weapon"});return;}
-    if(Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return;}
+    if(attacker.hp<=0||target.dead||target.hp<=0)return false;
+    if(this.isStunned(attacker)){feedback({reason:"stunned"});return false;}
+    if(!fighterMeleeSupported(fighter.gear)){feedback({reason:"unsupported_weapon"});return false;}
+    if(Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z)>DRAK_MELEE_REACH){feedback({reason:"out_of_range"});return false;}
     const now=Date.now(),remaining=DRAK_BASIC_ATTACK_MS-(now-(this.lastAttack.get(attacker.id)??0));
-    if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return;}
-    const result=resolveFighterMelee(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
-    if(!result)return;
-    this.lastAttack.set(attacker.id,now);
-    // Report actual HP removed, including overkill clamping.
-    const damage=Math.min(result.damage,target.hp);
-    if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
-    else this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});
-    feedback({kind:"attack",...result,damage,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:DRAK_BASIC_ATTACK_MS,weapon:fighter.gear.slots.main_hand??null});
+    if(surge){
+      if(attacker.drakActionSurgeSpent){feedback({reason:"surge_spent"});return false;}
+      if(remaining<=0){feedback({reason:"surge_requires_recovery"});return false;}
+      attacker.drakActionSurgeSpent=true;
+    }else{
+      if(remaining>0){feedback({reason:"action_recovering",remainingMs:remaining});return false;}
+      this.lastAttack.set(attacker.id,now);
+    }
+    const count=fighterAttacksPerAction(fighter.profile.level);
+    const rolls=[];
+    for(let i=0;i<count&&!target.dead&&target.hp>0;i++){
+      const result=resolveFighterMelee(fighter.profile,fighter.gear,DRAK_WOLF,Math.random);
+      if(!result)break;
+      const damage=Math.min(result.damage,target.hp);
+      if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
+      else this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});
+      rolls.push({...result,damage});
+    }
+    if(rolls.length){
+      const last=rolls[rolls.length-1];
+      feedback({kind:"attack",...last,rolls,surge,ac:DRAK_WOLF.ac,targetHp:target.hp,remainingMs:surge?remaining:DRAK_BASIC_ATTACK_MS,weapon:fighter.gear.slots.main_hand??null});
+    }
+    return true;
   }
 
   handleSkill(attackerId: string, skillId: string, targetId?: string) {
