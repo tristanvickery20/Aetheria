@@ -26,3 +26,5 @@ export * from "./drakCombat.js";
 export * from "./drakEconomy.js";
 
 export * from "./drakVisibility.js";
+
+export * from "./drakTrade.js";
