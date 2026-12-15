@@ -15,7 +15,7 @@ const { PrismaClient }=serverRequire("@prisma/client");
 const { Redis }=serverRequire("ioredis");
 const HTTP="http://127.0.0.1:2567",WS="ws://127.0.0.1:2567";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const tag=randomBytes(5).toString("hex"),password="TestA9"+randomBytes(14).toString("hex");
+const tag=randomBytes(4).toString("hex"),password="TestA9!"+randomBytes(14).toString("hex");
 let phase="isolation guard",server,redis,redisClient,redisDir,monitor,peak=0,memLimit=0,stopping=false;
 let memoryPath="";
 const MiB=1024*1024;
@@ -162,7 +162,7 @@ async function stop(){
 }
 async function req(path,body,token){
   const r=await fetch(HTTP+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(10000)});
-  if(!r.ok){phase+=" HTTP "+r.status;throw Error("HTTP failure");}return r.json();
+  if(!r.ok){phase+=" "+path.replace(/\/characters\/[^/]+\//,"/characters/[id]/")+" HTTP "+r.status;throw Error("HTTP failure");}return r.json();
 }
 async function createAccount(suffix){
   const username="infra_"+tag+suffix;
