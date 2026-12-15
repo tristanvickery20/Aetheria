@@ -1,7 +1,7 @@
-name: INT-01 live taming verification
+name: QA combined taming verification
 on:
   push:
-    branches: ['drak/int-01-taming-reconciliation']
+    branches: ['drak/qa-core-int-01']
   workflow_dispatch:
 permissions:
   contents: read

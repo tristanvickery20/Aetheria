@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, drak/hosted-preview]
   workflow_dispatch:
 
 permissions:
@@ -73,6 +73,8 @@ jobs:
         run: pnpm --filter @game/server exec tsc --noEmit
       - name: Type-check client
         run: pnpm --filter @game/client exec tsc --noEmit
+      - name: Test client preview lifecycle
+        run: node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs
       - name: Test server
         run: pnpm --filter @game/server test
       - name: Test shared

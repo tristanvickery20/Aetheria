@@ -1,8 +1,8 @@
-name: INT-01 hosted gameplay regression
+name: QA combined CORE-01 INT-01 regression
 
 on:
   push:
-    branches: ['drak/int-01-taming-reconciliation']
+    branches: ['drak/qa-core-int-01']
   workflow_dispatch:
 
 permissions:
@@ -75,6 +75,8 @@ jobs:
         run: pnpm --filter @game/server test
       - name: Test shared
         run: pnpm --filter @game/shared test
+      - name: CORE preview lifecycle
+        run: node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs
       - name: Build server
         run: pnpm --filter @game/server build
       - name: Build client
