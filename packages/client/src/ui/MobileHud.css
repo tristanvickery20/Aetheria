@@ -66,6 +66,20 @@
  #game-canvas .drak-actions .drak-slot::before{content:"";position:absolute;inset:5px;z-index:-1;border:1px solid #77634f;border-radius:2px;background:radial-gradient(ellipse at 50% 35%,#4f241f,#201514 70%,#090808);pointer-events:none}
  #game-canvas .drak-actions .drak-slot.drak-empty::before{background:#171413;border-color:#51463c}
  #game-canvas .drak-actions .drak-slot:focus-visible{outline:2px solid #dab67a}
+ /* CORE-02B: an independent 44px target beside the unchanged four-slot strip.
+    The native modal makes the underlying world controls inert while choosing. */
+ #game-canvas .drak-mobile-mode-launcher{position:absolute;right:-48px;bottom:0;width:44px;height:44px;box-sizing:border-box;display:grid;align-content:center;justify-items:center;gap:0;border:1px solid #89704c;border-radius:6px;background:linear-gradient(165deg,#392b22,#151110);color:#f1dfb9;font:16px Georgia,serif;line-height:1;touch-action:manipulation}
+ #game-canvas .drak-mobile-mode-launcher small{font:9px Georgia,serif}
+ #game-canvas .drak-mobile-mode-launcher:disabled{opacity:.5}
+ #game-canvas .drak-mode-dialog{box-sizing:border-box;width:min(312px,calc(100vw - var(--mh-left) - var(--mh-right) - 16px));max-height:calc(100dvh - var(--mh-top) - var(--mh-bottom) - 16px);margin:auto;padding:12px;border:1px solid #a38965;border-radius:6px;background:linear-gradient(160deg,#30251d,#100e0e);color:#f1dfb9;font:13px Georgia,serif;overflow:auto;touch-action:pan-y}
+ #game-canvas .drak-mode-dialog::backdrop{background:#0008}
+ #game-canvas .drak-mode-dialog h2{font-size:17px;margin:0 0 4px}
+ #game-canvas .drak-mode-dialog p{margin:0 0 8px}
+ #game-canvas .drak-mode-dialog :is(.drak-mode-options,.drak-mode-confirm){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #game-canvas .drak-mode-confirm{margin-top:10px}
+ #game-canvas .drak-mode-dialog button{min-width:44px;min-height:44px;border:1px solid #89704c;border-radius:3px;background:#211813;color:#f1dfb9;font:12px Georgia,serif;padding:4px;touch-action:manipulation}
+ #game-canvas .drak-mode-dialog button[aria-pressed="true"]{outline:2px solid #e1ba76;outline-offset:-2px;background:#473020}
+ #game-canvas .drak-mode-dialog button:disabled{opacity:.45}
  #game-canvas .drak-mode-switch{flex-wrap:wrap;justify-content:center;gap:4px}
  #game-canvas .drak-mode-switch button,#game-canvas .drak-player .drak-build-toggle button,#game-canvas .drak-place-overlay :is(button,select){min-width:var(--mh-hit);min-height:var(--mh-hit)}
  #game-canvas .drak-player .drak-build-toggle button{white-space:normal}

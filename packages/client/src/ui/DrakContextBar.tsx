@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useReducer,useRef,useState} from "react";
 import type {Room} from "colyseus.js";
 import {drakItem,drakQuickAction,readDrakGear,drakDisplayedMode,type DrakBarMode,type DrakItemId,type GearStateV1,type WorldState} from "@game/shared";
 import {useStore} from "../store";
@@ -6,6 +6,8 @@ import {Hotbar} from "./Hotbar";
 import {ItemHotbar} from "./ItemHotbar";
 import {DrakBuildControls} from "./DrakBuildControls";
 import {loadQuickbar} from "./drakQuickbarAssignments";
+import {MobileModePicker,useMobileModeLayout} from "./MobileModePicker";
+import {initialMobileMode,mobileModeReducer,mobileBarMode} from "./drakMobileModes";
 const keys=["1","2","3","4","5","6","7","8","9","0","-","="];
 const codes=["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal"];
 export function DrakContextBar({room}:{room:Room<WorldState>}){
@@ -19,12 +21,16 @@ export function DrakContextBar({room}:{room:Room<WorldState>}){
 function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<WorldState>;id:string;gear:GearStateV1;token:string;combat:boolean;dead:boolean;inventoryOpen:boolean}){
  const automatic:DrakBarMode=combat?"combat":"exploration";
  const [override,setOverride]=useState<DrakBarMode|null>(null);
+ const mobile=useMobileModeLayout();
+ const [mobileMode,dispatchMode]=useReducer(mobileModeReducer,initialMobileMode);
+ const modeBlocked=dead||inventoryOpen;
  const [slots,setSlots]=useState(()=>loadQuickbar(id,gear));
  const [busy,setBusy]=useState(false);
  const [placing,setPlacing]=useState<DrakItemId|null>(null);
  const [notice,setNotice]=useState("");
  const pending=useRef(false),foodRequest=useRef(""),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
- const mode=drakDisplayedMode(automatic,override);
+ const mode=mobile?mobileBarMode(mobileMode.confirmed):drakDisplayedMode(automatic,override);
+ useEffect(()=>{if(!mobile||modeBlocked)dispatchMode({type:"cancel"});},[mobile,modeBlocked]);
  useEffect(()=>{setOverride(null);if(combat)setPlacing(null);},[combat]);
  useEffect(()=>{if(dead||inventoryOpen)setPlacing(null);},[dead,inventoryOpen]);
  useEffect(()=>{
@@ -42,7 +48,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  function toggle(){setOverride(mode==="combat"?"exploration":"combat");setPlacing(null);}
  async function activate(i:number){
   const itemId=slots[i],action=drakQuickAction(itemId);
-  if(!itemId||!action||dead||inventoryOpen||pending.current)return;
+  if(!itemId||!action||dead||inventoryOpen||pending.current||(mobile&&mobileMode.draft!==null))return;
   const me=room.state.players.get(room.sessionId);if(!me||me.drakRestKind)return;
   const owned=(gear.bag[itemId]??0)>0;
   if(action.kind==="place"){if(!combat&&owned)setPlacing(v=>v===itemId?null:itemId);return;}
@@ -66,14 +72,19 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
    if(["INPUT","TEXTAREA","SELECT"].includes((e.target as HTMLElement)?.tagName)||inventoryOpen||e.repeat||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
-   if(e.code==="KeyB"){e.preventDefault();toggle();return;}
+   if(mobile&&mobileMode.draft!==null)return;
+   if(e.code==="KeyB"){if(!mobile){e.preventDefault();toggle();}return;}
    if(e.code==="Escape"&&placing){e.preventDefault();setPlacing(null);return;}
    const i=codes.indexOf(e.code);if(mode==="exploration"&&i>=0){e.preventDefault();void activate(i);}
   };
   window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
- },[mode,override,combat,inventoryOpen,slots,gear,dead,placing]);
+ },[mode,override,combat,inventoryOpen,slots,gear,dead,placing,mobile,mobileMode.draft]);
  return <>
-  <div className="drak-mode-switch"><strong>{mode==="exploration"?"Exploration":"Combat"}{override?" · Manual":""}</strong><button onClick={toggle}>Switch (B)</button>{override&&<button onClick={()=>setOverride(null)}>Auto</button>}</div>
+  {mobile?<MobileModePicker state={mobileMode} disabled={modeBlocked} onAction={action=>{
+    if(action.type!=="cancel"&&(modeBlocked||!mobile))return;
+    if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
+    dispatchMode(action);
+  }}/>:<div className="drak-mode-switch"><strong>{mode==="exploration"?"Exploration":"Combat"}{override?" · Manual":""}</strong><button onClick={toggle}>Switch (B)</button>{override&&<button onClick={()=>setOverride(null)}>Auto</button>}</div>}
   {mode==="combat"?<Hotbar room={room}/>:<>
    <div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
