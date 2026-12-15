@@ -14,16 +14,19 @@ export class DrakFieldLease {
  private stopped=false;
  private timer:ReturnType<typeof setInterval>|undefined;
  private renewing=false;
- get active(){return this.held&&!this.stopped;}
+ private deadline=0;
+ get active(){return this.held&&!this.stopped&&performance.now()<this.deadline;}
  async tryAcquire():Promise<boolean>{
   if(this.stopped)return false;
+  const start=performance.now();
   const rows=await prisma.$queryRaw<{holder:string}[]> `INSERT INTO "DrakFieldLease" ("id","holder","expiresAt")
    VALUES (${FIELD},${this.holder},clock_timestamp()+(${DRAK_FIELD_LEASE_MS}::double precision*interval '1 millisecond'))
    ON CONFLICT ("id") DO UPDATE SET "holder"=EXCLUDED."holder","expiresAt"=EXCLUDED."expiresAt"
    WHERE "DrakFieldLease"."expiresAt"<=clock_timestamp()
    RETURNING "holder"`;
   this.held=rows.length===1&&rows[0].holder===this.holder;
-  return this.held;
+  this.deadline=start+DRAK_FIELD_LEASE_MS;
+  return this.active;
  }
  async acquire(onLost:()=>void):Promise<void>{
   const until=Date.now()+DRAK_FIELD_LEASE_MS+2000;
@@ -34,14 +37,17 @@ export class DrakFieldLease {
   this.timer=setInterval(()=>{void this.heartbeat(onLost);},2000);this.timer.unref?.();
  }
  private async heartbeat(onLost:()=>void){
-  if(!this.active||this.renewing)return;
+  if(!this.held||this.stopped||this.renewing)return;
   this.renewing=true;
+  const start=performance.now();
   try{
+   if(!this.active)throw new DrakFieldLeaseLost("local lease deadline expired");
    const rows=await prisma.$queryRaw<{holder:string}[]> `UPDATE "DrakFieldLease"
      SET "expiresAt"=clock_timestamp()+(${DRAK_FIELD_LEASE_MS}::double precision*interval '1 millisecond')
      WHERE "id"=${FIELD} AND "holder"=${this.holder} AND "expiresAt">clock_timestamp() RETURNING "holder"`;
    if(rows.length!==1)throw new DrakFieldLeaseLost("field lease expired");
-  }catch(e){if(this.active){this.held=false;clearInterval(this.timer);console.error("[Drak field] lease lost",e);onLost();}}
+   this.deadline=start+DRAK_FIELD_LEASE_MS;
+  }catch(e){if(this.held&&!this.stopped){this.held=false;clearInterval(this.timer);console.error("[Drak field] lease lost",e);onLost();}}
   finally{this.renewing=false;}
  }
  async fence(tx:Prisma.TransactionClient):Promise<void>{

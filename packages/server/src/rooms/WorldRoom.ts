@@ -696,7 +696,8 @@ export class WorldRoom extends Room<WorldState> {
         sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data),
         engaged:(p,m)=>this.recordEngagement(p,m),
         tamingLocked:m=>this.drakTaming.isLocked(m),
-        beforeCreatureDamage:(m,hp,apply)=>this.drakTaming.persistDamage(m,hp,m.maxHp,()=>{this.projectWolf(m);apply();}),
+        durableCreature:m=>this.drakTaming.hasDurableState(m),
+        beforeCreatureDamage:(m,hp,apply,reject)=>this.drakTaming.persistDamage(m,hp,m.maxHp,()=>{this.projectWolf(m);apply();},reject),
         respawnCreature:(m,home)=>{
           if(this.state.mapId!=="field"||!(m.kind==="chicken"||m.kind==="wolf"))return false;
           if(this.state.monsters.get(m.id)!==m)return true;
@@ -864,8 +865,10 @@ export class WorldRoom extends Room<WorldState> {
       const restoredHomes=new Set<string>();
       if(mapId==="field"){
         // Restore before simulation and prune only after the active IDs are known.
-        for(const record of await this.drakTaming.loadActive()){
+        try{for(const record of await this.drakTaming.loadActive()){
           const r=record.row;
+          const home=r.kind+":"+r.homeX+":"+r.homeZ;
+          if(restoredHomes.has(home)&&MAPS[mapId].spawns.some(sp=>sp.kind===r.kind&&sp.x===r.homeX&&sp.z===r.homeZ))throw Error("Conflicting authored taming claims at "+home);
           this.spawnSvc.spawnMonster(r.kind as MonsterKind,r.homeX,r.homeZ,r.id);
           const m=this.state.monsters.get(r.id);
           if(!m)throw Error("Cannot restore durable creature "+r.id);
@@ -873,10 +876,9 @@ export class WorldRoom extends Room<WorldState> {
           this.drakTaming.restore(m,record);this.projectWolf(m);
           restoredHomes.add(r.kind+":"+r.homeX+":"+r.homeZ);
         }
-      }
-      if(mapId==="field"){
         await this.drakTaming.cleanup(new Set(this.state.monsters.keys()));
         this.tamingCleanupAt=Date.now();
+        }catch(e){await this.fieldLease.close();throw e;}
       }
       for (const sp of MAPS[mapId].spawns) if(!restoredHomes.has(sp.kind+":"+sp.x+":"+sp.z))this.spawnMonster(sp.kind, sp.x, sp.z);
       // Treasure chests — 2 per cave on the field map.

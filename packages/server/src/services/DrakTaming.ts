@@ -67,8 +67,7 @@ export class DrakTamingService {
   if(!this.lease)throw new Error("cleanup requires field lease");
   return prisma.$transaction(async tx=>{
    await this.lease!.fence(tx);
-   const rows=await tx.drakTamingSpawn.findMany({where:{updatedAt:{lt:new Date(this.now()-DRAK_TAMING_RETENTION_MS)}},select:{id:true,version:true},orderBy:{updatedAt:"asc"},take:500});
-   const retired=rows.filter(r=>!liveIds.has(r.id));
+   const retired=await tx.drakTamingSpawn.findMany({where:{id:{notIn:[...liveIds]},updatedAt:{lt:new Date(this.now()-DRAK_TAMING_RETENTION_MS)}},select:{id:true,version:true},orderBy:{updatedAt:"asc"},take:500});
    if(!retired.length)return 0;
    const result=await tx.drakTamingSpawn.deleteMany({where:{OR:retired.map(r=>({id:r.id,version:r.version}))}});
    return result.count;
@@ -117,12 +116,13 @@ export class DrakTamingService {
   * lives commit the post-damage HP/claim first, then publish HP and rewards.
   * A DB failure leaves the live HP unchanged; quarantine ambiguous outcomes
   * until room reload, rather than allowing a second conflicting write. */
- persistDamage(token:object,nextHp:number,maxHp:number,apply:()=>void):boolean{
+ hasDurableState(token:object):boolean{return this.spawns.get(token)?.version!=null;}
+ persistDamage(token:object,nextHp:number,maxHp:number,apply:()=>void,reject:()=>void=()=>{}):boolean{
   const s=this.spawns.get(token);
   if(!s||s.version===null)return false;
-  if(this.isLocked(token)||s.consumed)return true;
+  if(this.isLocked(token)||s.consumed){reject();return true;}
   const location=this.locate?.(token)??s.location;
-  if(!Number.isInteger(nextHp)||nextHp<0||nextHp>=location.hp)return false;
+  if(!Number.isInteger(nextHp)||nextHp<0||nextHp>=location.hp){reject();return true;}
   const dead=nextHp===0;
   const share=Math.min(1,(location.hp-nextHp)/Math.max(1,maxHp));
   const wolf=dead?null:s.wolf?hurtDrakWolfAttempt(s.wolf,this.now(),share)?.attempt??null:null;
@@ -134,8 +134,8 @@ export class DrakTamingService {
     this.adopt(s,write,attempts,dead);
     // Apply synchronously while holding the local spawn lock. No other
     // command may observe a successful hit before its durable invalidation.
-    if(!this.lease||this.lease.active)apply();
-   }catch(e){s.blocked=true;console.error("[Drak taming] damage commit failed",s.id,e);}
+    if(!this.lease||this.lease.active)apply();else reject();
+   }catch(e){s.blocked=true;console.error("[Drak taming] damage commit failed",s.id,e);reject();}
    finally{this.unlock(s);}
   })();
   return true;

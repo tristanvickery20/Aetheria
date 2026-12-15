@@ -240,5 +240,5 @@ model DrakTamingSpawn {
 model DrakFieldLease {
   id String @id
   holder String
-  expiresAt DateTime
+  expiresAt DateTime @db.Timestamptz(3)
 }

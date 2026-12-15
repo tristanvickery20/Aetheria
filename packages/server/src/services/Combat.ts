@@ -67,7 +67,8 @@ export class Combat {
       engaged?:(p:Player,m:Monster)=>void;
       rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
       tamingLocked?:(m:Monster)=>boolean;
-      beforeCreatureDamage?:(m:Monster,nextHp:number,apply:()=>void)=>boolean;
+      durableCreature?:(m:Monster)=>boolean;
+      beforeCreatureDamage?:(m:Monster,nextHp:number,apply:()=>void,reject:()=>void)=>boolean;
       respawnCreature?:(m:Monster,spawn:{x:number;z:number;kind:MonsterKind})=>boolean;
     }
   ) {}
@@ -202,7 +203,7 @@ export class Combat {
     const fighter=attacker&&this.callbacks.fighterContext?.(attacker);
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(sid,data);
     const creature=target&&drakCreature(target.kind);
-    if(!attacker||!target||!creature||!fighter||attacker.dead||attacker.hp<=0||target.dead||target.hp<=0||attacker.drakRestKind)return null;
+    if(!attacker||!target||!creature||!fighter||attacker.dead||attacker.hp<=0||target.dead||target.hp<=0||attacker.drakRestKind||this.callbacks.tamingLocked?.(target))return null;
     if(fighter.gear.revision!==gear.revision||!fighterWeaponRange(gear).ranged)return null;
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return null;}
     const distance=Math.hypot(target.pos.x-attacker.pos.x,target.pos.z-attacker.pos.z);
@@ -233,18 +234,30 @@ export class Combat {
       // shooter disconnects before the asynchronous database write returns.
       if(this.state.players.get(sid)!==attacker||attacker.dead||attacker.hp<=0||this.state.monsters.get(targetId)!==target||target.dead||target.hp<=0)return false;
       this.callbacks.engaged?.(attacker,target);
-      const rolls=[];
-      for(const result of planned){
-        if(target.dead||target.hp<=0)break;
-        this.callbacks.broadcast("drakProjectile",{from:origin,to:destination,bolt:gear.slots.main_hand==="light_crossbow"});
-        const damage=Math.min(result.damage,target.hp);
-        if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
-        else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
-        rolls.push({...result,damage});
-      }
-      if(rolls.length)feedback({kind:"attack",...rolls[rolls.length-1],rolls,surge,ac:creature.ac,targetHp:target.hp,remainingMs:surge?Math.max(0,DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0))):DRAK_BASIC_ATTACK_MS,weapon:gear.slots.main_hand,ammoSpent:planned.length});
+      this.applyDrakRolls(attacker,target,planned,rolls=>{
+        if(rolls.length)feedback({kind:"attack",...rolls[rolls.length-1],rolls,surge,ac:creature.ac,targetHp:target.hp,remainingMs:surge?Math.max(0,DRAK_BASIC_ATTACK_MS-(Date.now()-(this.lastAttack.get(sid)??0))):DRAK_BASIC_ATTACK_MS,weapon:gear.slots.main_hand,ammoSpent:planned.length});
+      },()=>feedback({reason:"unavailable"}),()=>this.callbacks.broadcast("drakProjectile",{from:origin,to:destination,bolt:gear.slots.main_hand==="light_crossbow"}));
       return true;
     }};
+  }
+
+  /** Apply one action's durable hits together, preserving the individual D20
+   * rolls but publishing their total only after the HP/claim commit. Ordinary
+   * creatures keep their existing synchronous per-hit path. */
+  private applyDrakRolls(attacker:Player,target:Monster,planned:NonNullable<ReturnType<typeof resolveFighterWeapon>>[],notify:(rolls:NonNullable<ReturnType<typeof resolveFighterWeapon>>[])=>void,reject:()=>void,projectile:()=>void=()=>{}){
+    const rolls:NonNullable<ReturnType<typeof resolveFighterWeapon>>[]=[];
+    let hp=target.hp,total=0;
+    const durable=this.callbacks.durableCreature?.(target)===true;
+    for(const result of planned){
+      if(hp<=0)break;
+      projectile();
+      const damage=Math.min(result.damage,hp);
+      if(result.hit){hp-=damage;total+=damage;if(!durable)this.dealDamageToMonster(target,attacker,damage,result.critical);}
+      else if(!durable)this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});
+      rolls.push({...result,damage});
+    }
+    if(durable&&total>0)this.dealDamageToMonster(target,attacker,total,rolls.some(r=>r.critical),false,ok=>ok?notify(rolls):reject());
+    else{if(durable&&rolls.length)this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});notify(rolls);}
   }
 
   /** Plan a Wizard spell against the actual room Monster. The caller must
@@ -254,7 +267,7 @@ export class Combat {
   prepareWizardAttack(sid:string,targetId:string,profile:WizardProfileV1,gear:GearStateV1,command:SpellCast,rng:RandomSource=Math.random){
     const p=this.state.players.get(sid),target=this.state.monsters.get(targetId);
     const creature=target&&drakCreature(target.kind);
-    if(!p||p.job!=="wizard"||!target||!creature||target.dead||target.hp<=0)return {ok:false as const,reason:"invalid_target"};
+    if(!p||p.job!=="wizard"||!target||!creature||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return {ok:false as const,reason:"invalid_target"};
     const now=Date.now(),distance=Math.hypot(p.pos.x-target.pos.x,p.pos.z-target.pos.z);
     // Neutral provisional DEX saves until creature ability-score profiles are
     // authored; do not repurpose the monster's weapon attack bonus as a save.
@@ -278,9 +291,9 @@ export class Combat {
       // Visual cue only after durable cast commit. Reuse the existing
       // projectile pool and cast-pulse path, not another simulation.
       this.callbacks.broadcast("drakProjectile",{from:{x:p.pos.x,z:p.pos.z},to:{x:target.pos.x,z:target.pos.z},casterId:sid,spellId:plan.spellId});
-      if(damage>0)this.dealDamageToMonster(target,p,damage,!!plan.roll?.critical,true);
-      else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid,spell:true});
-      this.callbacks.sendCombatFeedback?.(sid,{kind:"spell",spellId:plan.spellId,damage,targetHp:target.hp,roll:plan.roll,remainingMs:DRAK_BASIC_ATTACK_MS});
+      const notify=(ok:boolean)=>this.callbacks.sendCombatFeedback?.(sid,ok?{kind:"spell",spellId:plan.spellId,damage,targetHp:target.hp,roll:plan.roll,remainingMs:DRAK_BASIC_ATTACK_MS}:{reason:"unavailable"});
+      if(damage>0)this.dealDamageToMonster(target,p,damage,!!plan.roll?.critical,true,notify);
+      else{this.callbacks.broadcast("damage",{targetId,amount:0,from:sid,spell:true});notify(true);}
       return true;
     }};
   }
@@ -292,7 +305,7 @@ export class Combat {
     const fighter=p&&this.callbacks.fighterContext?.(p);
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(sid,data);
     const creature=target&&drakCreature(target.kind);
-    if(!p||!target||!fighter||!creature||p.dead||p.hp<=0||p.drakRestKind||target.dead||target.hp<=0)return false;
+    if(!p||!target||!fighter||!creature||p.dead||p.hp<=0||p.drakRestKind||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return false;
     if(this.isStunned(p)){feedback({reason:"stunned"});return false;}
     if(!canTwoWeaponAttack(fighter.gear)){feedback({reason:"offhand_equipment"});return false;}
     const now=Date.now(),window=this.offHandWindows.get(p);
@@ -304,9 +317,9 @@ export class Combat {
     this.callbacks.engaged?.(p,target);
     this.offHandWindows.delete(p);p.drakOffHandUntil=0;p.drakBonusReadyAt=now+DRAK_BASIC_ATTACK_MS;
     const damage=Math.min(roll.damage,target.hp);
-    if(roll.hit)this.dealDamageToMonster(target,p,damage,roll.critical);
-    else this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});
-    feedback({kind:"attack",...roll,damage,offHand:true,ac:creature.ac,targetHp:target.hp,weapon:fighter.gear.slots.off_hand});
+    const notify=(ok:boolean)=>feedback(ok?{kind:"attack",...roll,damage,offHand:true,ac:creature.ac,targetHp:target.hp,weapon:fighter.gear.slots.off_hand}:{reason:"unavailable"});
+    if(roll.hit)this.dealDamageToMonster(target,p,damage,roll.critical,false,notify);
+    else{this.callbacks.broadcast("damage",{targetId,amount:0,from:sid});notify(true);}
     return true;
   }
 
@@ -337,7 +350,7 @@ export class Combat {
   private handleFighterCreatureAttack(attacker:Player,target:Monster,fighter:{profile:FighterProfileV1;gear:GearStateV1},surge=false):boolean{
     const feedback=(data:Record<string,unknown>)=>this.callbacks.sendCombatFeedback?.(attacker.id,data);
     const creature=drakCreature(target.kind);
-    if(!creature||attacker.hp<=0||target.dead||target.hp<=0)return false;
+    if(!creature||attacker.hp<=0||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return false;
     if(this.isStunned(attacker)){feedback({reason:"stunned"});return false;}
     // Ranged migrated creature attacks must pass through the room's persisted ammo gate.
     if(fighterWeaponRange(fighter.gear).ranged){feedback({reason:"ammo_unavailable"});return false;}
@@ -359,19 +372,18 @@ export class Combat {
     }
     this.callbacks.engaged?.(attacker,target);
     const count=fighterWeaponAttacksPerAction(fighter.profile.level,fighter.gear);
-    const rolls=[];
-    for(let i=0;i<count&&!target.dead&&target.hp>0;i++){
-      const result=resolveFighterWeapon(fighter.profile,fighter.gear,creature,distance,Math.random);
-      if(!result)break;
-      const damage=Math.min(result.damage,target.hp);
-      if(result.hit)this.dealDamageToMonster(target,attacker,damage,result.critical);
-      else this.callbacks.broadcast("damage",{targetId:target.id,amount:0,from:attacker.id});
-      rolls.push({...result,damage});
+    const planned:NonNullable<ReturnType<typeof resolveFighterWeapon>>[]=[];
+    let hp=target.hp;
+    for(let i=0;i<count&&hp>0;i++){
+      const roll=resolveFighterWeapon(fighter.profile,fighter.gear,creature,distance,Math.random);
+      if(!roll)break;
+      planned.push(roll);if(roll.hit)hp-=roll.damage;
     }
-    if(rolls.length){
+    this.applyDrakRolls(attacker,target,planned,rolls=>{
+      if(!rolls.length)return;
       const last=rolls[rolls.length-1];
       feedback({kind:"attack",...last,rolls,surge,ac:creature.ac,targetHp:target.hp,remainingMs:surge?remaining:DRAK_BASIC_ATTACK_MS,weapon:fighter.gear.slots.main_hand??null});
-    }
+    },()=>feedback({reason:"unavailable"}));
     return true;
   }
 
@@ -436,11 +448,11 @@ export class Combat {
     }
   }
 
-  dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false) {
-    if(target.id.startsWith("rn1:")||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return;
+  dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false,done:(ok:boolean)=>void=()=>{}) {
+    if(target.id.startsWith("rn1:")||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target)){done(false);return;}
     const hp=Math.max(0,target.hp-dmg);
-    const apply=()=>this.applyMonsterDamage(target,attacker,dmg,crit,spell,hp);
-    if(hp<target.hp&&this.callbacks.beforeCreatureDamage?.(target,hp,apply))return;
+    const apply=()=>{this.applyMonsterDamage(target,attacker,dmg,crit,spell,hp);done(true);};
+    if(hp<target.hp&&this.callbacks.beforeCreatureDamage?.(target,hp,apply,()=>done(false)))return;
     apply();
   }
 
@@ -594,7 +606,7 @@ export class Combat {
             this.respawnTimers.set(monsterId2, t2);
           }
           };
-          if(hp<m.hp&&this.callbacks.beforeCreatureDamage?.(m,hp,apply))break;
+          if(hp<m.hp&&this.callbacks.beforeCreatureDamage?.(m,hp,apply,()=>{}))break;
           apply();
           if(m.dead)break;
         }
