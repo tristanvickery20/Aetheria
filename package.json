@@ -12,7 +12,8 @@
     "test:harness": "pnpm --filter @game/server exec tsx ../../tools/harness-runner.ts",
     "loadtest": "k6 run tools/k6/loadtest-room.js",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "postinstall": "bash scripts/drak-infra05-redis.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
