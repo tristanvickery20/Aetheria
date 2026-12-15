@@ -1,4 +1,4 @@
-name: CORE-02B stable dialog full browser matrix
+name: CORE-02B 667px renderer comparison
 on:
   push:
     branches: ['drak/core-02b-browser-recheck']
@@ -14,17 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {revision: baseline, suite: desktop}
-          - {revision: candidate, suite: desktop}
-          - {revision: candidate, suite: chromium-0}
-          - {revision: candidate, suite: chromium-1}
-          - {revision: candidate, suite: chromium-2}
-          - {revision: candidate, suite: webkit-single-0}
+          - {revision: baseline, suite: webkit-single-1}
           - {revision: candidate, suite: webkit-single-1}
-          - {revision: candidate, suite: webkit-single-2}
-          - {revision: candidate, suite: webkit-single-3}
-          - {revision: candidate, suite: webkit-single-4}
-          - {revision: candidate, suite: webkit-single-5}
     services:
       postgres:
         image: postgres:16-alpine
@@ -60,7 +51,11 @@ jobs:
           fetch-depth: 0
       - name: Pin application revision and preserve independent harness
         run: |
-          cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
+          if [ "$QA_REV" = baseline ]; then
+            git show 3035977f83f4abfa1ae02916f399809cdff3654e:tools/qa/core02a-browser.mjs > "$RUNNER_TEMP/core02a-browser.mjs"
+          else
+            cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
+          fi
           if [ "$QA_REV" = candidate ]; then
             git checkout --detach 4e09e3a55aa1494e1f6e95daa77f8c0c15ddc159
             test "$(git rev-parse HEAD)" = 4e09e3a55aa1494e1f6e95daa77f8c0c15ddc159
@@ -115,6 +110,9 @@ jobs:
           curl -fsS http://127.0.0.1:2567/health
           curl -fsS http://127.0.0.1:5173 >/dev/null
           export QA_BROWSER_PACKAGE="$RUNNER_TEMP/qa-browser/package.json"
+          # The accepted CORE-02A harness calls its mobile layout target candidate.
+          # Application revision was already pinned and verified above.
+          export QA_REV=candidate
           free -m
           cat /sys/fs/cgroup/memory.events || true
           set +e
