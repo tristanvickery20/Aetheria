@@ -58,8 +58,8 @@ jobs:
         run: |
           cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
           if [ "$QA_REV" = candidate ]; then
-            git checkout --detach aa240ec219ae8627bfec8f87d5ef9efe769093e8
-            test "$(git rev-parse HEAD)" = aa240ec219ae8627bfec8f87d5ef9efe769093e8
+            git checkout --detach 1f4df6e168ac2eb4b1655e9db366a3624a15e777
+            test "$(git rev-parse HEAD)" = 1f4df6e168ac2eb4b1655e9db366a3624a15e777
           elif [ "$QA_REV" = previous ]; then
             git checkout --detach 8f830e15e7e868a97768c7a1007605aa83495098
             test "$(git rev-parse HEAD)" = 8f830e15e7e868a97768c7a1007605aa83495098
