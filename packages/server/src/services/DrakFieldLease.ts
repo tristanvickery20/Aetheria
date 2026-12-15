@@ -5,6 +5,15 @@ import {prisma} from "../db.js";
 export const DRAK_FIELD_LEASE_MS=8000;
 export const DRAK_TAMING_RETENTION_MS=24*60*60*1000;
 const FIELD="field";
+/** Before listening after a process crash, give its last database-clock
+ * lease one bounded expiry window. Do not make a client matchmaker request
+ * wait longer than its five-second HTTP deadline. A healthy other holder
+ * may renew meanwhile; acquisition still fails closed, never steals it. */
+export async function waitForFieldStartup():Promise<void>{
+ const rows=await prisma.$queryRaw<{remaining:number}[]> `SELECT GREATEST(0,EXTRACT(EPOCH FROM ("expiresAt"-clock_timestamp()))*1000)::double precision AS remaining FROM "DrakFieldLease" WHERE "id"=${FIELD}`;
+ const remaining=rows[0]?.remaining??0;
+ if(remaining>0)await new Promise(resolve=>setTimeout(resolve,Math.min(DRAK_FIELD_LEASE_MS,Math.ceil(remaining))+100));
+}
 export class DrakFieldLeaseLost extends Error {}
 /** Single durable field world. Database time and row locking fence stale rooms
  * across processes; no process-local mutex or Redis availability assumption. */
@@ -29,7 +38,9 @@ export class DrakFieldLease {
   return this.active;
  }
  async acquire(onLost:()=>void):Promise<void>{
-  const until=Date.now()+DRAK_FIELD_LEASE_MS+2000;
+  // Room disposal can briefly overlap a new join. Keep this below the
+  // matchmaker HTTP timeout; the startup wait handles crash recovery.
+  const until=Date.now()+1500;
   while(!await this.tryAcquire()){
    if(this.stopped||Date.now()>=until)throw new DrakFieldLeaseLost("field already active");
    await new Promise(resolve=>setTimeout(resolve,250));

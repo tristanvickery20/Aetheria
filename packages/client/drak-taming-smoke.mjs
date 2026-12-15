@@ -31,7 +31,7 @@ async function startServer(){
  await waitFor("new server health",async()=>{
   if(server.exitCode!==null||server.signalCode!==null)throw Error("server exited during startup");
   try{return (await fetch(HTTP+"/health",{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}
- },15000);
+ },20000);
 }
 async function stopServer(){
  const p=server;server=null;

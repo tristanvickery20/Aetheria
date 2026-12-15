@@ -15,6 +15,7 @@ import { getTop } from "./leaderboard.js";
 import { WorldRoom } from "./rooms/WorldRoom.js";
 import { DrakTrialRoom,DrakPracticeRoom } from "./rooms/DrakTrialRoom.js";
 import { prisma } from "./db.js";
+import {waitForFieldStartup} from "./services/DrakFieldLease.js";
 import { auditService } from "./services/AuditService.js";
 import * as Sentry from "@sentry/node";
 
@@ -359,6 +360,9 @@ process.on("uncaughtException", (err) => {
 });
 
 const PORT = Number(process.env.PORT) || 2567;
+// Hold readiness during a previous crashed field lease's bounded expiry.
+// A database outage still fails closed at actual room creation.
+await waitForFieldStartup().catch(err=>logger.error("drak.field.startupLeaseCheck",{err:String(err)}));
 gameServer.listen(PORT).then(() => {
   logger.info("server.listening", { port: PORT, nodeEnv: process.env.NODE_ENV ?? "development", pid: process.pid });
 });
