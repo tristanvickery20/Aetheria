@@ -16,6 +16,8 @@ export class CombatService {
       sendToSid?: (sid: string, type: string, data: any) => void;
       fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
       wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
+      tamingSettled?:(m:Monster)=>boolean;
+      tamingLocked?:(m:Monster)=>boolean;
       /** Room clock so respawn timeouts pause correctly with simulationInterval. */
       clock?: { setTimeout: (cb: () => void, ms: number) => any };
     }
@@ -87,6 +89,7 @@ export class CombatService {
 
     for (const [, m] of this.state.monsters) {
       if (m.dead) continue;
+      if(m.drakSubdued||this.callbacks.tamingLocked?.(m)){m.targetId="";continue;}
       const cfg = (MONSTERS as any)[m.kind];
       if (!cfg || cfg.aggroRange === 0) continue;
       const def = MONSTERS[m.kind as MonsterKind];
@@ -110,6 +113,8 @@ export class CombatService {
           m.pos.x += (dx / d) * speed * 1.4 * dt;
           m.pos.z += (dz / d) * speed * 1.4 * dt;
         } else {
+          // A feeding creature settles while digesting; damage/flee remains live.
+          if(this.callbacks.tamingSettled?.(m))continue;
           const key = "wander:" + m.id;
           const nextAt = this.lastAttack.get(key as any) ?? 0;
           if (now >= nextAt) {

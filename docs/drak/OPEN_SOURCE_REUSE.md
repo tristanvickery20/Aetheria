@@ -97,3 +97,7 @@ Inspected pinned JGengine core economy/techTree.ts and game/unlocks.ts at 9fac6f
 
 ### R5A placement donor selection
 Re-inspected JGengine core placement/buildSockets.ts and tests at 9fac6f418af35cafea82685d5e8a794d53c2332f and Island Survival src/building/placement.ts at 9140b5b94f60b5f67da58cf546850b24e65bff69. Chose JGengine named-edge/opposite-face pattern for shared pure Drak geometry, with integer canonical edge slots and one-storey support rather than importing entire generic catalog. Existing Apache-2.0 license/NOTICE retained; marked modified module. Island Survival pointer-lock/local action bus/Three controller rejected for current touch/server-authoritative scope; later placement ghost and height-aware surfaces worth evaluation. Donor tests inspected, not run. No donor assets or runtime engine imported.
+
+
+### INT-01 promotion gate
+See [file-level donor license and reconciliation audit](INT_01_DONOR_LICENSE_RECONCILIATION.md). The prior donor branch game-local ports are not approved for promotion; native two-species P9 rules replace their use in the isolated candidate. Do not merge unrelated staged donor modules. Retain core Apache-2.0 notices.

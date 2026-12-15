@@ -61,6 +61,7 @@ import {commitWizardCast} from "../services/DrakWizardCasting.js";
 import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGathering.js";
 import {commitDrakCraft} from "../services/DrakCrafting.js";
 import {commitDrakFood} from "../services/DrakFood.js";
+import {DrakTamingService} from "../services/DrakTaming.js";
 import {planDrakDrawWeapon,drakPendingPreferredWeapon} from "@game/shared";
 import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
@@ -235,7 +236,7 @@ export class WorldRoom extends Room<WorldState> {
   private pendingPreferredWeapon=new WeakMap<Player,NonNullable<GearStateV1["preferredWeapon"]>>();
   private rememberPendingWeapon(p:Player,gear:GearStateV1){const id=drakPendingPreferredWeapon(gear);if(id)this.pendingPreferredWeapon.set(p,id);else this.pendingPreferredWeapon.delete(p);}
   private recordEngagement(p:Player,m:Monster){
-    if(!p.drakRulesLevel||p.dead||m.dead||m.hp<=0||!drakCreature(m.kind)||isDrakResourceKind(m.kind))return;
+    if(!p.drakRulesLevel||p.dead||m.dead||m.hp<=0||m.drakSubdued||!drakCreature(m.kind)||isDrakResourceKind(m.kind))return;
     let targets=this.hostileEngagement.get(p);if(!targets){targets=new Set();this.hostileEngagement.set(p,targets);}targets.add(m.id);
     if(!p.drakInCombat){p.drakInCombat=true;if(this.pendingPreferredWeapon.has(p))void this.drawCombatWeapon(p);}
   }
@@ -259,17 +260,79 @@ export class WorldRoom extends Room<WorldState> {
   }
   private refreshDrakCombat(){
     for(const m of this.state.monsters.values()){
-      if(!m.dead&&m.hp>0&&m.targetId&&drakCreature(m.kind)&&!isDrakResourceKind(m.kind)){
+      if(!m.dead&&m.hp>0&&!m.drakSubdued&&m.targetId&&drakCreature(m.kind)&&!isDrakResourceKind(m.kind)){
         const p=this.state.players.get(m.targetId);if(p)this.recordEngagement(p,m);
       }
     }
     for(const p of this.state.players.values()){
       if(!p.drakRulesLevel)continue;
       const targets=this.hostileEngagement.get(p);
-      if(targets)for(const id of targets){const m=this.state.monsters.get(id);if(!m||m.dead||m.hp<=0||Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>24)targets.delete(id);}
+      if(targets)for(const id of targets){const m=this.state.monsters.get(id);if(!m||m.dead||m.hp<=0||m.drakSubdued||Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>24)targets.delete(id);}
       if((p.dead||p.hp<=0||!targets?.size)&&p.drakInCombat)p.drakInCombat=false;
       if(p.dead)targets?.clear();
     }
+  }
+  private drakTaming=new DrakTamingService();
+  private projectWolf(m:Monster){
+    if(m.kind!=="wolf")return;
+    const state=this.drakTaming.wolfState(m);
+    m.drakSubdued=state?.subdued??false;
+    m.drakTorpor=state?Math.round(100*state.torpor/state.maxTorpor):0;
+    m.drakTameProgress=state?Math.round(100*state.progress):0;
+    if(m.drakSubdued)m.targetId="";
+  }
+  private performDrakSubdue(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
+    const id=input&&typeof input==="object"&&"monsterId" in input?input.monsterId:null;
+    const fail=(reason:string)=>{client.send("drakSubdueResult",{ok:false,monsterId:typeof id==="string"?id:"",reason});client.send("system",{text:"Subdue: "+reason.replaceAll("_"," ")});};
+    if(!p||!cid||typeof id!=="string"||!id||id.length>80||this.state.mapId!=="field"||!this.fighterContext(p)||p.dead||p.hp<=0||p.drakRestKind||p.mounted||p.flying||this.wizardDeparting.has(p))return fail("unavailable");
+    const m=this.state.monsters.get(id);
+    if(!m||m.kind!=="wolf"||m.dead||m.hp<=0||m.drakSubdued)return fail("ineligible");
+    if(!this.checkRateLimit(sid,"drak-subdue",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid)||this.drawingWeapon.has(p)||this.drakTaming.isLocked(m))return fail("busy");
+    if(Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>2.5||!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,m.pos.x,m.pos.z))return fail("range");
+    if(!p.drakInCombat&&this.pendingPreferredWeapon.has(p)){this.recordEngagement(p,m);return fail("draw_weapon");}
+    const result=this.combatSvc.handleWolfStrike(sid,id,damage=>this.drakTaming.strike(m,{id:cid,alive:true,x:p.pos.x,z:p.pos.z},{id,kind:m.kind,alive:true,x:m.pos.x,z:m.pos.z},damage));
+    if(!result.ok)return fail(result.reason);
+    this.projectWolf(m);this.refreshDrakCombat();
+    client.send("drakSubdueResult",{...result,monsterId:id});
+    client.send("system",{text:result.subdued?"Wolf unconscious. Feed raw meat before it wakes.":result.hit?"Wolf torpor: "+m.drakTorpor+"%.":"Subdue strike missed."});
+  }
+  private async performDrakFeed(client:Client,input:unknown){
+    const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),uid=this.playerUserId.get(sid);
+    const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
+    const targetId=cmd?.monsterId,revision=cmd?.gearRevision;
+    const fail=(reason:string)=>{client.send("drakTameResult",{ok:false,monsterId:typeof targetId==="string"?targetId:"",reason});client.send("system",{text:"Taming: "+(({busy:"Creature or character is busy.",digesting:"Wait for the creature to digest its food.",food:"You need suitable raw food.",awake:"The wolf is awake.",full:"Your pet roster is full.",range:"Move closer.",stale:"Inventory changed; try again.",consumed:"This animal has already been tamed."} as Record<string,string>)[reason]||"Unavailable.")});};
+    if(!p||!cid||!uid||typeof targetId!=="string"||targetId.length>80||typeof revision!=="number"||!Number.isSafeInteger(revision))return fail("invalid");
+    const animal=this.state.monsters.get(targetId);
+    if(!animal||!["chicken","wolf"].includes(animal.kind))return fail("ineligible");
+    this.projectWolf(animal);
+    if(animal.kind==="wolf"&&!animal.drakSubdued)return fail("awake");
+    if(!this.checkRateLimit(sid,"drak-feed",2,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid)||this.drawingWeapon.has(p))return fail("busy");
+    const access=()=>this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&this.playerUserId.get(sid)===uid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.drakInCombat&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p))&&this.state.monsters.get(targetId)===animal&&!animal.dead&&animal.hp>0&&this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,animal.pos.x,animal.pos.z)
+      ?{actor:{id:cid,alive:true,x:p.pos.x,z:p.pos.z},target:{id:targetId,kind:animal.kind,alive:true,x:animal.pos.x,z:animal.pos.z}}:null;
+    if(!access())return fail("unavailable");
+    this.rangedPending.add(sid);
+    try{
+      await this.enqueueCharacterWrite(cid,async()=>{
+        const result=await this.drakTaming.feed(animal,{characterId:cid,userId:uid,targetId,expectedRevision:revision},access);
+        if(!result.ok)return fail(result.reason);
+        // All persistent effects already committed; never grant kill loot or XP.
+        p.petsJson=result.petsJson;
+        this.projectWolf(animal);
+        if(result.pet){
+          if(this.state.monsters.get(targetId)===animal){
+            this.combatSvc.cancelRespawn(targetId);
+            this.state.monsters.delete(targetId);
+            this.monsterSpawn.delete(targetId);this.lastAttack.delete(targetId);
+            for(const key of this.statusTickAcc.keys())if(key.startsWith(targetId+":")||key.endsWith(":"+targetId))this.statusTickAcc.delete(key);
+            for(const key of this.tameProgress.keys())if(key.endsWith(":"+targetId))this.tameProgress.delete(key);
+          }
+          client.send("system",{text:(animal.kind==="wolf"?"Wolf":"Chicken")+" tamed! Ownership saved in your pet roster."});
+        }else client.send("system",{text:(animal.kind==="wolf"?"Wolf":"Chicken")+" taming: "+Math.round(result.progress*100)+"%. Wait 5 seconds before feeding again."});
+        client.send("drakTameResult",{ok:true,monsterId:targetId,progress:result.progress,gearRevision:result.gear.revision,petId:result.pet?.id??null});
+      });
+    }catch(e){console.error("[Drak taming]",e);fail("unavailable");}
+    finally{this.rangedPending.delete(sid);}
   }
   private async performDrakFood(client:Client,input:unknown){
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
@@ -616,7 +679,10 @@ export class WorldRoom extends Room<WorldState> {
         wizardContext:p=>this.wizardContext(p),
         rangedLineOfSight:(a,b)=>this.collisionSvc.hasRangedLineOfSight(a.pos.x,a.pos.z,b.pos.x,b.pos.z),
         sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data),
-        engaged:(p,m)=>this.recordEngagement(p,m)
+        engaged:(p,m)=>this.recordEngagement(p,m),
+        tamingLocked:m=>this.drakTaming.isLocked(m),
+        onCreatureDeath:m=>{this.drakTaming.forget(m);this.projectWolf(m);},
+        onCreatureDamage:(m,share)=>{this.drakTaming.hurt(m,share);this.projectWolf(m);}
       }
     );
 
@@ -632,6 +698,8 @@ export class WorldRoom extends Room<WorldState> {
         clock: this.clock,
         fighterContext:p=>this.fighterContext(p),
         wizardContext:p=>this.wizardContext(p),
+        tamingSettled:m=>this.drakTaming.isReserved(m),
+        tamingLocked:m=>this.drakTaming.isLocked(m),
       }
     );
 
@@ -688,6 +756,7 @@ export class WorldRoom extends Room<WorldState> {
       {
         spawnGroundItem: (itemId, qty, x, z) => this.spawnGroundItem(itemId, qty, x, z),
         cancelRespawn: (monsterId) => this.combatSvc.cancelRespawn(monsterId),
+        keepMonster:m=>this.drakTaming.isLocked(m),
       }
     );
 
@@ -943,11 +1012,21 @@ export class WorldRoom extends Room<WorldState> {
       if (!payload) return;
       this.farmingSvc.handleHarvestPlant(client, payload.plantId);
     });
-    this.onMessage("feedAnimal", (client, msg: any) => this.farmingSvc.handleFeedAnimal(client, msg?.monsterId));
+    this.onMessage("drakSubdue",(client,msg:unknown)=>this.performDrakSubdue(client,msg));
+    this.onMessage("feedAnimal",(client,msg:unknown)=>{
+      const p=this.state.players.get(client.sessionId);
+      if(p?.drakRulesLevel){void this.performDrakFeed(client,msg);return;}
+      const id=msg&&typeof msg==="object"&&"monsterId" in msg?msg.monsterId:null;
+      if(typeof id!=="string")return;
+      const m=this.state.monsters.get(id);
+      if(m&&this.drakTaming.isReserved(m)){client.send("system",{text:"This creature is being tamed."});return;}
+      this.farmingSvc.handleFeedAnimal(client,id);
+    });
     this.onMessage("mount", (client) => this.handleMount(client));
     this.onMessage("setActivePet", (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Drak companion commands are not available yet."});return;}
       const petId = String(msg?.petId ?? "");
       let pets: any[] = [];
       try { pets = JSON.parse(p.petsJson || "[]"); } catch {}
@@ -1113,6 +1192,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("breedPets", (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Drak companion commands are not available yet."});return;}
       const a = String(msg?.aId ?? ""); const b = String(msg?.bId ?? "");
       if (!a || !b || a === b) return;
       let pets: any[] = [];
@@ -1140,6 +1220,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("releasePet", (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Drak companion commands are not available yet."});return;}
       const petId = String(msg?.petId ?? "");
       let pets: any[] = [];
       try { pets = JSON.parse(p.petsJson || "[]"); } catch {}
@@ -1159,6 +1240,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("evolvePet", (client, msg: any) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Drak companion commands are not available yet."});return;}
       const petId = String(msg?.petId ?? "");
       let pets: any[] = [];
       try { pets = JSON.parse(p.petsJson || "[]"); } catch {}
@@ -1542,6 +1624,7 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage("summon_companion", (client, msg: { companionId: string }) => {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      if(p.drakRulesLevel){client.send("system",{text:"Drak companion commands are not available yet."});return;}
       const kind = String(msg?.companionId ?? "") as CompanionKind;
       const def = (COMPANIONS as any)[kind];
       if (!def) { client.send("system", { text: "ไม่พบคู่หูนี้" }); return; }
@@ -1768,6 +1851,7 @@ export class WorldRoom extends Room<WorldState> {
     p.mounted = ((c as any).mounted ?? 0) === 1;
     p.petsJson = (c as any).petsJson ?? "[]";
     p.petRare = ((c as any).petRare ?? 0) === 1;
+    if(p.drakRulesLevel){p.petKind="";p.petRare=false;p.mounted=false;}
     p.decorationsJson = (c as any).decorationsJson ?? "[]";
     // mercy floor: returning players don't immediately starve. Min 40.
     if (!p.drakRulesLevel) {
@@ -2024,7 +2108,9 @@ export class WorldRoom extends Room<WorldState> {
         try{
           const profile=this.fighterProfiles.get(p)??this.wizardProfiles.get(p);
           if(!profile)throw Error("missing Drak profile");
-          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...withExtras,
+          // Drak pet ownership is persisted by the taming CAS, never by a stale room snapshot.
+          const {petsJson:_pets,petKind:_active,petRare:_rare,mounted:_mount,...drakExtras}=withExtras;
+          const gold=await saveDrakWalletSnapshot(cid,before-baseline,{...drakExtras,
             drakProfileJson:JSON.stringify(profile),level:profile.level,exp:p.exp,hp:p.hp,maxHp:p.maxHp,
             hunger:p.hunger,thirst:p.thirst,stamina:p.stamina,maxStamina:p.maxStamina,
             drakSecondWindSpent:p.drakSecondWindSpent,drakActionSurgeSpent:p.drakActionSurgeSpent,drakHitDiceSpent:p.drakHitDiceSpent,
@@ -2119,6 +2205,7 @@ export class WorldRoom extends Room<WorldState> {
     const target = this.state.players.get(targetId);
     if (attacker && target) return;
     const resource=this.state.monsters.get(targetId);
+    if(resource&&this.drakTaming.isLocked(resource))return;
     if(resource&&isDrakResourceKind(resource.kind)&&(resource.id.startsWith("rn1:")||attacker?.drakRulesLevel)){
       if(attacker?.drakRulesLevel)void this.performHarvest(attackerId,targetId);
       return; // no legacy damage/loot bypass on durable nodes
@@ -2275,6 +2362,7 @@ export class WorldRoom extends Room<WorldState> {
     const sid = client.sessionId;
     const p = this.state.players.get(sid);
     if (!p || p.dead) return;
+    if(p.drakRulesLevel){client.send("system",{text:"Drak riding is not available yet."});return;}
     if (!p.petKind) {
       client.send("system", { text: "ต้องมีสัตว์เลี้ยงก่อน" });
       return;
@@ -2474,7 +2562,7 @@ export class WorldRoom extends Room<WorldState> {
         this.broadcast("levelup", { playerId: r.id, level: r.level, name: r.name });
       }
       // Active pet shares XP at 30% rate
-      if (r.petKind) {
+      if (!r.drakRulesLevel&&r.petKind) {
         try {
           const pets = JSON.parse(r.petsJson || "[]") as Array<any>;
           const active = pets.find((p) => p.kind === r.petKind);
@@ -2509,6 +2597,7 @@ export class WorldRoom extends Room<WorldState> {
   dungeonState = new Map<string, { floor: number; cleared: boolean; rewardClaimed: boolean }>();
 
   enterDungeon(sid: string, floor: number) {
+    if(this.drakTaming.hasPending())return;
     const p = this.state.players.get(sid);
     if (!p) return;
     // Validate floor range
@@ -2788,6 +2877,8 @@ export class WorldRoom extends Room<WorldState> {
       this.monsterSpatialHash.update({ id: m.id, x: m.pos.x, z: m.pos.z, kind: m.kind, dead: false });
     }
 
+    // Project actual torpor before AI and combat-mode calculation.
+    for(const m of this.state.monsters.values())if(m.kind==="wolf")this.projectWolf(m);
     // Monster AI: passive wander/flee + hostile chase/attack
     this.combatService.tickMonsters(
       dt,

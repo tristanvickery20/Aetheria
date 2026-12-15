@@ -275,12 +275,12 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 
   // Detect nearby tame-able animal (within 2.5m)
   let nearAnimalId: string | null = null;
-  if (me && !me.petKind) {
+  if (me && !me.dead && (me.drakRulesLevel ? !me.drakInCombat : !me.petKind)) {
     let nd = 2.5;
     for (const [, m] of room.state.monsters) {
       if (m.dead) continue;
       const cfg = (MONSTERS as any)[m.kind];
-      if (cfg?.aggroRange !== -1) continue;
+      if(me.drakRulesLevel?!(m.kind==="chicken"||m.kind==="wolf"&&m.drakSubdued):cfg?.aggroRange!==-1)continue;
       const d = Math.hypot(m.pos.x - me.pos.x, m.pos.z - me.pos.z);
       if (d < nd) { nd = d; nearAnimalId = m.id; }
     }
@@ -339,7 +339,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
           onClick={potionDialog.open}
         />}
 
-        {me?.petKind && (
+        {me?.petKind && !me.drakRulesLevel && (
           <ActionBtn
             label={me.mounted ? "🚶" : "🐎"} name={me.mounted ? t('touch.dismount') : t('touch.mount')}
             hint={me.mounted ? t('touch.dismountHint') : t('touch.mountHint')}
@@ -347,11 +347,18 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
             onClick={() => room.send("mount", {})}
           />
         )}
+        {me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
+          <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={()=>room.send("drakSubdue",{monsterId:targetId})}/>
+        )}
         {nearAnimalId && (
           <ActionBtn
-            label="🌾" name={t('touch.feed')} hint={t('touch.feedHint')}
+            label={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"🍖":"🌾"} name={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"Feed meat":t('touch.feed')} hint={t('touch.feedHint')}
             size="sm" variant="bot-on"
-            onClick={() => room.send("feedAnimal", { monsterId: nearAnimalId })}
+            onClick={() => {
+              if(!me?.drakRulesLevel){room.send("feedAnimal",{monsterId:nearAnimalId});return;}
+              const s=useStore.getState(),gear=s.characters?.find(c=>c.id===s.characterId)?.drakGear;
+              if(gear)room.send("feedAnimal",{monsterId:nearAnimalId,gearRevision:gear.revision});
+            }}
           />
         )}
         {biomeSpellIcon && targetId && (

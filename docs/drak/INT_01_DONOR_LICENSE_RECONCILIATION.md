@@ -1,0 +1,51 @@
+# INT-01: donor license and taming reconciliation
+
+Base: hosted-preview `7e4d46e2c46cd51fbb3e05de2b59ce433af047dc`. Prior P9 candidate: `5342a076cf7234a9ff935306d616c9c7e17dd9e3` (Actions 49406134371 success; **not** a result for this revision). No deploy or merge authorized. P10 explicitly excluded.
+
+## License evidence and disposition
+
+Pinned JGengine `9fac6f418af35cafea82685d5e8a794d53c2332f` ([source](https://github.com/Noisemaker111/jgengine/tree/9fac6f418af35cafea82685d5e8a794d53c2332f)). The root LICENSE and NOTICE identify Apache-2.0 first-party code. LICENSING.md specifically names jgengine and @jgengine/* packages; packages/core/package.json explicitly declares Apache-2.0. The game-local @games/fernwild package does not declare a license; no games/fernwild/LICENSE was found at the pin. Its private publishing flag is not itself a copyright restriction. README broadly describes the repository as Apache-2.0, but the scope inconsistency and earlier game-code exclusion in OPEN_SOURCE_REUSE.md mean the game-specific grant cannot be established to the same standard as core. This is a conservative promotion gate, not a determination that the files are necessarily unlicensed. Do not treat local SPDX labels added by our prior port as upstream grants. No game-specific port or copied donor test is promoted in INT-01. Keep original branches untouched for provenance; do not distribute their unconfirmed code or merge their trees. Seek written maintainer clarification before any later use.
+
+File-level source inventory (prior candidate vendor/jgengine/*.ts; upstream prefix at pinned revision):
+
+| Local file | Original path | Coverage / disposition |
+|---|---|---|
+| breeding.ts | games/fernwild/src/engine-local/breeding/breeding.ts | Unconfirmed game-local; excluded |
+| companion.ts | games/fernwild/src/engine-local/scene/companion.ts | Unconfirmed game-local; excluded |
+| doseTable.ts | games/fernwild/src/engine-local/stats/doseTable.ts | Unconfirmed game-local; excluded |
+| inheritance.ts | games/fernwild/src/engine-local/inheritance/inheritance.ts | Unconfirmed game-local; excluded |
+| knockoutTaming.ts | games/fernwild/src/game/knockoutTaming.ts | Unconfirmed game-local; excluded |
+| mobBrain.ts | games/fernwild/src/engine-local/ai/mobBrain.ts | Unconfirmed game-local; excluded |
+| populationDirector.ts | games/fernwild/src/engine-local/ai/populationDirector.ts | Unconfirmed game-local; excluded |
+| taming.ts | games/fernwild/src/game/data/taming.ts | Unconfirmed game-local; excluded |
+| buildEnv.ts | packages/core/src/devtools/saveEndpoint.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| cooldown.ts | packages/core/src/time/cooldown.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| easing.ts | packages/core/src/anim/easing.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| entityStats.ts | packages/core/src/scene/entityStats.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| leveling.ts | packages/core/src/progression/leveling.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| navTypes.ts | packages/core/src/nav/navGrid.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| pacedSchedule.ts | packages/core/src/time/pacedSchedule.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| perceptionTypes.ts | packages/core/src/sensor/perception.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| pick.ts | packages/core/src/random/pick.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| predicate.ts | packages/core/src/rules/predicate.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| resolveRng.ts | packages/core/src/random/resolveRng.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| rng.ts | packages/core/src/random/rng.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| roster.ts | packages/core/src/scene/roster.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| scalar.ts | packages/core/src/math/scalar.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| statGraph.ts | packages/core/src/progression/statGraph.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| statModifiers.ts | packages/core/src/stats/statModifiers.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| statPool.ts | packages/core/src/stats/statPool.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| stateSchedule.ts | packages/core/src/time/stateSchedule.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| temperament.ts | packages/core/src/ai/temperament.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| threat.ts | packages/core/src/ai/threat.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+| vitals.ts | packages/core/src/stats/vitals.ts | Apache-2.0 core scope; staged only, not needed in INT-01 |
+
+Prior copied tests excluded: jgengineBreeding, jgengineSimpleBreeding, jgengineInheritance, jgengineCompanion, jgengineDoseTable, jgengineMobBrain, jgenginePopulationDirector, jgengineTaming (game-specific test provenance/coverage not promoted); jgengineTemperament, jgengineThreat, jgengineVitals (core scope, not needed here). Source registry and pinned attributions for already integrated core gathering, engrams and building remain unchanged; retain LICENSE/NOTICE and modification markings with distribution. ClaudeCraft MIT staged files attemptWipe, combatThreatPolicy, dungeonProgress, questMarkers, questOwnership, questProgress and tests are also excluded, as unrelated to P9; no new claim of clearance for their individual upstream contents. Existing Brackenwake/Aetheria assets and license files are untouched.
+
+## Reconciliation
+
+Start from exact hosted commit, not older donor tree. Scene.tsx, input lease/joystick/keyboard, action bar, building controls, placement projection and existing baseline smoke preserved. Candidate TouchControls adds only taming actions; WorldRoom changes only taming, combat engagement filtering and protection of committed roster. Keep native Drak service, D20 combat integration, authenticated CAS, schema, target meters, DB tests, and original two-client smoke. Replace shared/drakTaming.ts's dependency on the three game-local taming/dose ports with a small native rules module from Drak's own approved behavior and existing tests. No donor runtime or copied game-local code. Same three prompt rations, five-second digestion, 60-second passive claim, eight pets, 12 torpor, 0.3/s recovery, feed penalty and subdued damage penalty; affinity starvation modeled as 0.001 affinity/s after digestion. These are provisional balance values; native elapsed-time edge handling may differ from the old donor kernel, so test it explicitly rather than assuming equivalence. No schema migration or extra roster. Pending attempts remain room-local.
+
+## Validation gates
+
+Two independent workflows on isolated INT branch: complete existing baseline builds/tests and normal-world multiplayer smoke; full shared/server/client and PostgreSQL taming transaction checks plus chicken/wolf real two-client matrix. New pure tests cover delayed feeding, starvation and wake reset. Prior CI is historical, new revision needs exact green checks. Actual browser/mobile playtest, production map taming balance and full server restart remain outstanding. No merge/deploy; manager reviews.

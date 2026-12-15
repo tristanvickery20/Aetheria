@@ -18,6 +18,7 @@ export class Spawn {
       spawnGroundItem: (itemId: string, qty: number, x: number, z: number) => void;
       /** Optional — cancel any pending respawn timer for this monster id. */
       cancelRespawn?: (monsterId: string) => void;
+      keepMonster?: (m:Monster)=>boolean;
     }
   ) {}
 
@@ -73,7 +74,7 @@ export class Spawn {
     if (anchors.length === 0) return;
 
     for (const [id, m] of this.state.monsters) {
-      if (m.dead||m.id.startsWith("rn1:")) continue;
+      if (m.dead||m.id.startsWith("rn1:")||this.callbacks.keepMonster?.(m)) continue;
       const cfg = (MONSTERS as any)[m.kind];
       if (!cfg || cfg.aggroRange === -2) continue;
       let nearest = Infinity;

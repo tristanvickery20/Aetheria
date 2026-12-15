@@ -193,3 +193,7 @@ Owner reports contextual controls otherwise work on iPhone; character became stu
 
 ### Phase 20I-B candidate — camera-directed placement
 20I-A f5cfa33 deployed live dep-dcg6djutlv9c73d0ircg; iPhone movement retest outstanding. Reuse JG-derived authoritative placement planner and existing kit transaction. Hotbar placement now projects along camera heading with near/far adjustment 2–6m, selects nearest owned socket, auto-snaps adjacent foundations, rotates wall/doorway edge, displays green/red ghost and explicit confirmation. Legacy inventory manual placement retained. No free floating geometry or arbitrary rotation; square grid and fixture orientation remain existing constraints. Added shared aim tests. Browser/touch and CI pending. No save/schema changes.
+
+
+### INT-01 isolated P9 reconciliation
+Manager authorized isolated branch from exact 7e4d46e2, no P10/merge/deploy. Native shared taming rules replace unconfirmed Wildwire game-local imports; keep P9 transaction and combat integration, preserve latest building and movement. See INT_01_DONOR_LICENSE_RECONCILIATION.md for source inventory and gates. New full regression and taming matrix CI required; no success claimed here.
