@@ -2,7 +2,7 @@ name: CORE-02B targeted WebKit verification
 on:
   push:
     branches: ['drak/core-02b-browser-recheck']
-    paths: ['tools/qa/core02a-browser.mjs', '.github/workflows/drak-qa-core02b-browser.yml']
+    paths: ['tools/qa/core02a-browser.mjs', '.github/workflows/drak-qa-core02a-browser.yml']
   workflow_dispatch:
 permissions:
   contents: read
