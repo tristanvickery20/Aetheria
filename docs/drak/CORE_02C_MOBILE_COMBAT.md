@@ -6,3 +6,5 @@ Base: accepted CORE-02B merge e3e4b7af. Scope: client presentation only.
 - No server, database, damage, D20, resource cost, cooldown duration, dependencies or desktop layout changes.
 - No new class unlocks. Supported Drak creation classes are Fighter and Wizard (legacy Novice also accepted by API).
 - Full-client evidence must cover both Drak classes, desktop, supported mobile layouts, action dispatch, blocked targets, cooldown and utility access. Physical iPhone and 3D performance remain deferred.
+
+- Mobile combat uses independent pointer-up confirmation, including secondary touch while the other thumb holds movement. Drag/cancel/off-control release does not dispatch; compatibility click suppressed. Desktop keyboard/mouse path unchanged. Mobile Hotbar retains existing cooldown tracker across manual mode transitions, without active exploration keyboard bindings.

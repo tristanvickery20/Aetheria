@@ -86,7 +86,8 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
     if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
     dispatchMode(action);
   }}/>:<div className="drak-mode-switch"><strong>{mode==="exploration"?"Exploration":"Combat"}{override?" · Manual":""}</strong><button onClick={toggle}>Switch (B)</button>{override&&<button onClick={()=>setOverride(null)}>Auto</button>}</div>}
-  {mode==="combat"?<Hotbar room={room} mobileCombat={mobile}/>:<>
+  {(mobile||mode==="combat")&&<Hotbar room={room} mobileCombat={mobile&&mode==="combat"} active={mode==="combat"}/>}
+  {mode!=="combat"&&<>
    <div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
     return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;

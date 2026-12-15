@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
 import { useMobileModeLayout } from "./MobileModePicker";
+import { useCombatPress } from "./useCombatPress";
 
 /** Virtual joystick + radial action buttons. Works for touch AND mouse. */
 export function TouchControls({ room }: { room: Room<WorldState> }) {
@@ -381,14 +382,15 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 
       {/* ── Attack: shifted up-left from corner so thumb can reach comfortably ── */}
       <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
-        <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary disabled={attackUnavailable} onClick={() => send("attack")} />
+        <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary mobilePress={mobile} disabled={attackUnavailable} onClick={() => send("attack")} />
         {mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
       </div>
     </>
   );
 }
 
-function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClick }: { label: string; name?: string; hint?: string; size?: "sm" | "md" | "lg"; primary?: boolean; variant?: "bot-on" | "bot-off"; disabled?: boolean; onClick: () => void }) {
+function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClick, mobilePress=false }: { label: string; name?: string; hint?: string; size?: "sm" | "md" | "lg"; primary?: boolean; variant?: "bot-on" | "bot-off"; disabled?: boolean; onClick: () => void; mobilePress?: boolean }) {
+  const press=useCombatPress(mobilePress,!!disabled,onClick);
   // Shrink on mobile (landscape OR portrait) — uses MIN of w/h
   const isMobile = true; // unified compact sizing across screen sizes
   const dim = isMobile
@@ -422,7 +424,7 @@ function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClic
 
   return (
     <button
-      onClick={onClick}
+      {...press}
 
       disabled={disabled}
       className={`drak-touch-button relative active:scale-95 transition-transform ${primary?"drak-primary":""} ${pulse ? "animate-pulse" : ""}`}

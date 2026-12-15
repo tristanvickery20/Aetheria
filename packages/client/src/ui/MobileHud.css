@@ -37,7 +37,7 @@
  #game-canvas .drak-mobile-inventory-symbol{display:block}
  #game-canvas .drak-joystick{left:var(--mh-left)!important;bottom:var(--mh-bottom)!important;width:100px;height:100px}
  #game-canvas .drak-attack{right:var(--mh-right)!important;bottom:var(--mh-bottom)!important}
- #game-canvas .drak-attack .drak-primary{width:68px!important;height:68px!important;box-sizing:border-box;touch-action:manipulation}
+ #game-canvas .drak-attack .drak-primary{width:68px!important;height:68px!important;box-sizing:border-box;touch-action:none}
  #game-canvas .drak-primary-countdown{position:absolute;inset:auto 0 8px;text-align:center;font:bold 12px Georgia,serif;color:#fff0cf;text-shadow:0 1px 3px black;pointer-events:none}
  /* QA: keep the toggle beside Attack and the scrollable tools above both,
     wholly inside the right-hand reservation, not above the hotbar. */
@@ -50,7 +50,7 @@
     inside each independent 44px button, with 4px between hit rectangles.
     Tools and the arc occupy the same lane ONLY at different times. */
  #game-canvas .drak-combat-arc{position:absolute;right:var(--mh-right);bottom:calc(var(--mh-bottom) + 72px);width:140px;height:92px;z-index:27;pointer-events:none}
- #game-canvas .drak-combat-arc .drak-combat-ability{position:absolute;display:grid;place-items:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:0;box-shadow:none;background:transparent;isolation:isolate;overflow:hidden;pointer-events:auto;touch-action:manipulation;font:bold 9px/1 Georgia,serif;text-align:center}
+  #game-canvas .drak-combat-arc .drak-combat-ability{position:absolute;display:grid;place-items:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:0;box-shadow:none;background:transparent;isolation:isolate;overflow:hidden;pointer-events:auto;touch-action:none;font:bold 9px/1 Georgia,serif;text-align:center}
  #game-canvas .drak-combat-ability::before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px solid #b38b67;background:radial-gradient(circle at 35% 25%,#70443a,#35191c 65%,#180e12);z-index:-1;pointer-events:none}
  #game-canvas .drak-combat-ability:disabled{opacity:.45}
  #game-canvas .drak-combat-ability:focus-visible{outline:2px solid #dab67a;outline-offset:-2px}
