@@ -45,8 +45,10 @@ jobs:
               s=s.replace(needle, 'this.ws = typeof window !== "undefined" && typeof window.WebSocket === "function" ? new WebSocket(url, this.protocols) : new WebSocket(url, { headers, protocols: this.protocols });')
               p.write_text(s)
           PY
-          pnpm patch-commit "$RUNNER_TEMP/sdk-patch"
+          pnpm patch-commit "$RUNNER_TEMP/sdk-patch" --config.frozen-lockfile=false
+          pnpm install --lockfile-only --no-frozen-lockfile
           git diff -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+          git status --short
           find patches -type f -maxdepth 1 -print -exec cat {} \;
           pnpm install --frozen-lockfile
           git status --short

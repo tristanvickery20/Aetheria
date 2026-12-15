@@ -2,6 +2,7 @@ name: CORE-02A WebKit baseline diagnostics
 on:
   push:
     branches: ['drak/core-02a-browser-recheck']
+    paths: ['tools/qa/core02a-browser.mjs']
   workflow_dispatch:
 permissions:
   contents: read
