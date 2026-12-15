@@ -1,4 +1,4 @@
-name: Independent QA-02 regression
+name: Independent QA regression
 on:
   push:
     branches: ['drak/qa-02-regression']
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -25,7 +25,10 @@ jobs:
           - name: int
             ref: 150cd6639abf8be660bf9bc50203a48b043ed9f8
             taming: '1'
-    name: QA-02 (${{ matrix.name }})
+          - name: combined
+            ref: 150cd6639abf8be660bf9bc50203a48b043ed9f8
+            taming: '1'
+    name: QA-03 (${{ matrix.name }})
     services:
       postgres:
         image: postgres:16-alpine
@@ -66,6 +69,31 @@ jobs:
           ref: ${{ matrix.ref }}
           path: candidate
           persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.name == 'combined'
+        with:
+          ref: a4a85f7ee97034a7d3d14fae987a85584a1131ef
+          path: core-source
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assemble combined candidate in temporary runner only
+        if: matrix.name == 'combined'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=7e4d46e2c46cd51fbb3e05de2b59ce433af047dc
+          git -C candidate fetch --no-tags --depth=1 origin "$base"
+          git -C candidate diff --name-only "$base" HEAD | sort > /tmp/int-paths
+          git -C core-source diff --name-only "$base" HEAD | sort > /tmp/core-paths
+          comm -12 /tmp/core-paths /tmp/int-paths > /tmp/overlap
+          if [ -s /tmp/overlap ]; then cat /tmp/overlap; exit 1; fi
+          while IFS= read -r path; do
+            test -f "core-source/$path"
+            mkdir -p "candidate/$(dirname "$path")"
+            cp "core-source/$path" "candidate/$path"
+          done < /tmp/core-paths
+          git -C core-source rev-parse HEAD
+          git -C candidate status --short
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -89,6 +117,7 @@ jobs:
           pnpm --filter @game/server exec prisma migrate deploy
           pnpm --filter @game/server build
           pnpm --filter @game/client build
+          if [ -f packages/client/drak-build-preview.test.mjs ]; then node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs; fi
       - name: Install isolated browser runner
         run: |
           mkdir -p qa-browser
