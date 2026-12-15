@@ -1,0 +1,112 @@
+name: Independent QA-02 regression
+on:
+  push:
+    branches: ['drak/qa-02-regression']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa02-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: baseline
+            ref: 7e4d46e2c46cd51fbb3e05de2b59ce433af047dc
+            taming: '0'
+          - name: core
+            ref: a4a85f7ee97034a7d3d14fae987a85584a1131ef
+            taming: '0'
+          - name: int
+            ref: 150cd6639abf8be660bf9bc50203a48b043ed9f8
+            taming: '1'
+    name: QA-02 (${{ matrix.name }})
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      QA_DISPOSABLE: '1'
+      QA_TAMING: ${{ matrix.taming }}
+      DRAK_CI_SMOKE: '1'
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      NODE_ENV: production
+      ENFORCE_HTTPS: 'false'
+      DEV_BOTS: '0'
+      PORT: '2567'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10.32.1'
+          run_install: false
+      - name: Record exact candidate and host
+        run: |
+          git -C candidate rev-parse HEAD
+          node --version
+          lscpu
+          free -m
+          node --check tools/qa/qa02-regression.mjs
+      - name: Build candidate from lockfile
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile --prod=false
+          pnpm --filter @game/shared build
+          pnpm --filter @game/server exec prisma generate
+          pnpm --filter @game/server exec prisma migrate deploy
+          pnpm --filter @game/server build
+          pnpm --filter @game/client build
+      - name: Install isolated browser runner
+        run: |
+          mkdir -p qa-browser
+          printf '{"private":true}\n' > qa-browser/package.json
+          npm --prefix qa-browser install --save-exact playwright@1.56.1
+          qa-browser/node_modules/.bin/playwright install --with-deps chromium webkit
+          qa-browser/node_modules/.bin/playwright --version
+      - name: QA browser, multiplayer and restart regression
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 48)"
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          node tools/qa/qa02-regression.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa02-${{ matrix.name }}
+          path: qa-evidence/
+          if-no-files-found: ignore
+          retention-days: 7
