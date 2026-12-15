@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdir} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+const {chromium,webkit}=createRequire(process.env.QA_BROWSER_PACKAGE)('playwright');
+const base='http://127.0.0.1:2567',ui='http://127.0.0.1:5173';
+assert.equal(process.env.QA_DISPOSABLE,'1');
+assert.equal(process.env.DATABASE_URL,'postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public');
+await mkdir('qa-evidence',{recursive:true});
+const failures=[];
+function check(ok,label,details={}){console.log(JSON.stringify({check:label,pass:!!ok,...details}));if(!ok)failures.push(label);}
+async function post(path,body,token){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});assert.ok(r.ok,path+' '+r.status);return r.json();}
+async function actor(){const username='qa'+randomBytes(5).toString('hex'),password='TestA9!'+randomBytes(12).toString('hex');const reg=await post('/api/auth/register',{username,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});const {character}=await post('/api/auth/characters',{name:username,job:'fighter',appearance:{race:'elf'}},reg.token);return {username,token:reg.token,character};}
+async function measure(page){return page.evaluate(()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};const q=s=>document.querySelector(s),row=q('.drak-actions .drak-slot-row'),rr=rect(row);const boxes={};for(const s of ['.drak-player','.drak-target','.drak-rail','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap','.drak-minimap-surface','.drak-minimap-clear','.drak-joystick','.drak-attack','.drak-utility-toggle','.drak-utility','.drak-actions','.drak-compass','.drak-place-overlay'])boxes[s]=rect(q(s));return {mobile:matchMedia('(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px)').matches,viewport:[innerWidth,innerHeight],row:rr,scroll:row.scrollLeft,max:row.scrollWidth-row.clientWidth,slots:[...row.querySelectorAll('.drak-slot')].map(e=>{const r=rect(e);return {...r,full:r.x>=rr.x-.5&&r.right<=rr.right+.5,hit:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.closest('.drak-slot')===e};}),boxes};});}
+const overlap=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.x,b.x)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)>1;
+async function run(engine,name,w,h,touch,notch){
+ const browser=await engine.launch(engine===chromium?{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}:{});let context;
+ try{context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch,deviceScaleFactor:1,locale:'en-US'});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));const a=await actor();
+ await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
+ await page.locator('.drak-actions .drak-slot-row').waitFor({timeout:60000});
+ await page.waitForTimeout(800);
+ const mobileExpected=touch&&process.env.QA_REV==='candidate';
+ if(mobileExpected){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await page.evaluate(()=>{const s=window.qaStore.getState(),m=[...s.room.state.monsters.values()].find(m=>m.kind==='wolf'&&!m.dead);if(m)s.setTarget(m.id);});}
+ let m=await measure(page);console.log(JSON.stringify({name,phase:'initial',...m}));
+ await page.screenshot({path:'qa-evidence/'+name+'-initial.png'});
+ check(m.slots.length===12,name+' twelve assignments');
+ if(mobileExpected){
+ check(m.mobile,name+' coarse landscape query');
+ check(m.slots.filter(x=>x.full).length===4,name+' four full slots');
+ check(m.slots.slice(0,4).every(x=>x.w>=44&&x.h>=44&&x.hit),name+' first four hit targets');
+ const controls=['.drak-menu-launcher','.drak-inventory-launcher','.drak-joystick','.drak-attack','.drak-utility-toggle'];
+ for(const s of controls){const b=m.boxes[s];check(b&&b.x>=notch[0]-.5&&b.right<=w-notch[1]+.5&&b.bottom<=h-notch[2]+.5&&b.w>=44&&b.h>=44,name+' safe target '+s,{b});}
+ for(let i=0;i<controls.length;i++)for(let j=i+1;j<controls.length;j++)check(!overlap(m.boxes[controls[i]],m.boxes[controls[j]]),name+' nonoverlap '+controls[i]+' '+controls[j]);
+ if(engine===chromium){const cdp=await context.newCDPSession(page);const r=m.row;for(let n=0;n<4;n++){const y=Math.round(r.y+r.h/2),x=Math.round(r.right-12);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let i=1;i<=10;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(x-(r.w-24)*i/10),y}]});await page.waitForTimeout(15);}await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(450);}m=await measure(page);check(m.slots.at(-1).full&&m.scroll>0,name+' native touch swipe reaches slot 12',{scroll:m.scroll,max:m.max});}
+ else{await page.locator('.drak-actions .drak-slot-row').evaluate(e=>e.scrollLeft=e.scrollWidth);await page.waitForTimeout(400);m=await measure(page);check(m.slots.at(-1).full,name+' WebKit scroll access (programmatic, not native swipe)',{scroll:m.scroll,max:m.max});}
+ await page.screenshot({path:'qa-evidence/'+name+'-last.png'});
+ await page.getByRole('button',{name:'Switch (B)',exact:true}).click();await page.getByRole('button',{name:'Auto',exact:true}).waitFor();m=await measure(page);check(m.slots.filter(x=>x.full).length===4,name+' combat four full');await page.getByRole('button',{name:'Auto',exact:true}).click();
+ const map=page.locator('.drak-mobile-minimap canvas');await map.tap({position:{x:45,y:45}});await page.locator('.drak-minimap-clear').waitFor();const wp=await page.evaluate(()=>window.qaStore.getState().waypoint);check(wp&&Math.abs(wp.x)<3&&Math.abs(wp.z)<3,name+' map center sets scaled waypoint',{wp});
+ const cameraBefore=await page.evaluate(()=>window.qaCamera);await page.screenshot({path:'qa-evidence/'+name+'-waypoint.png'});const waypoint=await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.className.includes('left-1/2')&&e.title);const r=b?.getBoundingClientRect();const t=document.querySelector('.drak-target')?.getBoundingClientRect();return {cancel:r&&{x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom},target:t&&{x:t.x,y:t.y,right:t.right,bottom:t.bottom}};});check(!overlap(waypoint.cancel,waypoint.target),name+' floating waypoint cancel does not cover target',waypoint);if(waypoint.cancel)check(waypoint.cancel.h>=44,name+' waypoint cancel 44px',waypoint);
+ await page.locator('.drak-minimap-clear').tap();check(await page.evaluate(()=>window.qaStore.getState().waypoint===null),name+' map clear');check(await page.evaluate(()=>window.qaCamera)===cameraBefore,name+' map tap does not emit camera drag');
+ await page.locator('.drak-utility-toggle button').tap();m=await measure(page);await page.screenshot({path:'qa-evidence/'+name+'-tools.png'});check(!overlap(m.boxes['.drak-utility'],m.boxes['.drak-actions']),name+' tools not covering actions');
+ await page.locator('.drak-utility-toggle button').tap();await page.locator('.drak-menu-launcher').tap();await page.getByRole('dialog').first().waitFor();await page.screenshot({path:'qa-evidence/'+name+'-menu.png'});
+ }else{check(!m.boxes['.drak-mobile-minimap'],name+' no mobile map');check(m.slots.filter(x=>x.full).length===12,name+' desktop twelve visible');check(await page.locator('.drak-rail button:visible').count()===5,name+' desktop five rail shortcuts');await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();await page.getByRole('button',{name:'Auto',exact:true}).click();}
+ check(errors.length===0,name+' no uncaught exceptions',{errors});
+ }catch(e){failures.push(name+' runtime '+e.message);console.log(JSON.stringify({name,error:e.message}));}finally{await context?.close();await browser.close();}
+}
+if(process.env.QA_REV==='candidate'){for(const [w,h,l,r,b] of [[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21]]){await run(webkit,'webkit-'+w+'x'+h,w,h,true,[l,r,b]);await run(chromium,'chromium-'+w+'x'+h,w,h,true,[l,r,b]);}await run(chromium,'chromium-notch-left',844,390,true,[47,0,21]);await run(chromium,'chromium-notch-right',844,390,true,[0,47,21]);}
+await run(chromium,process.env.QA_REV+'-desktop',1440,900,false,[0,0,0]);
+console.log(JSON.stringify({summary:failures}));if(failures.length)process.exitCode=1;
