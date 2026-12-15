@@ -284,8 +284,32 @@ async function idleCycle(){
 try{
   guard();phase="memory guard";memorySetup();phase="local Redis";await localRedis();
   phase="database migrations";migrate();
-  phase="staging server";await launch(true);await memoryReport("server_ready");
-  await idleCycle();
+  const verifyDb=new PrismaClient();
+  try {
+    const ledger=await verifyDb.$queryRaw`SELECT migration_name, finished_at IS NOT NULL AS finished, rolled_back_at IS NOT NULL AS rolled_back FROM "_prisma_migrations" ORDER BY migration_name`;
+    assert.equal(ledger.length,14);assert.ok(ledger.every(m=>m.finished&&!m.rolled_back));
+    assert.ok(ledger.some(m=>m.migration_name==="20261215112500_drak_taming_attempts"));
+    assert.ok(ledger.some(m=>m.migration_name==="20261215133000_drak_field_lease"));
+    console.log("[QA-05 PASS] isolated staging: 14 completed migrations");
+  }finally{await verifyDb.$disconnect();}
+  phase="staging server";await launch(true);const firstPid=server.pid;await memoryReport("server_ready");
+  phase="two synthetic clients";const a=await createAccount("a"),b=await createAccount("b");
+  const {first,second}=await pair(a,b);
+  phase="durable gear mutation";
+  const path="/api/auth/characters/"+a.id+"/drak-gear";
+  const before=(await req(path,undefined,a.token)).gear;assert.equal(before.slots.off_hand,"shield");
+  const changed=(await req(path,{revision:before.revision,command:{kind:"unequip",slot:"off_hand"}},a.token)).gear;
+  assert.equal(changed.bag.shield,1);
+  await waitFor(()=>gear(first,first.sessionId)?.revision===changed.revision&&gear(second,first.sessionId)?.revision===changed.revision);
+  await memoryReport("gear_committed");
+  phase="graceful restart";await stop();await launch(true);assert.notEqual(server.pid,firstPid);
+  phase="reconnect persisted gear";const saved=await login(a);await login(b);assert.deepEqual(saved.drakGear,changed);
+  const again=await pair(a,b);
+  await waitFor(()=>gear(again.first,again.first.sessionId)?.revision===changed.revision&&gear(again.second,again.first.sessionId)?.revision===changed.revision);
+  assert.equal(gear(again.first,again.first.sessionId).slots.off_hand,undefined);
+  await memoryReport("two_players_reconnected");
+  await again.first.leave();rooms.delete(again.first);await again.second.leave();rooms.delete(again.second);
+  console.log("[QA-05 PASS] exact combined staging: two clients, persisted gear, graceful restart and reconnect");
   phase="normal staging service";await new Promise(resolve=>server.once("exit",resolve));throw Error("server exited");
 }catch{
   console.error("[INFRA-07 FAIL] "+phase);await shutdown(1);
