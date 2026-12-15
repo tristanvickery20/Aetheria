@@ -1,8 +1,8 @@
-name: CORE-02A WebKit baseline diagnostics
+name: CORE-02A full corrective browser matrix
 on:
   push:
     branches: ['drak/core-02a-browser-recheck']
-    paths: ['tools/qa/core02a-browser.mjs']
+    paths: ['tools/qa/core02a-browser.mjs', '.github/workflows/drak-qa-core02a-browser.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,9 +14,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {revision: baseline, suite: diagnostic}
-          - {revision: previous, suite: diagnostic}
-          - {revision: candidate, suite: diagnostic}
+          - {revision: baseline, suite: desktop}
+          - {revision: candidate, suite: desktop}
+          - {revision: candidate, suite: chromium-0}
+          - {revision: candidate, suite: chromium-1}
+          - {revision: candidate, suite: chromium-2}
+          - {revision: candidate, suite: webkit-0}
+          - {revision: candidate, suite: webkit-1}
+          - {revision: candidate, suite: webkit-2}
     services:
       postgres:
         image: postgres:16-alpine
@@ -36,7 +41,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       QA_DISPOSABLE: '1'
-      QA_DIAGNOSTIC: '1'
+      QA_DIAGNOSTIC: '0'
       DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
       REDIS_URL: redis://127.0.0.1:6379
       PORT: '2567'
@@ -53,8 +58,8 @@ jobs:
         run: |
           cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
           if [ "$QA_REV" = candidate ]; then
-            git checkout --detach 57f40aeae0ecccf3b89b96da02a3454581442013
-            test "$(git rev-parse HEAD)" = 57f40aeae0ecccf3b89b96da02a3454581442013
+            git checkout --detach aa240ec219ae8627bfec8f87d5ef9efe769093e8
+            test "$(git rev-parse HEAD)" = aa240ec219ae8627bfec8f87d5ef9efe769093e8
           elif [ "$QA_REV" = previous ]; then
             git checkout --detach 8f830e15e7e868a97768c7a1007605aa83495098
             test "$(git rev-parse HEAD)" = 8f830e15e7e868a97768c7a1007605aa83495098
