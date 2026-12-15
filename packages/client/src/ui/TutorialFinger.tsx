@@ -118,7 +118,7 @@ export function TutorialFinger({ room }: { room: Room<WorldState> }) {
     <>
       {/* Dim everything except the target (cutout) */}
       <div
-        className="fixed inset-0 z-[60] pointer-events-none"
+        className="drak-tutorial-shade fixed inset-0 z-[60] pointer-events-none"
         style={{
           background: `radial-gradient(circle ${Math.max(rect.w, rect.h) * 0.9 + 30}px at ${rect.x}px ${rect.y}px, transparent 60%, rgba(0,0,0,0.65) 100%)`,
         }}
@@ -126,7 +126,7 @@ export function TutorialFinger({ room }: { room: Room<WorldState> }) {
 
       {/* Pulse highlight ring on target */}
       <div
-        className="fixed z-[61] pointer-events-none"
+        className="drak-tutorial-ring fixed z-[61] pointer-events-none"
         style={{
           left: rect.x - rect.w / 2 - 6,
           top: rect.y - rect.h / 2 - 6,
@@ -141,7 +141,7 @@ export function TutorialFinger({ room }: { room: Room<WorldState> }) {
 
       {/* Finger pointer */}
       <div
-        className="fixed z-[62] pointer-events-none text-5xl"
+        className="drak-tutorial-finger fixed z-[62] pointer-events-none text-5xl"
         style={{
           left: rect.x,
           top: rect.y + rect.h / 2 + 10,
@@ -155,22 +155,22 @@ export function TutorialFinger({ room }: { room: Room<WorldState> }) {
 
       {/* Tip card */}
       <div
-        className="fixed z-[63] max-w-[16rem] pointer-events-auto"
+        className="drak-tutorial-tip fixed z-[63] max-w-[16rem] pointer-events-auto"
         style={tipPos}
       >
         <div
-          className="px-3 py-2 rounded-2xl text-sm font-semibold text-amber-900"
+          className="drak-tutorial-card px-3 py-2 rounded-2xl text-sm font-semibold text-amber-900"
           style={{
             background: "linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)",
             border: "2px solid #fbbf24",
             boxShadow: "0 6px 20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.6)",
           }}
         >
-          <div className="flex items-start gap-2">
-            <span className="text-lg leading-none">🎓</span>
+          <div className="drak-tutorial-message flex items-start gap-2">
+            <span className="drak-tutorial-icon text-lg leading-none">🎓</span>
             <span className="flex-1 leading-snug">{t(s.text)}</span>
           </div>
-          <div className="flex gap-2 mt-2 justify-end">
+          <div className="drak-tutorial-actions flex gap-2 mt-2 justify-end">
             <button
               onClick={finish}
               className="text-[11px] px-2 py-0.5 rounded-full bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold"
@@ -180,7 +180,7 @@ export function TutorialFinger({ room }: { room: Room<WorldState> }) {
               className="text-[11px] px-2.5 py-0.5 rounded-full bg-gradient-to-b from-rose-400 to-pink-600 text-white font-bold"
             >{t('common.next')} →</button>
           </div>
-          <div className="text-[9px] text-amber-700/70 mt-1">{step + 1}/{STEPS.length}</div>
+          <div className="drak-tutorial-progress text-[9px] text-amber-700/70 mt-1">{step + 1}/{STEPS.length}</div>
         </div>
       </div>
 

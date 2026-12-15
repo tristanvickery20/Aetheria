@@ -36,3 +36,9 @@ test("QA-02A-01 hides only the redundant floating cancel inside the map query",(
  assert.ok(waypoint.includes('if (e.key === "Escape" && waypoint)'));
  assert.ok(waypoint.includes('onClick={() => setWaypoint(null)}'));
 });
+
+test("mobile tutorial and tools retain actions without obstructing the control lanes",()=>{
+ const tutorial=read("./src/ui/TutorialFinger.tsx");
+ for(const token of ["drak-tutorial-tip","drak-tutorial-actions","onClick={finish}","onClick={next}"])assert.ok(tutorial.includes(token));
+ for(const token of ["#game-canvas .drak-tutorial-tip{position:absolute","z-index:32;pointer-events:none","grid-row:1 / span 2","min-width:var(--mh-hit);min-height:var(--mh-hit);padding:3px 4px;pointer-events:auto","right:calc(var(--mh-right) + 72px);bottom:var(--mh-bottom)","width:calc(var(--mh-right-reserve) - 8px)","overflow-y:auto;touch-action:pan-y"])assert.ok(css.includes(token));
+});
