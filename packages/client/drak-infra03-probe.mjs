@@ -5,12 +5,21 @@ import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createConnection } from "node:net";
 import { Client } from "colyseus.js";
-const { PrismaClient } = createRequire(new URL("../server/package.json",import.meta.url))("@prisma/client");
+const serverRequire=createRequire(new URL("../server/package.json",import.meta.url));
+const { PrismaClient }=serverRequire("@prisma/client");
+const { Redis }=serverRequire("ioredis");
 const HTTP="http://127.0.0.1:2567",WS="ws://127.0.0.1:2567";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const tag=randomBytes(5).toString("hex"),password="TestA9"+randomBytes(14).toString("hex");
-let phase="isolation guard",server;
+let phase="isolation guard",server,redis,redisClient,redisDir,monitor,peak=0,memLimit=0,stopping=false;
+let memoryPath="";
+const MiB=1024*1024;
+const originalPort=process.env.PORT||"10000";
 const rooms=new Set();
 function guard(){
   // Report failed check names only; never print connection URLs or secrets.
@@ -35,6 +44,77 @@ async function waitFor(fn,timeout=15000){
   while(Date.now()<deadline){if(await fn())return;await sleep(100);}
   throw Error("timeout");
 }
+function memorySetup(){
+  for(const [usage,limit] of [["/sys/fs/cgroup/memory.current","/sys/fs/cgroup/memory.max"],["/sys/fs/cgroup/memory/memory.usage_in_bytes","/sys/fs/cgroup/memory/memory.limit_in_bytes"]]){
+    try{
+      const n=Number(readFileSync(limit,"utf8").trim());
+      if(n>=500*MiB&&n<=520*MiB){memoryPath=usage;memLimit=n;break;}
+    }catch{}
+  }
+  assert.ok(memoryPath,"staging cgroup memory limit unavailable");
+  console.log(JSON.stringify({infra05:"memory_limit",limitMiB:memLimit/MiB}));
+  sampleMemory();
+  monitor=setInterval(()=>{
+    try{sampleMemory();}catch{
+      console.error("[INFRA-05 FAIL] container memory safety threshold or measurement");
+      void shutdown(1);
+    }
+  },250);
+  monitor.unref();
+}
+function sampleMemory(){
+  const n=Number(readFileSync(memoryPath,"utf8").trim());
+  assert.ok(Number.isFinite(n)&&n>0);
+  peak=Math.max(peak,n);
+  assert.ok(n<Math.min(450*MiB,memLimit*.9),"container memory safety threshold");
+  return n;
+}
+async function memoryReport(label){
+  const used=sampleMemory(), info=await redisClient.info("memory");
+  const get=key=>Number(info.match(new RegExp("^"+key+":([0-9]+)","m"))?.[1]||0);
+  console.log(JSON.stringify({infra05:"memory",phase:label,containerMiB:+(used/MiB).toFixed(2),peakMiB:+(peak/MiB).toFixed(2),redisUsedMiB:+(get("used_memory")/MiB).toFixed(2),redisRssMiB:+(get("used_memory_rss")/MiB).toFixed(2),limitMiB:memLimit/MiB}));
+}
+async function localRedis(){
+  assert.ok(!process.env.REDIS_URL);
+  const secret=randomBytes(32).toString("hex"),port=16379;
+  redisDir=mkdtempSync(join(tmpdir(),"drak-stage-redis-"));
+  const conf=join(redisDir,"redis.conf");
+  writeFileSync(conf,["bind 127.0.0.1","protected-mode yes","port "+port,"daemonize no","save \"\"","appendonly no","maxmemory 16mb","maxmemory-policy noeviction","requirepass "+secret,"dir "+redisDir,"loglevel warning"].join("\n")+"\n",{mode:0o600});
+  redis=spawn(".infra05/redis-server",[conf],{stdio:"ignore",env:{PATH:process.env.PATH}});
+  redis.on("error",()=>{console.error("[INFRA-05 FAIL] local Redis executable");void shutdown(1);});
+  redis.on("exit",()=>{if(!stopping){console.error("[INFRA-05 FAIL] local Redis exited");void shutdown(1);}});
+  await waitFor(()=>new Promise(resolve=>{
+    const socket=createConnection({host:"127.0.0.1",port});
+    socket.setTimeout(250);socket.once("connect",()=>{socket.destroy();resolve(true);});
+    socket.once("error",()=>{socket.destroy();resolve(false);});
+    socket.once("timeout",()=>{socket.destroy();resolve(false);});
+  }),10000);
+  const url="redis://:"+secret+"@127.0.0.1:"+port;
+  redisClient=new Redis(url,{lazyConnect:true,enableOfflineQueue:false,maxRetriesPerRequest:1,retryStrategy:()=>null,connectTimeout:1000});
+  redisClient.on("error",()=>{});
+  await redisClient.connect();
+  assert.equal(await redisClient.ping(),"PONG");
+  const cfg=await redisClient.config("GET","bind","protected-mode","maxmemory","maxmemory-policy","appendonly");
+  const values=Object.fromEntries(Array.from({length:cfg.length/2},(_,i)=>[cfg[i*2],cfg[i*2+1]]));
+  assert.equal(values.bind,"127.0.0.1");assert.equal(values["protected-mode"],"yes");
+  assert.equal(Number(values.maxmemory),16*MiB);assert.equal(values["maxmemory-policy"],"noeviction");assert.equal(values.appendonly,"no");
+  process.env.REDIS_URL=url;
+  console.log("[INFRA-05 PASS] authenticated loopback Redis, 16 MiB cap, no eviction or disk persistence");
+  await memoryReport("redis_ready");
+}
+async function shutdown(code){
+  if(stopping)return;
+  stopping=true;clearInterval(monitor);
+  try{await stop();}catch{server?.kill("SIGKILL");}
+  if(redisClient){try{redisClient.disconnect();}catch{}}
+  if(redis&&redis.exitCode===null&&redis.signalCode===null){
+    redis.kill("SIGTERM");try{await waitFor(()=>redis.exitCode!==null||redis.signalCode!==null,3000);}catch{redis.kill("SIGKILL");}
+  }
+  if(redisDir)rmSync(redisDir,{recursive:true,force:true});
+  // Existing Render start command has a legacy && fallback; never execute it.
+  process.exit(code||1);
+}
+process.once("SIGTERM",()=>void shutdown(1));process.once("SIGINT",()=>void shutdown(1));
 function stats(values){
   const a=[...values].sort((x,y)=>x-y);
   const q=p=>Math.round(a[Math.ceil(p*a.length)-1]*100)/100;
@@ -62,8 +142,10 @@ function migrate(){
   for(const action of ["deploy","status"])execFileSync("corepack",["pnpm","--filter","@game/server","exec","prisma","migrate",action],{stdio:"ignore",timeout:120000,env:{...process.env,DATABASE_URL:direct.toString()}});
   console.log("[INFRA-03 PASS] Prisma deploy and status");
 }
-async function launch(){
-  server=spawn(process.execPath,["packages/server/dist/index.js"],{stdio:"ignore",env:{...process.env,PORT:"2567",NODE_ENV:"production",ENFORCE_HTTPS:"false",DRAK_CI_SMOKE:"0",DEV_BOTS:"0"}});
+async function launch(final=false){
+  server=spawn(process.execPath,["packages/server/dist/index.js"],{stdio:["ignore","pipe","pipe"],env:{...process.env,PORT:final?originalPort:"2567",NODE_ENV:"production",ENFORCE_HTTPS:final?"true":"false",DRAK_CI_SMOKE:"0",DEV_BOTS:"0"}});
+  for(const stream of [server.stdout,server.stderr])stream.on("data",buf=>{const s=String(buf);for(const tag of ["server.listening","server.shutdown.complete","server.shutdown.timeout","server.scaleOut.initFailed","auth.redis.connectionError","[FATAL] REDIS_URL","[FATAL] JWT_SECRET","uncaughtException","unhandledRejection","EADDRINUSE","ENOMEM"])if(s.includes(tag))console.log("[INFRA-05 child] "+tag);});
+  if(final)return;
   await waitFor(async()=>{
     if(server.exitCode!==null||server.signalCode!==null)throw Error("server exited");
     try{return (await fetch(HTTP+"/health",{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}
@@ -80,7 +162,7 @@ async function stop(){
 }
 async function req(path,body,token){
   const r=await fetch(HTTP+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(10000)});
-  assert.equal(r.ok,true);return r.json();
+  if(!r.ok){phase+=" HTTP "+r.status;throw Error("HTTP failure");}return r.json();
 }
 async function createAccount(suffix){
   const username="infra_"+tag+suffix;
@@ -106,25 +188,26 @@ async function pair(a,b){
 }
 function gear(r,sid){try{return JSON.parse(r.state.players.get(sid)?.drakVisualGearJson??"");}catch{return null;}}
 try{
-  guard();phase="direct database timings";await benchmark();
+  guard();phase="memory guard";memorySetup();phase="local Redis";await localRedis();phase="direct database timings";await benchmark();
   phase="database migrations";migrate();
-  phase="first server start";await launch();const firstPid=server.pid;
+  phase="first server start";await launch();const firstPid=server.pid;await memoryReport("first_server");
   phase="two synthetic players";const a=await createAccount("a"),b=await createAccount("b");await login(a);await login(b);
-  const {first,second}=await pair(a,b);
+  const {first,second}=await pair(a,b);console.log("[INFRA-05 PASS] two hosted clients share world");await memoryReport("two_players");
   phase="persist gear mutation";
   const path="/api/auth/characters/"+a.id+"/drak-gear";
   const before=(await req(path,undefined,a.token)).gear;assert.equal(before.slots.off_hand,"shield");
   const changed=(await req(path,{revision:before.revision,command:{kind:"unequip",slot:"off_hand"}},a.token)).gear;
   assert.equal(changed.bag.shield,1);
   await waitFor(()=>gear(first,first.sessionId)?.revision===changed.revision&&gear(second,first.sessionId)?.revision===changed.revision);
-  phase="graceful game process restart";await stop();await launch();assert.notEqual(server.pid,firstPid);
+  await memoryReport("gear_committed");phase="graceful game process restart";await stop();await launch();assert.notEqual(server.pid,firstPid);await memoryReport("restarted_server");
   phase="durable gear and peer reconnect";const saved=await login(a);await login(b);assert.deepEqual(saved.drakGear,changed);
   const again=await pair(a,b);
   await waitFor(()=>gear(again.first,again.first.sessionId)?.revision===changed.revision&&gear(again.second,again.first.sessionId)?.revision===changed.revision);
   assert.equal(gear(again.first,again.first.sessionId).slots.off_hand,undefined);
-  await stop();console.log("[INFRA-03 PASS] two clients, saved gear, graceful server restart, login and peer reconnect");
+  await memoryReport("two_players_reconnected");await stop();console.log("[INFRA-05 PASS] two clients, saved gear, graceful server restart, login and peer reconnect");
+  phase="final staging server";await launch(true);await memoryReport("final_server_start");
+  await new Promise(resolve=>server.once("exit",resolve));throw Error("final server exited");
 }catch{
   console.error("[INFRA-03 FAIL] "+phase);
-  try{await stop();}catch{server?.kill("SIGKILL");}
-  process.exitCode=1;
+  await shutdown(1);
 }
