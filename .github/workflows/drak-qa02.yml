@@ -1,4 +1,4 @@
-name: Independent QA regression
+name: QA-04 exact CORE and INT-02
 on:
   push:
     branches: ['drak/qa-02-regression']
@@ -6,29 +6,16 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa02-${{ github.ref }}
+  group: qa04-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  regression:
+  shared:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: baseline
-            ref: 7e4d46e2c46cd51fbb3e05de2b59ce433af047dc
-            taming: '0'
-          - name: core
-            ref: a4a85f7ee97034a7d3d14fae987a85584a1131ef
-            taming: '0'
-          - name: int
-            ref: 150cd6639abf8be660bf9bc50203a48b043ed9f8
-            taming: '1'
-          - name: combined
-            ref: 150cd6639abf8be660bf9bc50203a48b043ed9f8
-            taming: '1'
-    name: QA-03 (${{ matrix.name }})
+        animal: [chicken, wolf, baseline]
     services:
       postgres:
         image: postgres:16-alpine
@@ -36,106 +23,112 @@ jobs:
           POSTGRES_USER: drak_ci
           POSTGRES_PASSWORD: drak_ci_ephemeral
           POSTGRES_DB: drak_ci
-        ports: ['5432:5432']
+        ports:
+          - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
       redis:
         image: redis:7-alpine
-        ports: ['6379:6379']
+        ports:
+          - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
     env:
-      QA_DISPOSABLE: '1'
-      QA_TAMING: ${{ matrix.taming }}
-      DRAK_CI_SMOKE: '1'
+      NODE_ENV: test
       DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
-      REDIS_URL: redis://127.0.0.1:6379
-      NODE_ENV: production
-      ENFORCE_HTTPS: 'false'
-      DEV_BOTS: '0'
-      PORT: '2567'
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 03314204a69fc8bdd1982507d8699a80e9a41022
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
-          path: candidate
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.name == 'combined'
         with:
           ref: a4a85f7ee97034a7d3d14fae987a85584a1131ef
           path: core-source
           persist-credentials: false
           fetch-depth: 0
-      - name: Assemble combined candidate in temporary runner only
-        if: matrix.name == 'combined'
-        shell: bash
+      - name: Compose exact candidates without merge
         run: |
           set -euo pipefail
           base=7e4d46e2c46cd51fbb3e05de2b59ce433af047dc
-          git -C candidate fetch --no-tags --depth=1 origin "$base"
-          git -C candidate diff --name-only "$base" HEAD | sort > /tmp/int-paths
+          test "$(git rev-parse HEAD)" = 03314204a69fc8bdd1982507d8699a80e9a41022
+          test "$(git -C core-source rev-parse HEAD)" = a4a85f7ee97034a7d3d14fae987a85584a1131ef
+          git diff --name-only "$base" HEAD | sort > /tmp/int-paths
           git -C core-source diff --name-only "$base" HEAD | sort > /tmp/core-paths
           comm -12 /tmp/core-paths /tmp/int-paths > /tmp/overlap
-          if [ -s /tmp/overlap ]; then cat /tmp/overlap; exit 1; fi
+          test ! -s /tmp/overlap
           while IFS= read -r path; do
-            test -f "core-source/$path"
-            mkdir -p "candidate/$(dirname "$path")"
-            cp "core-source/$path" "candidate/$path"
+            mkdir -p "$(dirname "$path")"
+            cp "core-source/$path" "$path"
           done < /tmp/core-paths
-          git -C core-source rev-parse HEAD
-          git -C candidate status --short
+          git diff --stat
+          git status --short
+          rm -rf core-source
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: pnpm/action-setup@v4
-        with:
-          version: '10.32.1'
-          run_install: false
-      - name: Record exact candidate and host
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare synthetic baseline schema first
+        working-directory: packages/server
         run: |
-          git -C candidate rev-parse HEAD
-          node --version
-          lscpu
-          free -m
-          node --check tools/qa/qa02-regression.mjs
-      - name: Build candidate from lockfile
-        working-directory: candidate
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          for m in 20261215112500_drak_taming_attempts 20261215133000_drak_field_lease; do mv "prisma/migrations/$m" "$tmp/"; done
+          pnpm exec prisma migrate deploy
+          test "$(psql "${DATABASE_URL%%\?*}" -Atc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')" = 12
+          mv "$tmp"/* prisma/migrations/
+      - run: pnpm --filter @game/shared build
+      - run: pnpm --filter @game/shared test
+      - name: Prepare isolated database
+        working-directory: packages/server
         run: |
-          pnpm install --frozen-lockfile --prod=false
-          pnpm --filter @game/shared build
-          pnpm --filter @game/server exec prisma generate
-          pnpm --filter @game/server exec prisma migrate deploy
-          pnpm --filter @game/server build
-          pnpm --filter @game/client build
-          if [ -f packages/client/drak-build-preview.test.mjs ]; then node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs; fi
-      - name: Install isolated browser runner
+          pnpm exec prisma generate
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate status
+          test "$(psql "${DATABASE_URL%%\?*}" -Atc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')" = 14
+      - run: pnpm --filter @game/server build
+      - run: pnpm --filter @game/server exec vitest run src/__tests__/drakTaming.test.ts
+      - run: pnpm --filter @game/server test
+      - run: pnpm --filter @game/client exec tsc --noEmit
+      - run: pnpm --filter @game/client exec vite build
+      - name: CORE preview lifecycle
+        run: node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs
+      - name: Real two-client taming and process restart (${{ matrix.animal }})
+        env:
+          DRAK_CI_SMOKE: "1"
+          DRAK_TAME_MANAGED_SERVER: "1"
+          DRAK_TAME_FIXTURE: ${{ matrix.animal }}
+          NODE_ENV: production
+          ENFORCE_HTTPS: "false"
+          REDIS_URL: redis://127.0.0.1:6379
+          DEV_BOTS: "0"
+          PORT: "2567"
         run: |
-          mkdir -p qa-browser
-          printf '{"private":true}\n' > qa-browser/package.json
-          npm --prefix qa-browser install --save-exact playwright@1.56.1
-          qa-browser/node_modules/.bin/playwright install --with-deps chromium webkit
-          qa-browser/node_modules/.bin/playwright --version
-      - name: QA browser, multiplayer and restart regression
-        run: |
+          set -euo pipefail
           export JWT_SECRET="$(openssl rand -hex 48)"
           export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DRAK_PREVIEW_INVITE"
-          node tools/qa/qa02-regression.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: qa02-${{ matrix.name }}
-          path: qa-evidence/
-          if-no-files-found: ignore
-          retention-days: 7
+          if [ "$DRAK_TAME_FIXTURE" = baseline ]; then
+            node packages/server/dist/index.js > "$RUNNER_TEMP/drak-server.log" 2>&1 &
+            pid=$!
+            trap 'kill "$pid" 2>/dev/null || true' EXIT
+            ready=0
+            for i in $(seq 1 60); do
+              if curl -fsS --max-time 2 http://127.0.0.1:2567/health >/dev/null; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+            timeout 180s node packages/client/drak-baseline-smoke.mjs
+          else
+            timeout 300s node packages/client/drak-taming-smoke.mjs
+          fi
