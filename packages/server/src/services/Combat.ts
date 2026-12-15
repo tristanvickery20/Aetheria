@@ -67,8 +67,8 @@ export class Combat {
       engaged?:(p:Player,m:Monster)=>void;
       rangedLineOfSight?:(a:Player,b:Monster)=>boolean;
       tamingLocked?:(m:Monster)=>boolean;
-      onCreatureDeath?:(m:Monster)=>void;
-      onCreatureDamage?:(m:Monster,share:number)=>void;
+      beforeCreatureDamage?:(m:Monster,nextHp:number,apply:()=>void)=>boolean;
+      respawnCreature?:(m:Monster,spawn:{x:number;z:number;kind:MonsterKind})=>boolean;
     }
   ) {}
 
@@ -438,14 +438,19 @@ export class Combat {
 
   dealDamageToMonster(target: Monster, attacker: Player, dmg: number, crit = false, spell = false) {
     if(target.id.startsWith("rn1:")||target.dead||target.hp<=0||this.callbacks.tamingLocked?.(target))return;
-    const priorHp=target.hp;
-    target.hp = Math.max(0, target.hp - dmg);
-    if(target.hp>0&&target.hp<priorHp)this.callbacks.onCreatureDamage?.(target,(priorHp-target.hp)/Math.max(1,target.maxHp));
+    const hp=Math.max(0,target.hp-dmg);
+    const apply=()=>this.applyMonsterDamage(target,attacker,dmg,crit,spell,hp);
+    if(hp<target.hp&&this.callbacks.beforeCreatureDamage?.(target,hp,apply))return;
+    apply();
+  }
+
+  private applyMonsterDamage(target:Monster,attacker:Player,dmg:number,crit:boolean,spell:boolean,hp:number){
+    if(target.dead||target.hp<=0||this.state.monsters.get(target.id)!==target)return;
+    target.hp=hp;
     target.targetId = target.drakSubdued?"":attacker.id;
     this.callbacks.broadcast("damage", { targetId: target.id, amount: dmg, from: attacker.id, crit, ...(spell?{spell:true}:{}) });
     if (target.hp === 0 && !target.dead) {
       target.dead = true;
-      this.callbacks.onCreatureDeath?.(target);
       // Clear any stale status-tick accumulators for this monster — without
       // this, entries keep accruing memory until the monster is despawned.
       for (const key of this.statusTickAcc.keys()) {
@@ -479,6 +484,7 @@ export class Combat {
         this.respawnTimers.delete(monsterId);
         const mon = this.state.monsters.get(monsterId);
         if (!mon || !spawn) return;
+        if(this.callbacks.respawnCreature?.(mon,spawn))return;
         const md = MONSTERS[spawn.kind];
         const maxHp=drakCreature(spawn.kind)?mon.maxHp:md.hp;
         mon.hp = maxHp; mon.maxHp = maxHp; mon.dead = false;
@@ -553,19 +559,19 @@ export class Combat {
         const last = this.statusTickAcc.get(key) ?? now;
         if (now - last >= def.tickMs) {
           this.statusTickAcc.set(key, now);
-          const priorHp=m.hp;
-          m.hp = Math.max(0, m.hp - def.tickDmg);
-          if(m.hp>0&&m.hp<priorHp)this.callbacks.onCreatureDamage?.(m,(priorHp-m.hp)/Math.max(1,m.maxHp));
-          this.callbacks.broadcast("damage", { targetId: m.id, amount: def.tickDmg, from: s.fromId || s.kind });
+          const hp=Math.max(0,m.hp-def.tickDmg),damage=def.tickDmg,source=s.fromId||s.kind,killerId=s.fromId;
+          const apply=()=>{
+          if(m.dead||m.hp<=0||this.state.monsters.get(m.id)!==m)return;
+          m.hp=hp;
+          this.callbacks.broadcast("damage", { targetId: m.id, amount: damage, from: source });
           if (m.hp === 0 && !m.dead) {
             m.dead = true;
-            this.callbacks.onCreatureDeath?.(m);
             m.statuses.clear();
             // Clear stale status-tick keys for this monster (same as primary kill path).
             for (const k of this.statusTickAcc.keys()) {
               if (k.endsWith(":" + m.id)) this.statusTickAcc.delete(k);
             }
-            const killer = this.state.players.get(s.fromId);
+            const killer = this.state.players.get(killerId);
             if (killer) {
               const mdef = MONSTERS[m.kind as MonsterKind];
               this.callbacks.grantExp(killer, mdef.exp);
@@ -578,6 +584,7 @@ export class Combat {
               this.respawnTimers.delete(monsterId2);
               const mon = this.state.monsters.get(monsterId2);
               if (!mon || !spawn) return;
+              if(this.callbacks.respawnCreature?.(mon,spawn))return;
               const md = MONSTERS[spawn.kind];
               const maxHp=drakCreature(spawn.kind)?mon.maxHp:md.hp;
         mon.hp = maxHp; mon.maxHp = maxHp; mon.dead = false;
@@ -586,6 +593,10 @@ export class Combat {
             }, GAME_CONFIG.RESPAWN_MS);
             this.respawnTimers.set(monsterId2, t2);
           }
+          };
+          if(hp<m.hp&&this.callbacks.beforeCreatureDamage?.(m,hp,apply))break;
+          apply();
+          if(m.dead)break;
         }
       }
     }

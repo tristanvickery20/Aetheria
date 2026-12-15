@@ -62,6 +62,7 @@ import {harvestDrakResource,listDrakResourceStates} from "../services/DrakGather
 import {commitDrakCraft} from "../services/DrakCrafting.js";
 import {commitDrakFood} from "../services/DrakFood.js";
 import {DrakTamingService} from "../services/DrakTaming.js";
+import {DrakFieldLease} from "../services/DrakFieldLease.js";
 import {planDrakDrawWeapon,drakPendingPreferredWeapon} from "@game/shared";
 import {loadDrakStorage,commitDrakStorage} from "../services/DrakStorage.js";
 import {commitDrakPlacement,listDrakStructures,commitDrakDoor} from "../services/DrakBuilding.js";
@@ -272,10 +273,14 @@ export class WorldRoom extends Room<WorldState> {
       if(p.dead)targets?.clear();
     }
   }
+  private fieldLease=new DrakFieldLease();
+  private ownsField=false;
+  private tamingCleanupAt=0;
+  private tamingCleanupBusy=false;
   private drakTaming=new DrakTamingService(Date.now,token=>{
     const m=token as Monster,home=this.monsterSpawn.get(m.id);
     return home?{kind:m.kind,homeX:home.x,homeZ:home.z,x:m.pos.x,z:m.pos.z,hp:m.hp}:undefined;
-  });
+  },this.fieldLease);
   private projectWolf(m:Monster){
     if(m.kind!=="wolf")return;
     const state=this.drakTaming.wolfState(m);
@@ -572,7 +577,7 @@ export class WorldRoom extends Room<WorldState> {
       if(!current||gear.revision>current.revision){this.rememberPendingWeapon(p,gear);p.drakOffHandUntil=0;p.drakVisualGearJson=publicDrakGear(gear);this.combatSvc.recalcStats(p);this.clients.find(c=>c.sessionId===sid)?.send("drakPrivateGear",{characterId,gear});}
     }
   }
-  onDispose(){this.unsubscribeDrakGear?.();}
+  async onDispose(){this.unsubscribeDrakGear?.();if(this.ownsField)await this.fieldLease.close().catch(e=>console.error("[Drak field] release",e));}
 
   intents = new Map<string, Intent>();
   lastAttack = new Map<string, number>();
@@ -648,6 +653,10 @@ export class WorldRoom extends Room<WorldState> {
     const mapId: MapId = (opts?.mapId ?? "field") as MapId;
     const state = new WorldState();
     this.setState(state);
+    if(mapId==="field"){
+      await this.fieldLease.acquire(()=>{void this.disconnect();});
+      this.ownsField=true;
+    }
     this.unsubscribeDrakGear=subscribeDrakGear((id,gear)=>this.applyDrakVisualGear(id,gear));
     this.state.mapId = mapId;
     // Single shared room — no per-world player cap. 50 matches the
@@ -687,8 +696,13 @@ export class WorldRoom extends Room<WorldState> {
         sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data),
         engaged:(p,m)=>this.recordEngagement(p,m),
         tamingLocked:m=>this.drakTaming.isLocked(m),
-        onCreatureDeath:m=>{this.drakTaming.forget(m);this.projectWolf(m);},
-        onCreatureDamage:(m,share)=>{this.drakTaming.hurt(m,share);this.projectWolf(m);}
+        beforeCreatureDamage:(m,hp,apply)=>this.drakTaming.persistDamage(m,hp,m.maxHp,()=>{this.projectWolf(m);apply();}),
+        respawnCreature:(m,home)=>{
+          if(this.state.mapId!=="field"||!(m.kind==="chicken"||m.kind==="wolf"))return false;
+          if(this.state.monsters.get(m.id)!==m)return true;
+          this.state.monsters.delete(m.id);this.monsterSpawn.delete(m.id);this.lastAttack.delete(m.id);
+          this.spawnSvc.spawnMonster(home.kind,home.x,home.z);return true;
+        }
       }
     );
 
@@ -849,6 +863,7 @@ export class WorldRoom extends Room<WorldState> {
     } else {
       const restoredHomes=new Set<string>();
       if(mapId==="field"){
+        // Restore before simulation and prune only after the active IDs are known.
         for(const record of await this.drakTaming.loadActive()){
           const r=record.row;
           this.spawnSvc.spawnMonster(r.kind as MonsterKind,r.homeX,r.homeZ,r.id);
@@ -858,6 +873,10 @@ export class WorldRoom extends Room<WorldState> {
           this.drakTaming.restore(m,record);this.projectWolf(m);
           restoredHomes.add(r.kind+":"+r.homeX+":"+r.homeZ);
         }
+      }
+      if(mapId==="field"){
+        await this.drakTaming.cleanup(new Set(this.state.monsters.keys()));
+        this.tamingCleanupAt=Date.now();
       }
       for (const sp of MAPS[mapId].spawns) if(!restoredHomes.has(sp.kind+":"+sp.x+":"+sp.z))this.spawnMonster(sp.kind, sp.x, sp.z);
       // Treasure chests — 2 per cave on the field map.
@@ -1721,6 +1740,7 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   async onJoin(client: Client, options: { token?: string; characterId?: string }) {
+    if(this.ownsField&&!this.fieldLease.active)throw new Error("field lease unavailable");
     // Colyseus already enforces maxClients (set in onCreate) at the
     // transport level; this is a friendlier error message for the same cap.
     if (this.state.players.size >= this.maxClients) {
@@ -2751,6 +2771,11 @@ export class WorldRoom extends Room<WorldState> {
   }
 
   tickInner(dtMs: number) {
+    if(this.ownsField&&!this.fieldLease.active)return;
+    if(this.ownsField&&Date.now()-this.tamingCleanupAt>=60*60*1000&&!this.tamingCleanupBusy){
+      this.tamingCleanupAt=Date.now();this.tamingCleanupBusy=true;
+      void this.drakTaming.cleanup(new Set(this.state.monsters.keys())).catch(e=>console.error("[Drak taming] cleanup",e)).finally(()=>{this.tamingCleanupBusy=false;});
+    }
     const dt = dtMs / 1000;
     const mapDef = MAPS[this.state.mapId as MapId];
     const world = mapDef.size / 2;

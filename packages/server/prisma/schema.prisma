@@ -233,4 +233,12 @@ model DrakTamingSpawn {
   consumed Boolean @default(false)
   updatedAt DateTime @updatedAt
   @@index([consumed])
+  @@index([updatedAt])
+}
+
+// Fenced owner of the single persistent field room. Times are database UTC.
+model DrakFieldLease {
+  id String @id
+  holder String
+  expiresAt DateTime
 }

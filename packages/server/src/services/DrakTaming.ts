@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import type {Prisma,DrakTamingSpawn} from "@prisma/client";
 import {DRAK_TAME_RESERVATION_MS,planDrakPassiveFeed,planDrakWolfStrike,planDrakWolfFeed,advanceDrakWolfAttempt,hurtDrakWolfAttempt,type DrakWolfAttempt,type DrakWolfRead,type DrakWolfFeedResult,readDrakGearJson,type DrakTameActor,type DrakTameTarget,type DrakTameAttempt,type DrakTamePlan} from "@game/shared";
 import {prisma} from "../db.js";
+import {DrakFieldLease,DrakFieldLeaseLost,DRAK_TAMING_RETENTION_MS} from "./DrakFieldLease.js";
 import {publishDrakGear} from "./DrakGearUpdates.js";
 
 type Failure={ok:false;reason:"unavailable"|"conflict"|"consumed"};
@@ -15,12 +16,12 @@ type SpawnState=Attempts&{id:string;version:string|null;location:Location;wolfRe
 export type RestoredTamingSpawn={row:DrakTamingSpawn;attempt:DrakTameAttempt|null;wolf:DrakWolfAttempt|null};
 type Strike=ReturnType<typeof planDrakWolfStrike>;
 class Conflict extends Error {}
-const conflict=(e:unknown)=>e instanceof Conflict||!!(e&&typeof e==="object"&&"code" in e&&["P2002","P2034"].includes(String(e.code)));
+const conflict=(e:unknown)=>e instanceof Conflict||e instanceof DrakFieldLeaseLost||!!(e&&typeof e==="object"&&"code" in e&&["P2002","P2034"].includes(String(e.code)));
 
 export class DrakTamingService {
  private readonly spawns=new WeakMap<object,SpawnState>();
  private pending=0;
- constructor(private readonly now:()=>number=Date.now,private readonly locate?:(token:object)=>Location|undefined){}
+ constructor(private readonly now:()=>number=Date.now,private readonly locate?:(token:object)=>Location|undefined,private readonly lease?:DrakFieldLease){}
  hasPending():boolean{return this.pending>0;}
  private stateFor(token:object,target:DrakTameTarget):SpawnState{
   let s=this.spawns.get(token);
@@ -37,7 +38,10 @@ export class DrakTamingService {
  }
  // Clocks continue during downtime. An already expired claim is not revived.
  async loadActive():Promise<RestoredTamingSpawn[]>{
-  const rows=await prisma.drakTamingSpawn.findMany({where:{consumed:false,stateJson:{not:null}}});
+  const rows=await prisma.$transaction(async tx=>{
+   await this.lease?.fence(tx);
+   return tx.drakTamingSpawn.findMany({where:{consumed:false,stateJson:{not:null}}});
+  });
   const result:RestoredTamingSpawn[]=[];
   for(const row of rows){
    if(!row.id||!["chicken","wolf"].includes(row.kind)||![row.homeX,row.homeZ,row.x,row.z].every(Number.isFinite)||row.hp<=0)continue;
@@ -55,8 +59,24 @@ export class DrakTamingService {
   const {row,attempt,wolf}=record;
   this.spawns.set(token,{id:row.id,version:row.version,location:{kind:row.kind,homeX:row.homeX,homeZ:row.homeZ,x:row.x,z:row.z,hp:row.hp},attempt,wolf,wolfRead:wolf?advanceDrakWolfAttempt(wolf,wolf.updatedAt)?.state??null:null,busy:false,consumed:false,blocked:false});
  }
- private async write(tx:Prisma.TransactionClient,token:object,s:SpawnState,attempts:Attempts,consumed=false){
-  const location=this.locate?.(token)??s.location;
+ /** Only a fenced field owner may remove historical records. Never remove a
+  * projected life (even an expired claim may be fed again with its CAS).
+  * Every valid attempt expires within 60s; 24h retention is deliberately
+  * conservative. UUID life IDs are never recycled by the production spawn path. */
+ async cleanup(liveIds:ReadonlySet<string>):Promise<number>{
+  if(!this.lease)throw new Error("cleanup requires field lease");
+  return prisma.$transaction(async tx=>{
+   await this.lease!.fence(tx);
+   const rows=await tx.drakTamingSpawn.findMany({where:{updatedAt:{lt:new Date(this.now()-DRAK_TAMING_RETENTION_MS)}},select:{id:true,version:true},orderBy:{updatedAt:"asc"},take:500});
+   const retired=rows.filter(r=>!liveIds.has(r.id));
+   if(!retired.length)return 0;
+   const result=await tx.drakTamingSpawn.deleteMany({where:{OR:retired.map(r=>({id:r.id,version:r.version}))}});
+   return result.count;
+  });
+ }
+ private async write(tx:Prisma.TransactionClient,token:object,s:SpawnState,attempts:Attempts,consumed=false,hp?:number){
+  await this.lease?.fence(tx);
+  const location={...(this.locate?.(token)??s.location),...(hp===undefined?{}:{hp})};
   const version=randomUUID(),stateJson=attempts.attempt||attempts.wolf?JSON.stringify(attempts):null;
   const data={...location,version,stateJson,consumed};
   if(s.version===null)await tx.drakTamingSpawn.create({data:{id:s.id,...data}});
@@ -93,22 +113,33 @@ export class DrakTamingService {
   }catch(e){if(!conflict(e))console.error("[Drak taming] strike commit",e);return {ok:false,reason:"busy"};}
   finally{this.unlock(s);}
  }
- // Combat callbacks initiate an invalidation immediately, before the next
- // simulation action can interact with this creature. Failed writes quarantine
- // that life locally instead of allowing an inconsistent food transaction.
- private async invalidate(token:object,dead:boolean,share=0):Promise<void>{
+ /** True means the combat caller must NOT apply damage itself. For durable
+  * lives commit the post-damage HP/claim first, then publish HP and rewards.
+  * A DB failure leaves the live HP unchanged; quarantine ambiguous outcomes
+  * until room reload, rather than allowing a second conflicting write. */
+ persistDamage(token:object,nextHp:number,maxHp:number,apply:()=>void):boolean{
   const s=this.spawns.get(token);
-  if(!s||this.isLocked(token)||s.consumed||s.version===null)return;
-  if(!dead&&share<=0)return;
-  const wolf=dead?null:s.wolf?hurtDrakWolfAttempt(s.wolf,this.now(),Math.min(1,share))?.attempt??null:null;
+  if(!s||s.version===null)return false;
+  if(this.isLocked(token)||s.consumed)return true;
+  const location=this.locate?.(token)??s.location;
+  if(!Number.isInteger(nextHp)||nextHp<0||nextHp>=location.hp)return false;
+  const dead=nextHp===0;
+  const share=Math.min(1,(location.hp-nextHp)/Math.max(1,maxHp));
+  const wolf=dead?null:s.wolf?hurtDrakWolfAttempt(s.wolf,this.now(),share)?.attempt??null:null;
   const attempts={attempt:null,wolf};
   this.lock(s);
-  try{const write=await prisma.$transaction(tx=>this.write(tx,token,s,attempts));this.adopt(s,write,attempts);}
-  catch(e){s.blocked=true;console.error("[Drak taming] damage/death persistence failed",s.id,e);}
-  finally{this.unlock(s);}
+  void (async()=>{
+   try{
+    const write=await prisma.$transaction(tx=>this.write(tx,token,s,attempts,dead,nextHp));
+    this.adopt(s,write,attempts,dead);
+    // Apply synchronously while holding the local spawn lock. No other
+    // command may observe a successful hit before its durable invalidation.
+    if(!this.lease||this.lease.active)apply();
+   }catch(e){s.blocked=true;console.error("[Drak taming] damage commit failed",s.id,e);}
+   finally{this.unlock(s);}
+  })();
+  return true;
  }
- forget(token:object):void{void this.invalidate(token,true);}
- hurt(token:object,share:number):void{void this.invalidate(token,false,share);}
  async feed(token:object,request:FeedRequest,access:FeedAccess):Promise<DrakFeedResult>{
   const {characterId,userId,targetId,expectedRevision}=request;
   if(!characterId||!userId||!targetId||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)return {ok:false,reason:"invalid"};
