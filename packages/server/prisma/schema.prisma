@@ -216,3 +216,21 @@ model DrakStructure {
   @@unique([mapId, slot])
   @@index([ownerId, mapId])
 }
+
+
+// Durable field creature attempt. The version nonce is a CAS lease, not a
+// client-visible revision. Completed lives are tombstoned against replay.
+model DrakTamingSpawn {
+  id String @id
+  version String
+  kind String
+  homeX Float
+  homeZ Float
+  x Float
+  z Float
+  hp Int
+  stateJson String?
+  consumed Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  @@index([consumed])
+}

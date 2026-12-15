@@ -45,7 +45,7 @@ function bagAndRoster<A>(input:FeedInput<A>):Failure|{ok:true;gear:GearStateV1;p
   if(pets.length>=DRAK_TAME_CAP)return {ok:false,reason:"full"};
   return {ok:true,gear,pets};
 }
-function debit(gear:GearStateV1,id:string):boolean{
+function debit(gear:GearStateV1,id:"berry"|typeof DRAK_WOLF_TAME_FOOD):boolean{
   const n=gear.bag[id]??0;
   if(n<1)return false;
   if(n===1)delete gear.bag[id];else gear.bag[id]=n-1;

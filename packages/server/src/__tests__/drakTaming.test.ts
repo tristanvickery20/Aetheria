@@ -11,7 +11,7 @@ describe.skipIf(!ciDb)("Drak taming persisted transaction",()=>{
    const create=()=>prisma.character.create({data:{userId:user.id,name:"tame_"+randomUUID(),job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify({...emptyDrakGear(),bag:{berry:5}})}});
    const [a,b]=await Promise.all([create(),create()]);
    let now=0;const svc=new DrakTamingService(()=>now),token={};
-   const target={id:"chicken1",kind:"chicken",alive:true,x:1,z:0};
+   const target={id:"chicken_"+randomUUID(),kind:"chicken",alive:true,x:1,z:0};
    const access=(id:string)=>()=>({actor:{id,alive:true,x:0,z:0},target});
    const request=(id:string,expectedRevision:number)=>({characterId:id,userId:user.id,targetId:target.id,expectedRevision});
    const first=svc.feed(token,request(a.id,0),access(a.id));
@@ -41,8 +41,8 @@ describe.skipIf(!ciDb)("Drak taming persisted transaction",()=>{
   try{
    const actor=await prisma.character.create({data:{userId:user.id,name:"tame_"+randomUUID(),job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify({...emptyDrakGear(),bag:{berry:5}})}});
    const svc=new DrakTamingService(()=>0),token={};
-   const request={characterId:actor.id,userId:user.id,targetId:"chicken1",expectedRevision:0};
-   const live={actor:{id:actor.id,alive:true,x:0,z:0},target:{id:"chicken1",kind:"chicken",alive:true,x:1,z:0}};
+   const request={characterId:actor.id,userId:user.id,targetId:"chicken_"+randomUUID(),expectedRevision:0};
+   const live={actor:{id:actor.id,alive:true,x:0,z:0},target:{id:request.targetId,kind:"chicken",alive:true,x:1,z:0}};
    expect(await svc.feed(token,{...request,userId:"wrong"},()=>live)).toEqual({ok:false,reason:"unavailable"});
    let calls=0;
    expect(await svc.feed(token,request,()=>++calls===1?live:null)).toEqual({ok:false,reason:"unavailable"});
@@ -60,13 +60,13 @@ describe.skipIf(!ciDb)("Drak wolf transaction uses the same ownership commit",()
    const create=()=>prisma.character.create({data:{userId:user.id,name:"wolf_"+randomUUID(),job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify({...emptyDrakGear(),bag:{wolf_meat:5}})}});
    const [a,b]=await Promise.all([create(),create()]);
    let now=0;const svc=new DrakTamingService(()=>now),token={};
-   const target={id:"wolf1",kind:"wolf",alive:true,x:1,z:0};
+   const target={id:"wolf_"+randomUUID(),kind:"wolf",alive:true,x:1,z:0};
    const actor=(id:string)=>({id,alive:true,x:0,z:0});
    const access=(id:string)=>()=>({actor:actor(id),target});
    const request=(id:string,expectedRevision:number)=>({characterId:id,userId:user.id,targetId:target.id,expectedRevision});
    expect(await svc.feed(token,request(a.id,0),access(a.id))).toEqual({ok:false,reason:"awake"});
-   expect(svc.strike(token,actor(a.id),target,7)).toMatchObject({ok:true,state:{subdued:false}});
-   now=1250;expect(svc.strike(token,actor(a.id),target,7)).toMatchObject({ok:true,state:{subdued:true}});
+   expect(await svc.strike(token,actor(a.id),target,7)).toMatchObject({ok:true,state:{subdued:false}});
+   now=1250;expect(await svc.strike(token,actor(a.id),target,7)).toMatchObject({ok:true,state:{subdued:true}});
    expect(await svc.feed(token,request(b.id,0),access(b.id))).toEqual({ok:false,reason:"busy"});
    expect(await svc.feed(token,request(a.id,0),access(a.id))).toMatchObject({ok:true,pet:null});
    now=6250;expect(await svc.feed(token,request(a.id,1),access(a.id))).toMatchObject({ok:true,pet:null});

@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {
   Player, Monster, MonsterKind, MONSTERS, drakCreature, DRAK_RESOURCE_MANIFEST, DRAK_RESOURCE_DEFS, isDrakResourceKind
 } from "@game/shared";
@@ -35,12 +36,12 @@ export class Spawn {
     return mult;
   }
 
-  spawnMonster(kind: MonsterKind, x: number, z: number) {
+  spawnMonster(kind: MonsterKind, x: number, z: number, restoredId?:string) {
     const def = MONSTERS[kind];
     if (!def) return;
     const fixed=this.state.mapId==="field"&&isDrakResourceKind(kind)?DRAK_RESOURCE_MANIFEST.find(n=>n.kind===kind&&n.x===x&&n.z===z):undefined;
     if(this.state.mapId==="field"&&isDrakResourceKind(kind)&&!fixed)return;
-    const id = fixed?.id??`m_${Math.random().toString(36).slice(2, 9)}`;
+    const id = fixed?.id??restoredId??((this.state.mapId==="field"&&(kind==="chicken"||kind==="wolf"))?`m_${randomUUID()}`:`m_${Math.random().toString(36).slice(2, 9)}`);
     if(this.state.monsters.has(id))return;
     const m = new Monster();
     m.id = id; m.kind = kind;

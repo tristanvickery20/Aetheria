@@ -272,7 +272,10 @@ export class WorldRoom extends Room<WorldState> {
       if(p.dead)targets?.clear();
     }
   }
-  private drakTaming=new DrakTamingService();
+  private drakTaming=new DrakTamingService(Date.now,token=>{
+    const m=token as Monster,home=this.monsterSpawn.get(m.id);
+    return home?{kind:m.kind,homeX:home.x,homeZ:home.z,x:m.pos.x,z:m.pos.z,hp:m.hp}:undefined;
+  });
   private projectWolf(m:Monster){
     if(m.kind!=="wolf")return;
     const state=this.drakTaming.wolfState(m);
@@ -281,7 +284,7 @@ export class WorldRoom extends Room<WorldState> {
     m.drakTameProgress=state?Math.round(100*state.progress):0;
     if(m.drakSubdued)m.targetId="";
   }
-  private performDrakSubdue(client:Client,input:unknown){
+  private async performDrakSubdue(client:Client,input:unknown){
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid);
     const id=input&&typeof input==="object"&&"monsterId" in input?input.monsterId:null;
     const fail=(reason:string)=>{client.send("drakSubdueResult",{ok:false,monsterId:typeof id==="string"?id:"",reason});client.send("system",{text:"Subdue: "+reason.replaceAll("_"," ")});};
@@ -291,11 +294,14 @@ export class WorldRoom extends Room<WorldState> {
     if(!this.checkRateLimit(sid,"drak-subdue",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid)||this.drawingWeapon.has(p)||this.drakTaming.isLocked(m))return fail("busy");
     if(Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>2.5||!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,m.pos.x,m.pos.z))return fail("range");
     if(!p.drakInCombat&&this.pendingPreferredWeapon.has(p)){this.recordEngagement(p,m);return fail("draw_weapon");}
-    const result=this.combatSvc.handleWolfStrike(sid,id,damage=>this.drakTaming.strike(m,{id:cid,alive:true,x:p.pos.x,z:p.pos.z},{id,kind:m.kind,alive:true,x:m.pos.x,z:m.pos.z},damage));
+    this.rangedPending.add(sid);
+    try{
+    const result=await this.combatSvc.handleWolfStrike(sid,id,damage=>this.drakTaming.strike(m,{id:cid,alive:true,x:p.pos.x,z:p.pos.z},{id,kind:m.kind,alive:true,x:m.pos.x,z:m.pos.z},damage));
     if(!result.ok)return fail(result.reason);
     this.projectWolf(m);this.refreshDrakCombat();
     client.send("drakSubdueResult",{...result,monsterId:id});
     client.send("system",{text:result.subdued?"Wolf unconscious. Feed raw meat before it wakes.":result.hit?"Wolf torpor: "+m.drakTorpor+"%.":"Subdue strike missed."});
+    }catch(e){console.error("[Drak subdue]",e);fail("unavailable");}finally{this.rangedPending.delete(sid);}
   }
   private async performDrakFeed(client:Client,input:unknown){
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),uid=this.playerUserId.get(sid);
@@ -638,7 +644,7 @@ export class WorldRoom extends Room<WorldState> {
     return true;
   }
 
-  onCreate(opts: { mapId?: MapId }) {
+  async onCreate(opts: { mapId?: MapId }) {
     const mapId: MapId = (opts?.mapId ?? "field") as MapId;
     const state = new WorldState();
     this.setState(state);
@@ -756,7 +762,7 @@ export class WorldRoom extends Room<WorldState> {
       {
         spawnGroundItem: (itemId, qty, x, z) => this.spawnGroundItem(itemId, qty, x, z),
         cancelRespawn: (monsterId) => this.combatSvc.cancelRespawn(monsterId),
-        keepMonster:m=>this.drakTaming.isLocked(m),
+        keepMonster:m=>this.drakTaming.isReserved(m),
       }
     );
 
@@ -804,7 +810,7 @@ export class WorldRoom extends Room<WorldState> {
     // ── Seasonal events ───────────────────────────────────────────────────────
     this.state.season = getCurrentSeason();
     this.setPatchRate(1000 / 20);
-    this.setSimulationInterval((dt) => this.tick(dt), 1000 / GAME_CONFIG.TICK_RATE);
+    // Start simulation only after durable creature attempts have been restored.
 
     // Dungeon: randomize mob spawns + scatter treasure chests every visit
     if (mapId === "dungeon") {
@@ -841,7 +847,19 @@ export class WorldRoom extends Room<WorldState> {
         this.spawnGroundItem(t.itemId, t.qty, x, z);
       }
     } else {
-      for (const sp of MAPS[mapId].spawns) this.spawnMonster(sp.kind, sp.x, sp.z);
+      const restoredHomes=new Set<string>();
+      if(mapId==="field"){
+        for(const record of await this.drakTaming.loadActive()){
+          const r=record.row;
+          this.spawnSvc.spawnMonster(r.kind as MonsterKind,r.homeX,r.homeZ,r.id);
+          const m=this.state.monsters.get(r.id);
+          if(!m)throw Error("Cannot restore durable creature "+r.id);
+          m.pos.x=r.x;m.pos.z=r.z;m.hp=Math.min(m.maxHp,r.hp);
+          this.drakTaming.restore(m,record);this.projectWolf(m);
+          restoredHomes.add(r.kind+":"+r.homeX+":"+r.homeZ);
+        }
+      }
+      for (const sp of MAPS[mapId].spawns) if(!restoredHomes.has(sp.kind+":"+sp.x+":"+sp.z))this.spawnMonster(sp.kind, sp.x, sp.z);
       // Treasure chests — 2 per cave on the field map.
       for (const info of generateChestSpawns()) {
         const chest = new ChestSchema();
@@ -852,6 +870,8 @@ export class WorldRoom extends Room<WorldState> {
         this.state.chests.set(info.id, chest);
       }
     }
+
+    this.setSimulationInterval((dt) => this.tick(dt), 1000 / GAME_CONFIG.TICK_RATE);
 
     // Dev bots: spawn fake players for solo multiplayer testing.
     // Hard-gated to non-production — DEV_BOTS in prod = log + ignore.
@@ -1012,7 +1032,7 @@ export class WorldRoom extends Room<WorldState> {
       if (!payload) return;
       this.farmingSvc.handleHarvestPlant(client, payload.plantId);
     });
-    this.onMessage("drakSubdue",(client,msg:unknown)=>this.performDrakSubdue(client,msg));
+    this.onMessage("drakSubdue",(client,msg:unknown)=>{void this.performDrakSubdue(client,msg);});
     this.onMessage("feedAnimal",(client,msg:unknown)=>{
       const p=this.state.players.get(client.sessionId);
       if(p?.drakRulesLevel){void this.performDrakFeed(client,msg);return;}

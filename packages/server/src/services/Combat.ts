@@ -312,7 +312,7 @@ export class Combat {
 
   /** Explicit nonlethal action shares the normal attack clock and D20 resolver.
    * Never changes HP, grants XP/loot or opens an off-hand window. */
-  handleWolfStrike(sid:string,targetId:string,apply:(damage:number)=>{ok:false;reason:string}|{ok:true;state:{subdued:boolean;torpor:number;maxTorpor:number}|null}){
+  async handleWolfStrike(sid:string,targetId:string,apply:(damage:number)=>Promise<{ok:false;reason:string}|{ok:true;state:{subdued:boolean;torpor:number;maxTorpor:number}|null}>){
     const p=this.state.players.get(sid),target=this.state.monsters.get(targetId);
     const fighter=p&&this.callbacks.fighterContext?.(p);
     const creature=drakCreature("wolf");
@@ -326,7 +326,7 @@ export class Combat {
     if(remaining>0)return {ok:false as const,reason:"action_recovering",remainingMs:remaining};
     const roll=resolveFighterWeapon(fighter.profile,fighter.gear,creature,distance,Math.random);
     if(!roll)return {ok:false as const,reason:"unavailable"};
-    const result=apply(roll.hit?roll.damage:0);
+    const result=await apply(roll.hit?roll.damage:0);
     if(!result.ok)return result;
     this.lastAttack.set(sid,now);this.offHandWindows.delete(p);p.drakOffHandUntil=0;
     if(!result.state?.subdued){target.targetId=sid;this.callbacks.engaged?.(p,target);}
