@@ -197,3 +197,7 @@ Owner reports contextual controls otherwise work on iPhone; character became stu
 
 ### INT-01 isolated P9 reconciliation
 Manager authorized isolated branch from exact 7e4d46e2, no P10/merge/deploy. Native shared taming rules replace unconfirmed Wildwire game-local imports; keep P9 transaction and combat integration, preserve latest building and movement. See INT_01_DONOR_LICENSE_RECONCILIATION.md for source inventory and gates. New full regression and taming matrix CI required; no success claimed here.
+
+
+### INT-01 corrective assignment
+Prior 150cd663 failed shared build with TS7053; narrowed native food key. Added DrakTamingSpawn migration and transactional creature version lease, restore active attempts before field simulation, retain existing gear/roster CAS. Partial and completed taming now have real process-restart smoke gates in chicken/wolf matrix; added stale replica DB regression. Offline timers continue as normal. No new dependencies or companion commands; no production migration or deployment. Exact-head CI pending.

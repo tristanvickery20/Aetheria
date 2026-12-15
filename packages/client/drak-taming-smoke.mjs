@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
 import {createRequire} from "node:module";
+import {spawn} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {Client} from "colyseus.js";
 import {MONSTERS,DRAK_TAME_FEED_MS,DRAK_TAME_REACH} from "@game/shared";
 
@@ -20,6 +22,42 @@ const db=new PrismaClient();
 const fixture=process.env.DRAK_TAME_FIXTURE??"chicken";
 assert.ok(fixture==="chicken"||fixture==="wolf");
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const managed=process.env.DRAK_TAME_MANAGED_SERVER==="1";
+let server=null;
+async function startServer(){
+ assert.ok(managed&&process.env.DRAK_CI_SMOKE==="1");
+ server=spawn(process.execPath,[fileURLToPath(new URL("../server/drak-taming-ci-server.mjs",import.meta.url))],{stdio:"inherit",env:process.env});
+ server.on("error",e=>console.error("[CI server spawn]",e));
+ await waitFor("new server health",async()=>{
+  if(server.exitCode!==null||server.signalCode!==null)throw Error("server exited during startup");
+  try{return (await fetch(HTTP+"/health",{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}
+ },15000);
+}
+async function stopServer(){
+ const p=server;server=null;
+ if(!p||p.exitCode!==null||p.signalCode!==null)return;
+ const done=new Promise(resolve=>p.once("exit",resolve));
+ p.kill("SIGKILL");await done;
+}
+async function crashRestart(){
+ assert.ok(managed,"restart requires disposable managed server");
+ rooms.clear(); // sockets belonged to the process being killed, not new rooms
+ await stopServer();await startServer();
+}
+async function checkCompletedLife(a,id,petId,food,quantity){
+ const saved=await row(a),pets=JSON.parse(saved.petsJson);
+ assert.equal(pets.length,1);assert.equal(pets[0].id,petId);
+ assert.equal(JSON.parse(saved.drakGearJson).bag[food],quantity);
+ const life=await db.drakTamingSpawn.findUniqueOrThrow({where:{id}});
+ assert.equal(life.consumed,true);assert.equal(life.stateJson,null);
+}
+async function verifyRestoredLife(owner,peer,id,kind,subdued=false){
+ await waitFor("same durable creature on both restarted clients",()=>owner.state.monsters.has(id)&&peer.state.monsters.has(id));
+ const m=owner.state.monsters.get(id);
+ assert.equal(m.kind,kind);
+ if(subdued)assert.ok(m.drakSubdued&&m.drakTameProgress>0);
+ assert.equal(Array.from(owner.state.monsters.values()).filter(x=>x.kind===kind&&Math.hypot(x.pos.x,x.pos.z)<12&&!x.dead).length,1,"restoration must not clone the authored animal");
+}
 // Joining resolves before the first Colyseus schema patch arrives.
 const self=r=>r.state?.players?.get(r.sessionId);
 async function waitFor(label,predicate,ms=12000){
@@ -96,7 +134,7 @@ async function firstFeed(r,results,id,revision){
 async function main(){
  const a=await account("a"),b=await account("b");
  let peer=await connect(b);
- const roomId=peer.roomId;
+ let roomId=peer.roomId;
  let lastCandidates=[];
  const target=await waitFor("authored chicken",()=>{
   const ms=Array.from(peer.state.monsters.values()).filter(m=>!m.dead);
@@ -114,7 +152,7 @@ async function main(){
  const ag=await seed(a,initial);
  let owner=await connect(a,roomId);
  await waitFor("peer observes owner",()=>peer.state.players.has(owner.sessionId));
- const ar=receiver(owner);
+ let ar=receiver(owner);
  const first=await firstFeed(owner,ar,id,ag.revision);
  assert.equal(first.ok,true);assert.ok(Math.abs(first.progress-1/3)<1e-6);assert.equal(first.petId,null);
  let saved=await row(a),gear=JSON.parse(saved.drakGearJson);
@@ -125,8 +163,18 @@ async function main(){
  // Isolate replay validation from the intentional two-requests-per-second gate.
  await sleep(1100);
  const stale=await feed(owner,ar,id,ag.revision);assert.deepEqual(stale,{ok:false,monsterId:id,reason:"stale"});
+ if(managed){
+  const life=await db.drakTamingSpawn.findUniqueOrThrow({where:{id}});
+  assert.equal(JSON.parse(life.stateJson).attempt.feeds,1);
+  await crashRestart();
+  owner=await connect(a);roomId=owner.roomId;peer=await connect(b,roomId);ar=receiver(owner);
+  await verifyRestoredLife(owner,peer,id,"chicken");
+  assert.equal(JSON.parse((await row(a)).drakGearJson).bag.berry,4);
+  assert.equal((await row(a)).petsJson,"[]");
+ }
  await leave(peer,owner);
- const bg=await seed(b,{x:settled.pos.x,z:settled.pos.z});
+ const restoredPos=owner.state.monsters.get(id).pos;
+ const bg=await seed(b,{x:restoredPos.x,z:restoredPos.z});
  peer=await connect(b,roomId);
  const br=receiver(peer);
  await approach(peer,id);
@@ -161,6 +209,15 @@ async function main(){
  assert.deepEqual(JSON.parse(self(owner).petsJson),pets);
  await leave(owner,peer);
  assert.deepEqual(JSON.parse((await row(a)).petsJson),pets);
+ if(managed){
+  await checkCompletedLife(a,id,last.petId,"berry",2);
+  await crashRestart();owner=await connect(a);peer=await connect(b,owner.roomId);
+  assert.equal(owner.state.monsters.has(id),false);assert.equal(peer.state.monsters.has(id),false);
+  await waitFor("completed chicken ownership survives process restart",()=>JSON.parse(self(owner)?.petsJson??"[]").some(p=>p.id===last.petId));
+  await checkCompletedLife(a,id,last.petId,"berry",2);
+  assert.equal((await feed(owner,receiver(owner),id,last.gearRevision)).ok,false);
+  console.log("[PASS] chicken partial claim and completed ownership survive real process restart");
+ }
  console.log("[PASS] real feeding, digestion, stale/replay rejection, competing owner exclusion, preserved gear, peer despawn and saved roster after reconnect/logout");
 }
 
@@ -177,12 +234,12 @@ async function wolfMain(){
  const ag=await seedWolf(a,{x:1,z:0});
  const bg=await seedWolf(b,{x:15,z:0});
  let owner=await connect(a);
- const roomId=owner.roomId;
+ let roomId=owner.roomId;
  let peer=await connect(b,roomId);
  await waitFor("both Fighter clients ready",()=>self(owner)?.drakRulesLevel===4&&self(peer)?.drakRulesLevel===4&&peer.state.players.has(owner.sessionId));
  const target=await waitFor("real fixture wolf",()=>Array.from(owner.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&Math.hypot(m.pos.x,m.pos.z)<12));
  const id=target.id,initialHp=target.hp,initialExp=self(owner).exp;
- const ar=receiver(owner),subdue=[],combat=[];
+ let ar=receiver(owner);const subdue=[],combat=[];
  owner.onMessage("drakSubdueResult",m=>subdue.push(m));
  owner.onMessage("drakCombatFeedback",m=>combat.push(m));
  const awake=await feed(owner,ar,id,ag.revision);
@@ -242,7 +299,7 @@ async function wolfMain(){
  assert.deepEqual(await feed(peer,br,id,peerGear.revision),{ok:false,monsterId:id,reason:"busy"});
  assert.equal(JSON.parse((await row(b)).drakGearJson).bag.wolf_meat,5);
  const beforePos={...owner.state.monsters.get(id).pos};
- const beforeHP=self(owner).hp;
+ let beforeHP=self(owner).hp;
  let revision=first.gearRevision,last;
  for(let i=0;i<3;i++){
   await approach(owner,id);
@@ -251,7 +308,21 @@ async function wolfMain(){
   if(i<2){
    assert.equal(last.petId,null);
    assert.ok(last.progress>0&&last.progress<1);
-   if(i===0)assert.deepEqual(await feed(owner,ar,id,revision),{ok:false,monsterId:id,reason:"digesting"});
+   if(i===0){
+    assert.deepEqual(await feed(owner,ar,id,revision),{ok:false,monsterId:id,reason:"digesting"});
+    if(managed){
+     const life=await db.drakTamingSpawn.findUniqueOrThrow({where:{id}});
+     assert.ok(JSON.parse(life.stateJson).wolf.affinity>0);
+     await crashRestart();owner=await connect(a);roomId=owner.roomId;peer=await connect(b,roomId);ar=receiver(owner);
+     await verifyRestoredLife(owner,peer,id,"wolf",true);
+     beforeHP=self(owner).hp;
+     assert.equal(JSON.parse((await row(a)).drakGearJson).bag.wolf_meat,3);
+     assert.equal((await row(a)).petsJson,"[]");
+     await approach(peer,id);
+     assert.deepEqual(await feed(peer,receiver(peer),id,peerGear.revision),{ok:false,monsterId:id,reason:"busy"});
+     assert.equal(JSON.parse((await row(b)).drakGearJson).bag.wolf_meat,5);
+    }
+   }
    await sleep(DRAK_TAME_FEED_MS+250);
    assert.equal(self(owner).hp,beforeHP,"unconscious wolf must not attack");
    assert.ok(dist(owner.state.monsters.get(id).pos,beforePos)<.01,"unconscious wolf must not wander");
@@ -270,9 +341,18 @@ async function wolfMain(){
  assert.deepEqual(JSON.parse((await row(a)).petsJson),pets);
  assert.equal(JSON.parse((await row(a)).drakGearJson).bag.wolf_meat,1);
  await leave(owner,peer);
+ if(managed){
+  await checkCompletedLife(a,id,last.petId,"wolf_meat",1);
+  await crashRestart();owner=await connect(a);peer=await connect(b,owner.roomId);
+  assert.equal(owner.state.monsters.has(id),false);assert.equal(peer.state.monsters.has(id),false);
+  await waitFor("completed wolf ownership survives process restart",()=>JSON.parse(self(owner)?.petsJson??"[]").some(p=>p.id===last.petId));
+  await checkCompletedLife(a,id,last.petId,"wolf_meat",1);
+  assert.equal((await feed(owner,receiver(owner),id,revision)).ok,false);
+  console.log("[PASS] wolf partial affinity and completed ownership survive real process restart");
+ }
  console.log("[PASS] real D20 nonlethal combat, shared recovery, unconscious behavior, waking/affinity reset, exclusive feed, atomic wolf ownership and reconnect");
 }
 
-try{if(fixture==="wolf")await wolfMain();else await main();}catch(e){console.error(e);process.exitCode=1;}
-finally{for(const r of rooms)try{await r.leave();}catch{}await db.$disconnect();}
+try{if(managed)await startServer();if(fixture==="wolf")await wolfMain();else await main();}catch(e){console.error(e);process.exitCode=1;}
+finally{for(const r of rooms)try{await r.leave();}catch{}await stopServer();await db.$disconnect();}
 process.exit(process.exitCode??0);

@@ -79,3 +79,43 @@ describe.skipIf(!ciDb)("Drak wolf transaction uses the same ownership commit",()
   }finally{await prisma.user.delete({where:{id:user.id}});}
  },15000);
 });
+
+describe.skipIf(!ciDb)("durable taming spawn CAS",()=>{
+ it("restores partial progress into independent service instances and rejects a stale replica without any debit",async()=>{
+  const user=await prisma.user.create({data:{username:"restart_"+randomUUID(),passwordHash:"fixture"}});
+  const target={id:"restart_"+randomUUID(),kind:"chicken",alive:true,x:1,z:0};
+  let now=1000;
+  try{
+   const a=await prisma.character.create({data:{userId:user.id,name:"restart_"+randomUUID(),job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify({...emptyDrakGear(),bag:{berry:5}})}});
+   const b=await prisma.character.create({data:{userId:user.id,name:"restart_"+randomUUID(),job:"fighter",drakHealthVersion:1,drakGearJson:JSON.stringify({...emptyDrakGear(),bag:{berry:5}})}});
+   const request=(id:string,expectedRevision:number)=>({characterId:id,userId:user.id,targetId:target.id,expectedRevision});
+   const access=(id:string)=>()=>({actor:{id,alive:true,x:0,z:0},target});
+   const first=new DrakTamingService(()=>now);
+   expect(await first.feed({},request(a.id,0),access(a.id))).toMatchObject({ok:true,progress:1/3});
+   const next=new DrakTamingService(()=>now),replica=new DrakTamingService(()=>now);
+   const record=(await next.loadActive()).find(r=>r.row.id===target.id);
+   expect(record?.attempt?.feeds).toBe(1);if(!record)throw Error("missing durable claim");
+   const token={},stale={};next.restore(token,record);replica.restore(stale,record);
+   now=6000;
+   expect(await next.feed(token,request(b.id,0),access(b.id))).toEqual({ok:false,reason:"busy"});
+   expect(await next.feed(token,request(a.id,1),access(a.id))).toMatchObject({ok:true,progress:2/3});
+   expect(await replica.feed(stale,request(a.id,2),access(a.id))).toEqual({ok:false,reason:"conflict"});
+   expect(readDrakGearJson((await prisma.character.findUniqueOrThrow({where:{id:a.id}})).drakGearJson)?.bag.berry).toBe(3);
+   now=11000;
+   const final=await next.feed(token,request(a.id,2),access(a.id));
+   expect(final).toMatchObject({ok:true,progress:1,pet:{kind:"chicken"}});
+   const row=await prisma.drakTamingSpawn.findUniqueOrThrow({where:{id:target.id}});
+   expect(row.consumed).toBe(true);expect(row.stateJson).toBeNull();
+   const again=new DrakTamingService(()=>now);
+   expect((await again.loadActive()).some(r=>r.row.id===target.id)).toBe(false);
+   expect(await again.feed({},request(b.id,0),access(b.id))).toEqual({ok:false,reason:"conflict"});
+   const saved=await prisma.character.findUniqueOrThrow({where:{id:a.id}});
+   expect(readDrakGearJson(saved.drakGearJson)?.bag.berry).toBe(2);
+   expect(JSON.parse(saved.petsJson)).toHaveLength(1);
+   expect(readDrakGearJson((await prisma.character.findUniqueOrThrow({where:{id:b.id}})).drakGearJson)?.bag.berry).toBe(5);
+  }finally{
+   await prisma.drakTamingSpawn.deleteMany({where:{id:target.id}});
+   await prisma.user.delete({where:{id:user.id}});
+  }
+ },15000);
+});
