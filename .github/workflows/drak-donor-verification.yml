@@ -80,4 +80,4 @@ jobs:
           export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DRAK_PREVIEW_INVITE"
-          timeout 240s node packages/client/drak-taming-smoke.mjs
+          timeout 300s node packages/client/drak-taming-smoke.mjs

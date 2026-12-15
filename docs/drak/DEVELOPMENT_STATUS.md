@@ -201,3 +201,7 @@ Manager authorized isolated branch from exact 7e4d46e2, no P10/merge/deploy. Nat
 
 ### INT-01 corrective assignment
 Prior 150cd663 failed shared build with TS7053; narrowed native food key. Added DrakTamingSpawn migration and transactional creature version lease, restore active attempts before field simulation, retain existing gear/roster CAS. Partial and completed taming now have real process-restart smoke gates in chicken/wolf matrix; added stale replica DB regression. Offline timers continue as normal. No new dependencies or companion commands; no production migration or deployment. Exact-head CI pending.
+
+
+### INT-02 corrective candidate
+Commit-before-publication for durable creature damage/death, including periodic status damage; one durable write per multiattack. Exclusive database-clock field lease and row-level fencing prevent duplicate restoration and stale room writes. Retired/nonprojected records retained 24h, then pruned in 500-row batches at startup and hourly. New additive field lease migration. Regression tests: damage CAS failure, nonlethal HP/penalty restore, death tombstone/one reward, stale holder fencing, cleanup preservation, second field-room rejection, original restart and baseline suites. No new donor code, companions, deployment or production migration. Exact-head CI and independent QA required.

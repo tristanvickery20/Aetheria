@@ -1,6 +1,8 @@
-import {describe,it,expect} from "vitest";
+import {describe,it,expect,vi} from "vitest";
 import {randomUUID} from "node:crypto";
-import {emptyDrakGear,readDrakGearJson} from "@game/shared";
+import {emptyDrakGear,readDrakGearJson,Monster,Player,StatusEffect} from "@game/shared";
+import {Combat} from "../services/Combat.js";
+import {DrakFieldLease,DRAK_TAMING_RETENTION_MS} from "../services/DrakFieldLease.js";
 import {prisma} from "../db.js";
 import {DrakTamingService} from "../services/DrakTaming.js";
 const ciDb=process.env.NODE_ENV==="test"&&process.env.DATABASE_URL?.includes("127.0.0.1:5432/drak_ci?");
@@ -116,6 +118,92 @@ describe.skipIf(!ciDb)("durable taming spawn CAS",()=>{
   }finally{
    await prisma.drakTamingSpawn.deleteMany({where:{id:target.id}});
    await prisma.user.delete({where:{id:user.id}});
+  }
+ },15000);
+});
+
+async function settled(svc:DrakTamingService){
+ const deadline=Date.now()+5000;
+ while(svc.hasPending()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+ expect(svc.hasPending()).toBe(false);
+}
+
+describe.skipIf(!ciDb)("INT-02 durable damage and fenced field lifecycle",()=>{
+ it("commits nonlethal and status-tick death before publication; never restores the killed life",async()=>{
+  const id="damage_"+randomUUID(),owner="owner_"+randomUUID();
+  const wolf=new Monster();wolf.id=id;wolf.kind="wolf";wolf.hp=8;wolf.maxHp=8;wolf.pos.x=1;
+  const actor={id:owner,alive:true,x:0,z:0},target={id,kind:"wolf",alive:true,x:1,z:0};
+  const svc=new DrakTamingService(Date.now,()=>({kind:"wolf",homeX:1,homeZ:0,x:1,z:0,hp:wolf.hp}));
+  const player=new Player();player.id=owner;
+  const ticks=new Map<string,number>(),broadcast=vi.fn(),grantExp=vi.fn(),dropLoot=vi.fn(),clock={setTimeout:vi.fn(()=>({clear:()=>{}}))};
+  const combat=new Combat({players:new Map([[owner,player]]),monsters:new Map([[id,wolf]])},new Map(),new Map(),ticks,new Set(),clock,{
+   broadcast,grantExp,dropLoot,onMonsterKilled:vi.fn(),bumpAchievement:vi.fn(),bumpDailyChallenge:vi.fn(),monsterSpawn:new Map([[id,{kind:"wolf",x:1,z:0}]]),
+   tamingLocked:m=>svc.isLocked(m),durableCreature:m=>svc.hasDurableState(m),
+   beforeCreatureDamage:(m,hp,apply,reject)=>svc.persistDamage(m,hp,m.maxHp,apply,reject)
+  });
+  try{
+   expect(await svc.strike(wolf,actor,target,12)).toMatchObject({ok:true,state:{subdued:true}});
+   const done=vi.fn();combat.dealDamageToMonster(wolf,player,3,false,false,done);
+   expect(wolf.hp).toBe(8);expect(broadcast).not.toHaveBeenCalled();expect(done).not.toHaveBeenCalled();
+   await settled(svc);
+   expect(wolf.hp).toBe(5);expect(done).toHaveBeenCalledWith(true);
+   const partial=await prisma.drakTamingSpawn.findUniqueOrThrow({where:{id}});
+   expect(partial.hp).toBe(5);expect(JSON.parse(partial.stateJson!).wolf.penalty).toBeCloseTo(.75);
+   const restored=(await new DrakTamingService().loadActive()).find(x=>x.row.id===id);
+   expect(restored?.row.hp).toBe(5);expect(restored?.wolf?.penalty).toBeCloseTo(.75);
+   const burn=new StatusEffect();burn.kind="burn";burn.fromId=owner;burn.endAt=Date.now()+10000;wolf.statuses.push(burn);
+   ticks.set(id+":burn",Date.now()-1000);combat.tickStatuses();
+   expect(wolf.hp).toBe(5);expect(wolf.dead).toBe(false);expect(grantExp).not.toHaveBeenCalled();expect(dropLoot).not.toHaveBeenCalled();
+   // A second tick and direct hit cannot race the locked death.
+   combat.tickStatuses();combat.dealDamageToMonster(wolf,player,5);
+   await settled(svc);
+   expect(wolf.hp).toBe(0);expect(wolf.dead).toBe(true);expect(grantExp).toHaveBeenCalledTimes(1);expect(dropLoot).toHaveBeenCalledTimes(1);
+   const dead=await prisma.drakTamingSpawn.findUniqueOrThrow({where:{id}});
+   expect(dead).toMatchObject({hp:0,consumed:true,stateJson:null});
+   expect((await new DrakTamingService().loadActive()).some(x=>x.row.id===id)).toBe(false);
+   expect(await svc.strike(wolf,actor,target,12)).toEqual({ok:false,reason:"invalid"});
+  }finally{await prisma.drakTamingSpawn.deleteMany({where:{id}});}
+ },15000);
+ it("a rejected damage CAS never changes HP or grants rewards",async()=>{
+  const id="reject_"+randomUUID(),token={},actor={id:"owner",alive:true,x:0,z:0},target={id,kind:"wolf",alive:true,x:1,z:0};
+  const svc=new DrakTamingService(Date.now,()=>({kind:"wolf",homeX:1,homeZ:0,x:1,z:0,hp:8}));
+  try{
+   expect(await svc.strike(token,actor,target,12)).toMatchObject({ok:true});
+   await prisma.drakTamingSpawn.update({where:{id},data:{version:randomUUID()}});
+   const apply=vi.fn(),reject=vi.fn();expect(svc.persistDamage(token,0,8,apply,reject)).toBe(true);
+   await settled(svc);
+   expect(apply).not.toHaveBeenCalled();expect(reject).toHaveBeenCalledTimes(1);expect(svc.isLocked(token)).toBe(true);
+   expect(await prisma.drakTamingSpawn.findUniqueOrThrow({where:{id}})).toMatchObject({hp:8,consumed:false});
+  }finally{await prisma.drakTamingSpawn.deleteMany({where:{id}});}
+ },15000);
+ it("exclusive field lease fences stale holders and prunes only old unprojected lives",async()=>{
+  const first=new DrakFieldLease(),second=new DrakFieldLease(),prefix="cleanup_"+randomUUID();
+  const old=new Date(Date.now()-DRAK_TAMING_RETENTION_MS-10000);
+  const ids={retired:prefix+"_retired",live:prefix+"_live",fresh:prefix+"_fresh"};
+  try{
+   expect(await first.tryAcquire()).toBe(true);
+   expect(await second.tryAcquire()).toBe(false);
+   const base={kind:"chicken",homeX:1,homeZ:0,x:1,z:0,hp:8,version:randomUUID(),stateJson:null};
+   await prisma.drakTamingSpawn.createMany({data:[
+    {...base,id:ids.retired,consumed:true,updatedAt:old},
+    {...base,id:ids.live,consumed:false,updatedAt:old},
+    {...base,id:ids.fresh,consumed:true}
+   ]});
+   const svc=new DrakTamingService(Date.now,undefined,first);
+   await svc.cleanup(new Set([ids.live]));
+   expect(await prisma.drakTamingSpawn.findUnique({where:{id:ids.retired}})).toBeNull();
+   expect(await prisma.drakTamingSpawn.findUnique({where:{id:ids.live}})).not.toBeNull();
+   expect(await prisma.drakTamingSpawn.findUnique({where:{id:ids.fresh}})).not.toBeNull();
+   // Simulate a crashed holder whose database-clock lease expired.
+   await prisma.drakFieldLease.update({where:{id:"field"},data:{expiresAt:new Date(0)}});
+   expect(await second.tryAcquire()).toBe(true);
+   await expect(prisma.$transaction(tx=>first.fence(tx))).rejects.toThrow("fenced");
+   await expect(prisma.$transaction(tx=>second.fence(tx))).resolves.toBeUndefined();
+   await first.close();
+   await expect(prisma.$transaction(tx=>second.fence(tx))).resolves.toBeUndefined();
+  }finally{
+   await first.close();await second.close();
+   await prisma.drakTamingSpawn.deleteMany({where:{id:{startsWith:prefix}}});
   }
  },15000);
 });

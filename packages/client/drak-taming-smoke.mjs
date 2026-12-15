@@ -166,6 +166,12 @@ async function main(){
  if(managed){
   const life=await db.drakTamingSpawn.findUniqueOrThrow({where:{id}});
   assert.equal(JSON.parse(life.stateJson).attempt.feeds,1);
+  // A second explicit field creation must fail while the first owns the
+  // persistent field, even though it uses a different authenticated account.
+  const third=await account("c");
+  await assert.rejects(new Client(WS).create("world",{token:third.token,characterId:third.id,mapId:"field"}));
+  assert.ok(owner.state.monsters.has(id)&&peer.state.monsters.has(id));
+  console.log("[PASS] second field room rejected by durable lease");
   await crashRestart();
   owner=await connect(a);roomId=owner.roomId;peer=await connect(b,roomId);ar=receiver(owner);
   await verifyRestoredLife(owner,peer,id,"chicken");
