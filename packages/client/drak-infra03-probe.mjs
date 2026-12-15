@@ -13,16 +13,22 @@ const tag=randomBytes(5).toString("hex"),password="TestA9"+randomBytes(14).toStr
 let phase="isolation guard",server;
 const rooms=new Set();
 function guard(){
-  assert.equal(process.env.DRAK_INFRA03_STAGE,"1");
-  assert.equal(process.env.RENDER,"true");
-  const u=new URL(process.env.DATABASE_URL);
-  assert.equal(u.protocol,"postgresql:");
-  assert.equal(u.pathname,"/drak");
-  assert.equal(createHash("sha256").update(u.hostname).digest("hex"),"72c977a19928715aca474e070acd922b95d04fdc8d270094f2d4de0c1a935528");
-  assert.ok(["require","verify-full"].includes(u.searchParams.get("sslmode")));
-  assert.ok(process.env.DRAK_PREVIEW_INVITE?.length>=16);
-  assert.ok(process.env.JWT_SECRET?.length>=32);
-  assert.ok(!process.env.REDIS_URL);
+  // Report failed check names only; never print connection URLs or secrets.
+  function check(ok,label){if(!ok){phase="isolation guard: "+label;throw Error("guard");}}
+  check(process.env.DRAK_INFRA03_STAGE==="1","staging flag");
+  check(process.env.RENDER==="true","Render runtime");
+  check(process.env.RENDER_SERVICE_ID==="srv-dcgj8eugekts73f6faag","staging service identity");
+  let u;
+  try{u=new URL(process.env.DATABASE_URL);}catch{check(false,"URL format");}
+  check(u.protocol==="postgresql:"||u.protocol==="postgres:","PostgreSQL scheme");
+  check(u.pathname==="/drak","database name");
+  const hash=createHash("sha256").update(u.hostname).digest("hex");
+  check(hash==="72c977a19928715aca474e070acd922b95d04fdc8d270094f2d4de0c1a935528"||hash==="f8a425f36762ac8b9243dea83581d38132bf2f17c83455b3c5f9e3698c83962e","dedicated staging endpoint");
+  check(["require","verify-full"].includes(u.searchParams.get("sslmode")),"TLS required");
+  check(process.env.DRAK_PREVIEW_INVITE?.length>=16,"invite secret");
+  check(process.env.JWT_SECRET?.length>=32,"JWT secret");
+  check(!process.env.REDIS_URL,"no external Redis");
+  console.log("[INFRA-04 PASS] isolated staging target verified");
 }
 async function waitFor(fn,timeout=15000){
   const deadline=Date.now()+timeout;
@@ -50,7 +56,10 @@ async function benchmark(){
   }finally{await db.$disconnect();}
 }
 function migrate(){
-  for(const action of ["deploy","status"])execFileSync("corepack",["pnpm","--filter","@game/server","exec","prisma","migrate",action],{stdio:"ignore",timeout:120000});
+  const direct=new URL(process.env.DATABASE_URL);
+  direct.hostname=direct.hostname.replace("-pooler.",".");
+  direct.searchParams.delete("pgbouncer");
+  for(const action of ["deploy","status"])execFileSync("corepack",["pnpm","--filter","@game/server","exec","prisma","migrate",action],{stdio:"ignore",timeout:120000,env:{...process.env,DATABASE_URL:direct.toString()}});
   console.log("[INFRA-03 PASS] Prisma deploy and status");
 }
 async function launch(){
