@@ -23,3 +23,16 @@ test("four visible slots preserve the existing hit area and scroll access",()=>{
  assert.ok(minimap.includes("px / rect.width"));
  assert.ok(minimap.includes("py / rect.height"));
 });
+
+test("QA-02A-01 hides only the redundant floating cancel inside the map query",()=>{
+ const waypoint=read("./src/ui/WaypointControls.tsx");
+ const rule="#game-canvas .drak-floating-waypoint-cancel{display:none}";
+ assert.ok(waypoint.includes('className="drak-floating-waypoint-cancel absolute'));
+ assert.ok(css.includes(rule));
+ assert.equal(css.split(rule).length,2);
+ assert.ok(css.indexOf(rule)>css.indexOf("@media "+q));
+ assert.ok(css.includes(".drak-minimap-clear{flex:none;min-width:var(--mh-hit);min-height:var(--mh-hit)"));
+ assert.ok(minimap.includes('onClick={() => setWaypoint(null)}'));
+ assert.ok(waypoint.includes('if (e.key === "Escape" && waypoint)'));
+ assert.ok(waypoint.includes('onClick={() => setWaypoint(null)}'));
+});
