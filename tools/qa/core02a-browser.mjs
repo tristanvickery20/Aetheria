@@ -4,6 +4,9 @@ import {mkdir} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 const {chromium,webkit}=createRequire(process.env.QA_BROWSER_PACKAGE)('playwright');
 const base='http://127.0.0.1:2567',ui='http://127.0.0.1:5173';
+const diagnostic=process.env.QA_DIAGNOSTIC==='1';
+const report=(name,event,data={})=>console.log(JSON.stringify({name,event,...data}));
+const scheme=url=>{try{return new URL(url).protocol}catch{return 'invalid'}};
 assert.equal(process.env.QA_DISPOSABLE,'1');
 assert.equal(process.env.DATABASE_URL,'postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public');
 await mkdir('qa-evidence',{recursive:true});
@@ -14,11 +17,25 @@ async function actor(){const username='qa'+randomBytes(5).toString('hex'),passwo
 async function measure(page){return page.evaluate(()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};const q=s=>document.querySelector(s),row=q('.drak-actions .drak-slot-row'),rr=rect(row);const boxes={};for(const s of ['.drak-player','.drak-target','.drak-rail','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap','.drak-minimap-surface','.drak-minimap-clear','.drak-joystick','.drak-attack','.drak-utility-toggle','.drak-utility','.drak-actions','.drak-compass','.drak-place-overlay'])boxes[s]=rect(q(s));return {mobile:matchMedia('(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px)').matches,viewport:[innerWidth,innerHeight],row:rr,scroll:row.scrollLeft,max:row.scrollWidth-row.clientWidth,slots:[...row.querySelectorAll('.drak-slot')].map(e=>{const r=rect(e);return {...r,full:r.x>=rr.x-.5&&r.right<=rr.right+.5,hit:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.closest('.drak-slot')===e};}),boxes};});}
 const overlap=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.x,b.x)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)>1;
 async function run(engine,name,w,h,touch,notch){
- const browser=await engine.launch(engine===chromium?{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}:{});let context;
- try{context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch,deviceScaleFactor:1,locale:'en-US'});const page=await context.newPage(),errors=[];page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));const a=await actor();
+ const browser=await engine.launch(engine===chromium?{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}:{});let context,page,errors=[];
+ browser.on('disconnected',()=>report(name,'browser-disconnected'));
+ try{context=await browser.newContext({viewport:{width:w,height:h},hasTouch:touch,isMobile:touch,deviceScaleFactor:1,locale:'en-US'});page=await context.newPage();page.setDefaultTimeout(12000);
+ page.on('pageerror',e=>{errors.push(e.message);report(name,'pageerror',{message:e.message,stack:e.stack});});
+ page.on('crash',()=>report(name,'page-crash'));page.on('close',()=>report(name,'page-close'));
+ page.on('websocket',ws=>{report(name,'websocket-open',{protocol:scheme(ws.url())});ws.on('close',()=>report(name,'websocket-close',{protocol:scheme(ws.url())}));ws.on('socketerror',e=>report(name,'websocket-error',{protocol:scheme(ws.url()),kind:typeof e}));});
+ page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')report(name,'console',{kind:m.type(),location:scheme(m.location().url),text:m.text().replace(/(wss?:\/\/[^\s]+|Bearer\s+[^\s]+|[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,})/g,'[redacted]').slice(0,350)});});
+ if(diagnostic)await page.addInitScript(()=>{const original=window.WebSocket;window.WebSocket=new Proxy(original,{construct(target,args,newTarget){const u=args[0];let protocol='invalid';try{protocol=new URL(String(u),location.href).protocol}catch{};try{return Reflect.construct(target,args,newTarget)}catch(e){console.error('QA_WS_CONSTRUCT_FAILURE '+JSON.stringify({type:typeof u,tag:Object.prototype.toString.call(u),protocol,stack:new Error().stack}));throw e;}}});});
+ const a=await actor();
  await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
  await page.locator('.drak-actions .drak-slot-row').waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(diagnostic){
+  await page.waitForTimeout(1500);await page.screenshot({path:'qa-evidence/'+name+'-diagnostic.png'});
+  const state=await page.evaluate(()=>{const s=window.qaStore.getState();return {joined:!!s.room,player:!!s.room?.state?.players?.get(s.room?.sessionId)};});
+  check(state.joined&&state.player,name+' joined real world',state);
+  check(errors.length===0,name+' diagnostic no uncaught exceptions',{errors});
+  await page.evaluate(async()=>{await window.qaStore.getState().room?.leave();});return;
+ }
  const mobileExpected=touch&&process.env.QA_REV==='candidate';
  if(mobileExpected){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await page.evaluate(()=>{const s=window.qaStore.getState(),m=[...s.room.state.monsters.values()].find(m=>m.kind==='wolf'&&!m.dead);if(m)s.setTarget(m.id);});}
  let m=await measure(page);console.log(JSON.stringify({name,phase:'initial',...m}));
@@ -46,10 +63,12 @@ async function run(engine,name,w,h,touch,notch){
  await page.locator('.drak-menu-launcher').tap();await page.getByRole('dialog').first().waitFor();await page.screenshot({path:'qa-evidence/'+name+'-menu.png'});
  }else{check(!m.boxes['.drak-mobile-minimap'],name+' no mobile map');check(m.slots.filter(x=>x.full).length===12,name+' desktop twelve visible');check(await page.locator('.drak-rail button:visible').count()===5,name+' desktop five rail shortcuts');await page.evaluate(()=>window.qaStore.getState().setWaypoint({x:0,z:0,label:'QA waypoint',icon:'📍'}));const floating=page.locator('button[title*="Cancel route"]');await floating.waitFor();check(await floating.isVisible(),name+' desktop floating waypoint visible');await floating.click();check(await page.evaluate(()=>window.qaStore.getState().waypoint===null),name+' desktop waypoint clear');await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();await page.getByRole('button',{name:'Auto',exact:true}).click();}
  check(errors.length===0,name+' no uncaught exceptions',{errors});
- }catch(e){failures.push(name+' runtime '+e.message);console.log(JSON.stringify({name,error:e.message}));}finally{await context?.close();await browser.close();}
+ }catch(e){failures.push(name+' runtime '+e.message);report(name,'runtime-error',{message:e.message,stack:e.stack,errors});try{if(page&&!page.isClosed()){report(name,'final-state',await page.evaluate(()=>({body:document.body.innerText.slice(0,1000),joined:!!window.qaStore?.getState().room})));await page.screenshot({path:'qa-evidence/'+name+'-failure.png'});}}catch{}}
+ finally{try{if(page&&!page.isClosed())await page.evaluate(async()=>{await window.qaStore?.getState().room?.leave();});}catch(e){report(name,'leave-failed',{message:e.message});}await context?.close().catch(()=>{});await browser.close().catch(()=>{});}
 }
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
-if(suite==='desktop')await run(chromium,process.env.QA_REV+'-desktop',1440,900,false,[0,0,0]);
+if(diagnostic){for(const [w,h,l,r,b] of layouts.slice(0,2))await run(webkit,process.env.QA_REV+'-webkit-'+w+'x'+h,w,h,true,[l,r,b]);}
+else if(suite==='desktop')await run(chromium,process.env.QA_REV+'-desktop',1440,900,false,[0,0,0]);
 else {const engine=suite.startsWith('webkit')?webkit:chromium;const group=Number(suite.split('-')[1]);for(const [w,h,l,r,b] of layouts.slice(group*2,group*2+2))await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 console.log(JSON.stringify({summary:failures}));if(failures.length)process.exitCode=1;
