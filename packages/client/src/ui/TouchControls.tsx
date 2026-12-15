@@ -4,6 +4,7 @@ import { joystickVector, MONSTERS, MAPS, biomeAt, type Player, type WorldState, 
 import { useStore } from "../store";
 import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
+import { useMobileModeLayout } from "./MobileModePicker";
 
 /** Virtual joystick + radial action buttons. Works for touch AND mouse. */
 export function TouchControls({ room }: { room: Room<WorldState> }) {
@@ -248,6 +249,10 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const [, setTick] = useState(0);
   const potionDialog = useAutoPotionDialog();
   const [utilityOpen,setUtilityOpen] = useState(false);
+  const mobile=useMobileModeLayout();
+  const inventoryOpen=useStore(s=>s.inventoryOpen);
+  const [attackReadyAt,setAttackReadyAt]=useState(0);
+  useEffect(()=>{setAttackReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{if(v?.kind==="attack"&&Number.isFinite(v.remainingMs))setAttackReadyAt(Date.now()+Math.max(0,v.remainingMs));});},[room]);
   const [, forceRerender] = useState(0);
   useEffect(() => {
     const on = () => forceRerender((n) => n + 1);
@@ -261,6 +266,9 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   }, []);
 
   const me: Player | undefined = room.state.players.get(sessionId);
+  const target=targetId?room.state.monsters.get(targetId):undefined;
+  const attackRemaining=Math.max(0,attackReadyAt-Date.now());
+  const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead);
 
   // Detect biome spell availability
   let biomeSpellIcon: string | null = null;
@@ -373,7 +381,8 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 
       {/* ── Attack: shifted up-left from corner so thumb can reach comfortably ── */}
       <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
-        <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary onClick={() => send("attack")} />
+        <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary disabled={attackUnavailable} onClick={() => send("attack")} />
+        {mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
       </div>
     </>
   );

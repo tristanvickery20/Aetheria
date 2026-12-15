@@ -13,9 +13,10 @@ const codes=["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Dig
 export function DrakContextBar({room}:{room:Room<WorldState>}){
  const character=useStore(s=>s.characters?.find(c=>c.id===s.characterId)),token=useStore(s=>s.token),inventoryOpen=useStore(s=>s.inventoryOpen);
  const [,setTick]=useState(0);
+ const mobile=useMobileModeLayout();
  useEffect(()=>{const id=setInterval(()=>setTick(n=>n+1),150);return()=>clearInterval(id);},[]);
  const me=room.state.players.get(room.sessionId);
- if(!character?.drakGear||!me?.drakRulesLevel||!token)return <><Hotbar room={room}/><ItemHotbar room={room}/></>;
+ if(!character?.drakGear||!me?.drakRulesLevel||!token)return <><Hotbar room={room} mobileCombat={mobile&&!me?.drakRulesLevel}/><ItemHotbar room={room}/></>;
  return <Context key={character.id} room={room} id={character.id} gear={character.drakGear} token={token} combat={me.drakInCombat} dead={me.dead} inventoryOpen={inventoryOpen}/>;
 }
 function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<WorldState>;id:string;gear:GearStateV1;token:string;combat:boolean;dead:boolean;inventoryOpen:boolean}){
@@ -85,7 +86,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
     if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
     dispatchMode(action);
   }}/>:<div className="drak-mode-switch"><strong>{mode==="exploration"?"Exploration":"Combat"}{override?" · Manual":""}</strong><button onClick={toggle}>Switch (B)</button>{override&&<button onClick={()=>setOverride(null)}>Auto</button>}</div>}
-  {mode==="combat"?<Hotbar room={room}/>:<>
+  {mode==="combat"?<Hotbar room={room} mobileCombat={mobile}/>:<>
    <div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
     return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
