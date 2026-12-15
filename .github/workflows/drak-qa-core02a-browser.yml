@@ -1,4 +1,4 @@
-name: CORE-02B targeted WebKit verification
+name: CORE-02B stable dialog full browser matrix
 on:
   push:
     branches: ['drak/core-02b-browser-recheck']
@@ -14,8 +14,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {revision: baseline, suite: desktop}
+          - {revision: candidate, suite: desktop}
+          - {revision: candidate, suite: chromium-0}
+          - {revision: candidate, suite: chromium-1}
+          - {revision: candidate, suite: chromium-2}
+          - {revision: candidate, suite: webkit-single-0}
           - {revision: candidate, suite: webkit-single-1}
+          - {revision: candidate, suite: webkit-single-2}
           - {revision: candidate, suite: webkit-single-3}
+          - {revision: candidate, suite: webkit-single-4}
+          - {revision: candidate, suite: webkit-single-5}
     services:
       postgres:
         image: postgres:16-alpine
@@ -53,8 +62,8 @@ jobs:
         run: |
           cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
           if [ "$QA_REV" = candidate ]; then
-            git checkout --detach 67c4ed6a95856cd11367b8d2afcb56dad468abea
-            test "$(git rev-parse HEAD)" = 67c4ed6a95856cd11367b8d2afcb56dad468abea
+            git checkout --detach 4e09e3a55aa1494e1f6e95daa77f8c0c15ddc159
+            test "$(git rev-parse HEAD)" = 4e09e3a55aa1494e1f6e95daa77f8c0c15ddc159
           elif [ "$QA_REV" = previous ]; then
             git checkout --detach 8f830e15e7e868a97768c7a1007605aa83495098
             test "$(git rev-parse HEAD)" = 8f830e15e7e868a97768c7a1007605aa83495098
