@@ -13,7 +13,9 @@ import { Client } from "colyseus.js";
 const serverRequire=createRequire(new URL("../server/package.json",import.meta.url));
 const { PrismaClient }=serverRequire("@prisma/client");
 const { Redis }=serverRequire("ioredis");
-const HTTP="http://127.0.0.1:2567",WS="ws://127.0.0.1:2567";
+const loopbackPort=process.env.PORT||"10000";
+const HTTP="http://127.0.0.1:"+loopbackPort,WS="ws://127.0.0.1:"+loopbackPort;
+const localHeaders={"X-Forwarded-Proto":"https"};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const tag=randomBytes(4).toString("hex"),password="TestA9!"+randomBytes(14).toString("hex");
 let phase="isolation guard",server,redis,redisClient,redisDir,monitor,peak=0,memLimit=0,stopping=false;
@@ -145,10 +147,9 @@ function migrate(){
 async function launch(final=false){
   server=spawn(process.execPath,["packages/server/dist/index.js"],{stdio:["ignore","pipe","pipe"],env:{...process.env,PORT:final?originalPort:"2567",NODE_ENV:"production",ENFORCE_HTTPS:final?"true":"false",DRAK_CI_SMOKE:"0",DEV_BOTS:"0"}});
   for(const stream of [server.stdout,server.stderr])stream.on("data",buf=>{const s=String(buf);for(const tag of ["server.listening","server.shutdown.complete","server.shutdown.timeout","server.scaleOut.initFailed","auth.redis.connectionError","[FATAL] REDIS_URL","[FATAL] JWT_SECRET","uncaughtException","unhandledRejection","EADDRINUSE","ENOMEM"])if(s.includes(tag))console.log("[INFRA-05 child] "+tag);});
-  if(final)return;
   await waitFor(async()=>{
     if(server.exitCode!==null||server.signalCode!==null)throw Error("server exited");
-    try{return (await fetch(HTTP+"/health",{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}
+    try{return (await fetch(HTTP+"/health",{headers:localHeaders,signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}
   },45000);
 }
 async function stop(){
@@ -161,7 +162,7 @@ async function stop(){
   assert.equal(old.exitCode,0);
 }
 async function req(path,body,token){
-  const r=await fetch(HTTP+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(10000)});
+  const r=await fetch(HTTP+path,{method:body===undefined?"GET":"POST",headers:{...localHeaders,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(10000)});
   if(!r.ok){phase+=" "+path.replace(/\/characters\/[^/]+\//,"/characters/[id]/")+" HTTP "+r.status;throw Error("HTTP failure");}return r.json();
 }
 async function createAccount(suffix){
@@ -177,7 +178,7 @@ async function login(a){
   const c=r.characters.find(x=>x.id===a.id);assert.ok(c);return c;
 }
 async function connect(a,roomId){
-  const client=new Client(WS),opts={token:a.token,characterId:a.id,mapId:"field"};
+  const client=new Client(WS,{headers:localHeaders}),opts={token:a.token,characterId:a.id,mapId:"field"};
   const r=roomId?await client.joinById(roomId,opts):await client.joinOrCreate("world",opts);
   rooms.add(r);await waitFor(()=>r.state?.players?.get(r.sessionId));return r;
 }
@@ -187,27 +188,78 @@ async function pair(a,b){
   return {first,second};
 }
 function gear(r,sid){try{return JSON.parse(r.state.players.get(sid)?.drakVisualGearJson??"");}catch{return null;}}
+// Keep the final staging server running throughout; never target a public or production URL.
+async function soak(){
+  const N=10,duration=600_000;
+  const accounts=[],clients=[],seqs=Array(N).fill(0),rtts=[],ticks=[],gaps=[];
+  const startTimes=new Map();let disconnected=0,probe=0,missing=0,moves=0,sent=0;
+  const db=new PrismaClient();
+  const snapshot=async()=>await db.character.findMany({where:{id:{in:accounts.map(a=>a.id)}},select:{id:true,updatedAt:true}});
+  const pos=r=>{const p=r.state?.players?.get(r.sessionId)?.pos;return p&&Number.isFinite(p.x)&&Number.isFinite(p.z)?{x:p.x,z:p.z}:null;};
+  try{
+    phase="register ten synthetic players";
+    // Exactly ten registrations, below the combined register/login per-minute ceiling.
+    for(let i=0;i<N;i++){accounts.push(await createAccount(String(i)));await sleep(250);}
+    phase="connect ten independent clients";
+    for(let i=0;i<N;i++){
+      const room=await connect(accounts[i],clients[0]?.roomId);
+      clients.push(room);
+      room.onLeave(()=>{disconnected++;});
+      room.onError(()=>{disconnected++;});
+      for(const kind of ["dailyReward","questUpdate","mail:unreadCount","drakPrivateGear","drakRestFeedback","combatEvent","fishing"])room.onMessage(kind,()=>{});
+    }
+    await waitFor(()=>clients.every(r=>accounts.every(a=>[...r.state.players.values()].some(p=>p.name===a.username))),20000);
+    const before=await snapshot();assert.equal(before.length,N);
+    const baseline=new Map(before.map(x=>[x.id,x.updatedAt.getTime()]));
+    const positions=clients.map(pos);
+    clients[0].onMessage("drakPerfReply",reply=>{
+      const sentAt=startTimes.get(reply.seq);
+      if(sentAt===undefined)return;
+      startTimes.delete(reply.seq);
+      if(!Number.isFinite(reply.tick?.p95)||!Number.isFinite(reply.gap?.p95)||reply.players!==N){missing++;return;}
+      rtts.push(performance.now()-sentAt);ticks.push(reply.tick.p95);gaps.push(reply.gap.p95);
+    });
+    phase="sustained ten-player soak";
+    const t0=performance.now();let nextProbe=0,nextReport=0;
+    console.log(JSON.stringify({infra06:"soak_start",clients:N,durationSeconds:duration/1000,at:new Date().toISOString()}));
+    while(performance.now()-t0<duration){
+      const elapsed=performance.now()-t0;
+      assert.equal(disconnected,0);assert.ok(clients.every(r=>accounts.every(a=>[...r.state.players.values()].some(p=>p.name===a.username))));
+      const direction=Math.floor(elapsed/2000)%4;
+      for(let i=0;i<N;i++){
+        const [mx,mz]=[[1,0],[0,1],[-1,0],[0,-1]][(direction+i)%4];
+        clients[i].send("input",{mx,mz,rotY:0,seq:++seqs[i]});sent++;
+        const p=pos(clients[i]);if(p&&positions[i]&&Math.hypot(p.x-positions[i].x,p.z-positions[i].z)>.15){moves++;positions[i]=p;}
+      }
+      if(elapsed>=nextProbe){
+        const id=++probe;startTimes.set(id,performance.now());clients[0].send("drakPerfProbe",id);nextProbe+=5000;
+      }
+      if(elapsed>=nextReport){
+        const now=await snapshot();const advanced=now.filter(x=>x.updatedAt.getTime()>baseline.get(x.id)).length;
+        console.log(JSON.stringify({infra06:"soak_checkpoint",elapsedSeconds:Math.round(elapsed/1000),clients:N,sent,movementObservations:moves,receivedProbes:rtts.length,autosavedCharacters:advanced,peakMiB:+(peak/MiB).toFixed(2)}));
+        await memoryReport("soak_"+Math.round(elapsed/1000));nextReport+=60000;
+      }
+      await sleep(200);
+    }
+    for(let i=0;i<N;i++)clients[i].send("input",{mx:0,mz:0,rotY:0,seq:++seqs[i]});
+    await sleep(1000);
+    const after=await snapshot();const saved=after.filter(x=>x.updatedAt.getTime()>baseline.get(x.id)).length;
+    const durationSeconds=(performance.now()-t0)/1000;
+    assert.ok(durationSeconds>=600&&sent>=20000&&moves>0&&saved===N&&disconnected===0&&missing===0&&rtts.length>=Math.floor(probe*.95));
+    await memoryReport("soak_end");
+    console.log(JSON.stringify({infra06:"soak_result",result:"PASS",durationSeconds:+durationSeconds.toFixed(2),clients:N,sent,observedMoves:moves,autosavedCharacters:saved,disconnects:disconnected,probeSent:probe,probeReceived:rtts.length,loopbackRttMs:stats(rtts),windowTickP95Ms:stats(ticks),windowGapP95Ms:stats(gaps),peakMiB:+(peak/MiB).toFixed(2),at:new Date().toISOString()}));
+  }finally{
+    for(const room of clients){try{await room.leave();}catch{}rooms.delete(room);}
+    await db.$disconnect();
+  }
+}
 try{
-  guard();phase="memory guard";memorySetup();phase="local Redis";await localRedis();phase="direct database timings";await benchmark();
+  guard();phase="memory guard";memorySetup();phase="local Redis";await localRedis();
   phase="database migrations";migrate();
-  phase="first server start";await launch();const firstPid=server.pid;await memoryReport("first_server");
-  phase="two synthetic players";const a=await createAccount("a"),b=await createAccount("b");await login(a);await login(b);
-  const {first,second}=await pair(a,b);console.log("[INFRA-05 PASS] two hosted clients share world");await memoryReport("two_players");
-  phase="persist gear mutation";
-  const path="/api/auth/characters/"+a.id+"/drak-gear";
-  const before=(await req(path,undefined,a.token)).gear;assert.equal(before.slots.off_hand,"shield");
-  const changed=(await req(path,{revision:before.revision,command:{kind:"unequip",slot:"off_hand"}},a.token)).gear;
-  assert.equal(changed.bag.shield,1);
-  await waitFor(()=>gear(first,first.sessionId)?.revision===changed.revision&&gear(second,first.sessionId)?.revision===changed.revision);
-  await memoryReport("gear_committed");phase="graceful game process restart";await stop();await launch();assert.notEqual(server.pid,firstPid);await memoryReport("restarted_server");
-  phase="durable gear and peer reconnect";const saved=await login(a);await login(b);assert.deepEqual(saved.drakGear,changed);
-  const again=await pair(a,b);
-  await waitFor(()=>gear(again.first,again.first.sessionId)?.revision===changed.revision&&gear(again.second,again.first.sessionId)?.revision===changed.revision);
-  assert.equal(gear(again.first,again.first.sessionId).slots.off_hand,undefined);
-  await memoryReport("two_players_reconnected");await stop();console.log("[INFRA-05 PASS] two clients, saved gear, graceful server restart, login and peer reconnect");
-  phase="final staging server";await launch(true);await memoryReport("final_server_start");
-  await new Promise(resolve=>server.once("exit",resolve));throw Error("final server exited");
+  phase="staging server";await launch(true);await memoryReport("server_ready");
+  await soak();console.log("[INFRA-06 PASS] ten-player soak, autosave and memory");
+  phase="normal staging service";await new Promise(resolve=>server.once("exit",resolve));throw Error("server exited");
 }catch{
-  console.error("[INFRA-03 FAIL] "+phase);
+  console.error("[INFRA-06 FAIL] "+phase);
   await shutdown(1);
 }
