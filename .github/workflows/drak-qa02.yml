@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        animal: [chicken, wolf, baseline]
+        animal: [chicken, wolf, baseline-original, baseline-a, baseline-b]
     services:
       postgres:
         image: postgres:16-alpine
@@ -102,6 +102,37 @@ jobs:
       - run: pnpm --filter @game/client exec vite build
       - name: CORE preview lifecycle
         run: node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs
+      - name: Harden only the disposable baseline fixture
+        if: matrix.animal == 'baseline-a' || matrix.animal == 'baseline-b'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("packages/client/drak-baseline-smoke.mjs")
+          s=p.read_text()
+          old=next(x for x in s.splitlines() if 'const controlWolf=await waitFor("isolated living hostile for controls"' in x)
+          new='''    const {MAPS}=await import("@game/shared");
+    const half=MAPS.field.size/2;
+    const controlWolf=await waitFor("reachable living hostile for controls",()=>Array.from(second.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&!m.drakSubdued&&Math.abs(m.pos.x)<half-10&&Math.abs(m.pos.z)<half-10).sort((a,b)=>Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,b.pos)))-Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,a.pos))))[0]);
+    const fixturePos={x:controlWolf.pos.x,z:controlWolf.pos.z};
+    console.log("[QA fixture] selected reachable wolf",JSON.stringify({id:controlWolf.id,position:fixturePos,half}));'''
+          s=s.replace(old,new,1)
+          old='posX:controlWolf.pos.x,posZ:controlWolf.pos.z'
+          assert s.count(old)==1
+          s=s.replace(old,'posX:fixturePos.x,posZ:fixturePos.z',1)
+          old=next(x for x in s.splitlines() if 'const controlTarget=await waitFor("nearby control hostile"' in x)
+          new='''    let controlTarget;
+    try {
+      controlTarget=await waitFor("nearby control hostile",()=>{const p=controlSelf();return p&&!p.dead&&Array.from(controls.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&!m.drakSubdued&&distance(p.pos,m.pos)<=2.5);});
+    } catch(e) {
+      const p=controlSelf(),m=controls.state.monsters.get(controlWolf.id);
+      console.error("[QA fixture diagnostic]",JSON.stringify({fixturePos,player:p&&{pos:p.pos,hp:p.hp,dead:p.dead,combat:p.drakInCombat},wolf:m&&{pos:m.pos,hp:m.hp,dead:m.dead,targetId:m.targetId},nearest:p&&Array.from(controls.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead).map(m=>({id:m.id,pos:m.pos,distance:distance(p.pos,m.pos)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}));
+      throw e;
+    }'''
+          s=s.replace(old,new,1)
+          p.write_text(s)
+          PY
+          node --check packages/client/drak-baseline-smoke.mjs
+          git diff -- packages/client/drak-baseline-smoke.mjs
       - name: Real two-client taming and process restart (${{ matrix.animal }})
         env:
           DRAK_CI_SMOKE: "1"
@@ -118,7 +149,8 @@ jobs:
           export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DRAK_PREVIEW_INVITE"
-          if [ "$DRAK_TAME_FIXTURE" = baseline ]; then
+          if [[ "$DRAK_TAME_FIXTURE" == baseline-* ]]; then
+            unset DRAK_TAME_FIXTURE DRAK_TAME_MANAGED_SERVER
             node packages/server/dist/index.js > "$RUNNER_TEMP/drak-server.log" 2>&1 &
             pid=$!
             trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -128,7 +160,10 @@ jobs:
               sleep 1
             done
             test "$ready" = 1
-            timeout 180s node packages/client/drak-baseline-smoke.mjs
+            if ! timeout 180s node packages/client/drak-baseline-smoke.mjs; then
+              tail -n 100 "$RUNNER_TEMP/drak-server.log"
+              exit 1
+            fi
           else
             timeout 300s node packages/client/drak-taming-smoke.mjs
           fi
