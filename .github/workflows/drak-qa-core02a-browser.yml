@@ -1,7 +1,7 @@
-name: QA CORE-02A rendered browser layout
+name: CORE-02A second corrective browser recheck
 on:
   push:
-    branches: ['drak/qa-core02a-browser']
+    branches: ['drak/core-02a-browser-recheck']
   workflow_dispatch:
 permissions:
   contents: read
@@ -56,8 +56,8 @@ jobs:
         run: |
           cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
           if [ "$QA_REV" = candidate ]; then
-            git checkout --detach 8f830e15e7e868a97768c7a1007605aa83495098
-            test "$(git rev-parse HEAD)" = 8f830e15e7e868a97768c7a1007605aa83495098
+            git checkout --detach 57f40aeae0ecccf3b89b96da02a3454581442013
+            test "$(git rev-parse HEAD)" = 57f40aeae0ecccf3b89b96da02a3454581442013
           else
             git checkout --detach 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
             test "$(git rev-parse HEAD)" = 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
