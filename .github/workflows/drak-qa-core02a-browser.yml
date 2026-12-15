@@ -1,4 +1,4 @@
-name: CORE-02A full corrective browser matrix
+name: CORE-02A isolated WebKit process crash investigation
 on:
   push:
     branches: ['drak/core-02a-browser-recheck']
@@ -14,14 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {revision: baseline, suite: desktop}
-          - {revision: candidate, suite: desktop}
-          - {revision: candidate, suite: chromium-0}
-          - {revision: candidate, suite: chromium-1}
-          - {revision: candidate, suite: chromium-2}
-          - {revision: candidate, suite: webkit-0}
-          - {revision: candidate, suite: webkit-1}
-          - {revision: candidate, suite: webkit-2}
+          - {revision: baseline, suite: webkit-crash}
+          - {revision: candidate, suite: webkit-crash}
     services:
       postgres:
         image: postgres:16-alpine
@@ -42,6 +36,7 @@ jobs:
     env:
       QA_DISPOSABLE: '1'
       QA_DIAGNOSTIC: '0'
+      DEBUG: pw:browser
       DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
       REDIS_URL: redis://127.0.0.1:6379
       PORT: '2567'
@@ -102,7 +97,15 @@ jobs:
           curl -fsS http://127.0.0.1:2567/health
           curl -fsS http://127.0.0.1:5173 >/dev/null
           export QA_BROWSER_PACKAGE="$RUNNER_TEMP/qa-browser/package.json"
+          free -m
+          cat /sys/fs/cgroup/memory.events || true
+          set +e
           node "$RUNNER_TEMP/core02a-browser.mjs" | tee qa-browser-results.jsonl
+          status=${PIPESTATUS[0]}
+          free -m
+          cat /sys/fs/cgroup/memory.events || true
+          sudo dmesg | tail -100 || true
+          exit "$status"
         
       - uses: actions/upload-artifact@v4
         if: always()

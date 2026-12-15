@@ -36,6 +36,17 @@ async function run(engine,name,w,h,touch,notch){
   check(errors.length===0,name+' diagnostic no uncaught exceptions',{errors});
   await page.evaluate(async()=>{await window.qaStore.getState().room?.leave();});return;
  }
+ if(process.env.QA_SUITE==='webkit-crash'&&process.env.QA_REV==='baseline'){
+  const inventory=page.getByRole('button',{name:'Inventory',exact:true}).first();const menu=page.getByRole('button',{name:'Menu',exact:true}).first();
+  await page.screenshot({path:'qa-evidence/'+name+'-initial.png'});
+  await page.locator('.drak-utility-toggle button').tap();const buttons=page.locator('.drak-utility .drak-touch-button');
+  for(let n=0;n<4;n++){for(const b of await buttons.all()){await b.scrollIntoViewIfNeeded();await b.evaluate(e=>e.getBoundingClientRect().width);}await page.screenshot({path:'qa-evidence/'+name+'-tools-'+n+'.png'});}
+  await page.locator('.drak-utility-toggle button').tap();await inventory.tap();await page.locator('.drak-world-inventory').waitFor();await page.getByRole('button',{name:'Close inventory'}).click();await menu.tap();await page.getByRole('dialog').first().waitFor();
+  check(true,name+' baseline equivalent Tools/inventory/menu traversal');
+  // Baseline has the separately proven SDK error. Keep logging it, and
+  // explicitly distinguish expected baseline transport errors from any others.
+  check(errors.every(e=>e==="Wrong protocol for WebSocket '[object Object]'"),name+' baseline has no OTHER page errors',{errors});return;
+ }
  const mobileExpected=touch&&process.env.QA_REV==='candidate';
  if(mobileExpected){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await page.evaluate(()=>{const s=window.qaStore.getState(),m=[...s.room.state.monsters.values()].find(m=>m.kind==='wolf'&&!m.dead);if(m)s.setTarget(m.id);});}
  let m=await measure(page);console.log(JSON.stringify({name,phase:'initial',...m}));
@@ -79,7 +90,8 @@ async function run(engine,name,w,h,touch,notch){
 }
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
-if(diagnostic){for(const [w,h,l,r,b] of layouts.slice(0,2))await run(webkit,process.env.QA_REV+'-webkit-'+w+'x'+h,w,h,true,[l,r,b]);}
+if(suite==='webkit-crash'){await run(webkit,process.env.QA_REV+'-webkit-right-standalone',844,390,true,[0,47,21]);}
+else if(diagnostic){for(const [w,h,l,r,b] of layouts.slice(0,2))await run(webkit,process.env.QA_REV+'-webkit-'+w+'x'+h,w,h,true,[l,r,b]);}
 else if(suite==='desktop')await run(chromium,process.env.QA_REV+'-desktop',1440,900,false,[0,0,0]);
 else {const engine=suite.startsWith('webkit')?webkit:chromium;const group=Number(suite.split('-')[1]);for(const [w,h,l,r,b] of layouts.slice(group*2,group*2+2))await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 console.log(JSON.stringify({summary:failures}));if(failures.length)process.exitCode=1;
