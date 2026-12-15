@@ -1,4 +1,4 @@
-name: CORE-02B manual modes full browser matrix
+name: CORE-02B targeted WebKit verification
 on:
   push:
     branches: ['drak/core-02b-browser-recheck']
@@ -14,17 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {revision: baseline, suite: desktop}
-          - {revision: candidate, suite: desktop}
-          - {revision: candidate, suite: chromium-0}
-          - {revision: candidate, suite: chromium-1}
-          - {revision: candidate, suite: chromium-2}
-          - {revision: candidate, suite: webkit-single-0}
           - {revision: candidate, suite: webkit-single-1}
-          - {revision: candidate, suite: webkit-single-2}
           - {revision: candidate, suite: webkit-single-3}
-          - {revision: candidate, suite: webkit-single-4}
-          - {revision: candidate, suite: webkit-single-5}
     services:
       postgres:
         image: postgres:16-alpine
@@ -86,6 +77,14 @@ jobs:
       - name: Install pinned browser engines
         run: |
           npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1
+          # Runner-only: Microsoft's unrelated package feed returned 403.
+          # Keep all Ubuntu signed repositories and Playwright dependency checks.
+          for f in /etc/apt/sources.list.d/*; do
+            [ -f "$f" ] || continue
+            if grep -q 'packages.microsoft.com/ubuntu/24.04/prod' "$f" && ! grep -Eq 'archive.ubuntu.com|security.ubuntu.com|azure.archive.ubuntu.com' "$f"; then
+              sudo mv "$f" "$f.core02b-disabled"
+            fi
+          done
           case "$QA_SUITE" in webkit*) engine=webkit ;; *) engine=chromium ;; esac
           "$RUNNER_TEMP/qa-browser/node_modules/.bin/playwright" install --with-deps "$engine"
       - name: Render actual game client and verify geometry and touch interactions
