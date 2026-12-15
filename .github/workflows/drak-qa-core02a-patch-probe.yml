@@ -1,0 +1,52 @@
+name: CORE-02A locked SDK patch probe
+on:
+  push:
+    branches: ['drak/core-02a-browser-recheck']
+    paths: ['.github/workflows/drak-qa-core02a-patch-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          git checkout --detach 57f40aeae0ecccf3b89b96da02a3454581442013
+          test "$(git rev-parse HEAD)" = 57f40aeae0ecccf3b89b96da02a3454581442013
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate narrow patch for browser constructor only
+        run: |
+          set -euo pipefail
+          pnpm patch colyseus.js@0.16.22 --edit-dir "$RUNNER_TEMP/sdk-patch"
+          python - "$RUNNER_TEMP/sdk-patch" <<'PY'
+          from pathlib import Path
+          import sys,re,json
+          root=Path(sys.argv[1])
+          assert json.loads((root/'package.json').read_text())['version']=='0.16.22'
+          files=[root/'build/cjs/transport/WebSocketTransport.js',root/'build/esm/transport/WebSocketTransport.mjs']
+          for p in files:
+              print('SOURCE',p)
+              s=p.read_text()
+              start=s.index('connect(url, headers)')
+              print(s[start:start+900])
+              needle='this.ws = new WebSocket(url, { headers, protocols: this.protocols });'
+              assert s.count(needle)==1, str(p)
+              # Use the native browser signature; preserve existing Node/Bun branch.
+              s=s.replace(needle, 'this.ws = typeof window !== "undefined" && typeof window.WebSocket === "function" ? new WebSocket(url, this.protocols) : new WebSocket(url, { headers, protocols: this.protocols });')
+              p.write_text(s)
+          PY
+          pnpm patch-commit "$RUNNER_TEMP/sdk-patch"
+          git diff -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+          find patches -type f -maxdepth 1 -print -exec cat {} \;
+          pnpm install --frozen-lockfile
+          git status --short
