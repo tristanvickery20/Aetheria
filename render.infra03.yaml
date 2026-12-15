@@ -1,0 +1,29 @@
+# Isolated INFRA-03 test service only. Do not adopt existing services.
+services:
+  - type: web
+    name: drak-infra03-stage
+    runtime: node
+    plan: free
+    region: ohio
+    branch: drak/infra-03-staging
+    autoDeployTrigger: off
+    healthCheckPath: /health
+    buildCommand: corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @game/shared build && corepack pnpm --filter @game/server exec prisma generate && corepack pnpm --filter @game/server build && corepack pnpm --filter @game/client exec vite build
+    startCommand: node packages/client/drak-infra03-probe.mjs && node packages/server/dist/index.js
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DRAK_PREVIEW_INVITE
+        generateValue: true
+      - key: DRAK_INFRA03_STAGE
+        value: "1"
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DEV_BOTS
+        value: "0"
+      - key: ENFORCE_HTTPS
+        value: "true"
