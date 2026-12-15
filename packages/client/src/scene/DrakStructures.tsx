@@ -18,9 +18,13 @@ function PieceMesh({piece:p,ghost=false,valid=true,onDoor}:{piece:Omit<BuildPiec
  </group>}
  </group>;
 }
+// Keep aim updates local to the ghost, not the entire placed structure tree.
+function BuildGhost({room}:{room:Room<WorldState>}){
+ const preview=useSyncExternalStore(subscribeBuildPreview,getBuildPreview);
+ return preview&&room.state.mapId==="field"?<PieceMesh piece={preview.piece} ghost valid={preview.valid}/>:null;
+}
 export function DrakStructures({room}:{room:Room<WorldState>}){
  const [pieces,setPieces]=useState<BuildPiece[]>([]),last=useRef("");
- const preview=useSyncExternalStore(subscribeBuildPreview,getBuildPreview);
  useEffect(()=>{
   const refresh=()=>{
    const me=room.state.players.get(room.sessionId);
@@ -30,5 +34,5 @@ export function DrakStructures({room}:{room:Room<WorldState>}){
   refresh();const id=setInterval(refresh,400);return()=>clearInterval(id);
  },[room]);
  return <group>{pieces.map(p=><PieceMesh key={p.id} piece={p} onDoor={p.kind==="door"?()=>room.send("drakDoor",{id:p.id,revision:p.revision??0,open:p.doorOpen===false}):undefined}/>)}
- {preview&&room.state.mapId==="field"&&<PieceMesh piece={preview.piece} ghost valid={preview.valid}/>}</group>;
+ <BuildGhost room={room}/></group>;
 }

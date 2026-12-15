@@ -1,12 +1,13 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "colyseus.js";
-import {setBuildPreview,setBuildAiming,getBuildAimDirection} from "../scene/drakBuildPreview";
+import {createBuildPreviewPublisher,setBuildAiming,getBuildAimDirection} from "../scene/drakBuildPreview";
 import {DRAK_BUILD_KITS,DRAK_BUILD_GRID,drakAimPlacement,drakBuildWorldContext,planDrakBuildKit,readBuildProjection,drakBuildTransform,type BuildPiece,type BuildKind,type BuildEdge,type GearStateV1,type DrakItemId,type WorldState} from "@game/shared";
 export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false}:{room:Room<WorldState>;gear:GearStateV1;itemId:DrakItemId;ownerId:string;aiming?:boolean}){
  const kind=(Object.keys(DRAK_BUILD_KITS) as BuildKind[]).find(k=>DRAK_BUILD_KITS[k]===itemId);
  const [edge,setEdge]=useState<BuildEdge>("north"),[support,setSupport]=useState(""),[dx,setDx]=useState(0),[dz,setDz]=useState(0);
  const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[,refresh]=useState(0);
  const [distance,setDistance]=useState(4),[rotation,setRotation]=useState(0);
+ const [publisher]=useState(createBuildPreviewPublisher);
  useEffect(()=>{if(!kind||!aiming)return;setBuildAiming(true);return()=>setBuildAiming(false);},[kind,aiming]);
  const request=useRef(""),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
  useEffect(()=>{if(!kind)return;const id=setInterval(()=>refresh(n=>n+1),aiming?150:500);return()=>clearInterval(id);},[kind,aiming]);
@@ -35,7 +36,9 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false}:{room:
  const plan=planDrakBuildKit(cmd,gear,pieces,ctx);
  const t=plan.ok?drakBuildTransform(plan.piece):null;
  const preview=kind&&available&&!me?.dead&&!me?.drakInCombat?(plan.ok?plan.piece:aim?.ghost??null):null;
- useEffect(()=>{setBuildPreview(preview,plan.ok);return()=>setBuildPreview(null);},[JSON.stringify(preview),plan.ok]);
+ // Publish a replacement directly; only release this publisher on unmount.
+ useEffect(()=>()=>publisher.clear(),[publisher]);
+ useEffect(()=>{publisher.publish(preview,plan.ok);},[publisher,JSON.stringify(preview),plan.ok]);
  if(!kind)return null;
  if(!available||!me)return <p>Building is available in the field.</p>;
  const options=[-1,0,1];
