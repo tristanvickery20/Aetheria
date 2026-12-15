@@ -1,4 +1,4 @@
-name: CORE-02A isolated WebKit process crash investigation
+name: CORE-02A full isolated browser matrix
 on:
   push:
     branches: ['drak/core-02a-browser-recheck']
@@ -14,8 +14,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {revision: baseline, suite: webkit-crash}
-          - {revision: candidate, suite: webkit-crash}
+          - {revision: baseline, suite: desktop}
+          - {revision: candidate, suite: desktop}
+          - {revision: candidate, suite: chromium-0}
+          - {revision: candidate, suite: chromium-1}
+          - {revision: candidate, suite: chromium-2}
+          - {revision: candidate, suite: webkit-single-0}
+          - {revision: candidate, suite: webkit-single-1}
+          - {revision: candidate, suite: webkit-single-2}
+          - {revision: candidate, suite: webkit-single-3}
+          - {revision: candidate, suite: webkit-single-4}
+          - {revision: candidate, suite: webkit-single-5}
     services:
       postgres:
         image: postgres:16-alpine
@@ -77,7 +86,8 @@ jobs:
       - name: Install pinned browser engines
         run: |
           npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1
-          "$RUNNER_TEMP/qa-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+          case "$QA_SUITE" in webkit*) engine=webkit ;; *) engine=chromium ;; esac
+          "$RUNNER_TEMP/qa-browser/node_modules/.bin/playwright" install --with-deps "$engine"
       - name: Render actual game client and verify geometry and touch interactions
         run: |
           set -euo pipefail
