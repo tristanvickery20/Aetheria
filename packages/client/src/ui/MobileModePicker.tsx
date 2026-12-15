@@ -1,0 +1,30 @@
+import {useEffect,useRef,useState} from "react";
+import {MOBILE_MODES,type MobileModeAction,type MobileModeState,type MobileContextMode} from "./drakMobileModes";
+// Match the accepted mobile layout exactly; desktop/portrait keep their old controls.
+const QUERY="(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px)";
+export function useMobileModeLayout(){
+ const [mobile,setMobile]=useState(()=>typeof window!=="undefined"&&window.matchMedia(QUERY).matches);
+ useEffect(()=>{const media=window.matchMedia(QUERY);const sync=()=>setMobile(media.matches);sync();media.addEventListener("change",sync);return()=>media.removeEventListener("change",sync);},[]);
+ return mobile;
+}
+const labels:Record<MobileContextMode,{name:string;icon:string;short:string}>={
+ exploration:{name:"Exploration",icon:"◈",short:"Explore"},combat:{name:"Combat",icon:"⚔",short:"Combat"},
+ construction:{name:"Construction",icon:"⚒",short:"Build"},taming:{name:"Taming",icon:"✋",short:"Tame"}
+};
+function ModeDialog({state,onAction}:{state:MobileModeState;onAction:(action:MobileModeAction)=>void}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const d=ref.current;if(!d)return;d.showModal();return()=>{if(d.open)d.close();};},[]);
+ return <dialog ref={ref} className="drak-mode-dialog" aria-label="Choose gameplay mode" data-no-screen-joy
+  onCancel={e=>{e.preventDefault();onAction({type:"cancel"});}} onKeyDown={e=>e.stopPropagation()}>
+  <h2>Choose mode</h2><p>Current: {labels[state.confirmed].name}</p>
+  <div className="drak-mode-options">{MOBILE_MODES.map(mode=><button key={mode} type="button" aria-pressed={state.draft===mode} onClick={()=>onAction({type:"choose",mode})}><span aria-hidden="true">{labels[mode].icon} </span>{labels[mode].name}</button>)}</div>
+  <div className="drak-mode-confirm"><button type="button" autoFocus onClick={()=>onAction({type:"cancel"})}>Cancel</button><button type="button" disabled={state.draft===state.confirmed} onClick={()=>onAction({type:"confirm"})}>Confirm mode</button></div>
+ </dialog>;
+}
+export function MobileModePicker({state,disabled,onAction}:{state:MobileModeState;disabled:boolean;onAction:(action:MobileModeAction)=>void}){
+ const label=labels[state.confirmed];
+ return <>
+ <button type="button" className="drak-mobile-mode-launcher" data-no-screen-joy data-mode={state.confirmed} aria-label="Change mode" title={"Mode: "+label.name} aria-haspopup="dialog" aria-expanded={state.draft!==null} disabled={disabled} onClick={()=>onAction({type:"open"})}><span aria-hidden="true">{label.icon}</span><small>{label.short}</small></button>
+ {state.draft!==null&&!disabled&&<ModeDialog state={state} onAction={onAction}/>}
+ </>;
+}
