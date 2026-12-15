@@ -7,6 +7,8 @@ import { useStore } from "./store";
 import { Scene } from "./scene/Scene";
 import { HUD } from "./ui/HUD";
 import "./ui/DrakHud.css";
+import "./ui/MobileHud.css";
+import { MobileMinimap } from "./ui/MobileMinimap";
 import { Chat } from "./ui/Chat";
 import { WorldInventory } from "./ui/WorldInventory";
 import { DrakContextBar } from "./ui/DrakContextBar";
@@ -268,6 +270,7 @@ return (
       )}
       {settings.performanceOverlay&&viewMode==="3d"&&<DrakPerformance key={room.roomId} room={room} readout={perfReadout.current}/>}
       <HUD room={room} />
+      <MobileMinimap room={room} mapId={mapId} />
       <MenuBar />
       <TouchControls room={room} />
       <DeathOverlay room={room} />
@@ -319,7 +322,7 @@ return (
       <NpcDialog room={room} />
       <QuestLog room={room} />
       <StatusBadges room={room} />
-      {/* Minimap is rendered inside HUD's top-right column */}
+      {/* MobileMinimap mounts only for the compact touch layout. */}
       <CastBar room={room} />
       <PartyPanel room={room} />
       <EventFeed room={room} />

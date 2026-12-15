@@ -51,11 +51,11 @@ if (collapsed) {
     if (!open) {
       return (
         <div className="drak-frame drak-rail select-none touch-none" data-no-screen-joy data-tutorial-target="menu-open">
-          <button title="Menu" aria-label="Menu" onClick={()=>setOpen(true)}>☰</button>
-          <button title="Inventory" aria-label="Inventory" onClick={toggleInv}>♟</button>
-          <button title="Quest journal" aria-label="Quest journal" onClick={()=>window.dispatchEvent(new Event("toggle-quest"))}>▤</button>
-          <button title="Chat" aria-label="Chat" onClick={()=>window.dispatchEvent(new Event("toggle-chat"))}>◈</button>
-          <button title="World map" aria-label="World map" onClick={()=>window.dispatchEvent(new Event("toggle-world-map"))}>✥</button>
+          <button className="drak-menu-launcher" title="Menu" aria-label="Menu" onClick={()=>setOpen(true)}>☰</button>
+          <button className="drak-inventory-launcher" title="Inventory" aria-label="Inventory" onClick={toggleInv}><span className="drak-desktop-inventory-symbol" aria-hidden="true">♟</span><svg className="drak-mobile-inventory-symbol" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M8 7V5a4 4 0 0 1 8 0v2M5 8h14l2 13H3L5 8Z"/><path d="M8 12h8v5H8z"/></svg></button>
+          <button className="drak-rail-shortcut" title="Quest journal" aria-label="Quest journal" onClick={()=>window.dispatchEvent(new Event("toggle-quest"))}>▤</button>
+          <button className="drak-rail-shortcut" title="Chat" aria-label="Chat" onClick={()=>window.dispatchEvent(new Event("toggle-chat"))}>◈</button>
+          <button className="drak-rail-shortcut" title="World map" aria-label="World map" onClick={()=>window.dispatchEvent(new Event("toggle-world-map"))}>✥</button>
         </div>
       );
     }

@@ -1,0 +1,57 @@
+/* CORE-02A: mobile presentation only. Desktop and portrait retain the
+   existing layout. Gameplay handlers remain in their original components.
+   Keep media query in sync with MobileMinimap.tsx. */
+.drak-mobile-inventory-symbol,.drak-mobile-minimap{display:none}
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px) {
+ #game-canvas{
+  --mh-left:max(10px,env(safe-area-inset-left));
+  --mh-right:max(10px,env(safe-area-inset-right));
+  --mh-top:max(8px,env(safe-area-inset-top));
+  --mh-bottom:calc(10px + env(safe-area-inset-bottom));
+  --mh-hit:44px;
+  --mh-gap:4px;
+  --mh-strip:calc(4 * var(--mh-hit) + 3 * var(--mh-gap));
+  --mh-map:90px;
+  --mh-player-w:clamp(116px,18vw,150px);
+  --mh-left-reserve:112px;
+  --mh-right-reserve:148px;
+ }
+ #game-canvas .drak-player{top:var(--mh-top);left:var(--mh-left);width:var(--mh-player-w)}
+ #game-canvas .drak-target{top:var(--mh-top);left:calc(var(--mh-left) + var(--mh-player-w) + 8px);right:calc(var(--mh-right) + var(--mh-map) + 108px);width:auto;max-width:164px;margin-inline:auto}
+ #game-canvas :is(.drak-player,.drak-target) .drak-identity{gap:4px;padding:4px;flex-direction:row;text-align:left}
+ #game-canvas :is(.drak-player,.drak-target) .drak-medallion{width:28px;font-size:16px;border-width:2px}
+ #game-canvas :is(.drak-player,.drak-target) .drak-name{font-size:12px}
+ #game-canvas :is(.drak-player,.drak-target) .drak-detail{font-size:9px;line-height:1.15}
+ #game-canvas .drak-compass{top:calc(var(--mh-top) + 106px);width:128px;height:20px}
+ #game-canvas .drak-mobile-minimap{display:block;position:absolute;top:var(--mh-top);right:var(--mh-right);width:var(--mh-map);z-index:23;pointer-events:auto;touch-action:manipulation}
+ #game-canvas .drak-mobile-minimap .drak-minimap{width:100%!important;display:flex;flex-direction:column;gap:3px}
+ #game-canvas .drak-mobile-minimap .drak-minimap-surface{width:var(--mh-map)!important;height:var(--mh-map)!important;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2px #93806b,0 0 0 4px #100f0f}
+ #game-canvas .drak-mobile-minimap canvas{width:100%;height:100%;border-radius:50%!important;touch-action:manipulation}
+ #game-canvas .drak-mobile-minimap .drak-minimap-header{order:1;background:#171311!important;border-radius:3px!important;color:#e3cdb0;min-width:0;margin:0!important}
+ #game-canvas .drak-mobile-minimap .drak-minimap-clear{flex:none;min-width:var(--mh-hit);min-height:var(--mh-hit);font-size:16px!important}
+ #game-canvas .drak-rail{top:var(--mh-top);right:calc(var(--mh-right) + var(--mh-map) + 8px);left:auto;bottom:auto;display:flex;flex-direction:row;gap:4px;padding:0;background:none;border:0;box-shadow:none}
+ #game-canvas .drak-rail button{width:var(--mh-hit);height:var(--mh-hit);min-width:var(--mh-hit);min-height:var(--mh-hit);display:grid;place-items:center;border:1px solid #82705a;border-radius:4px;background:linear-gradient(165deg,#292623,#0b0b0c);color:#e3cdb0}
+ #game-canvas .drak-rail .drak-rail-shortcut,#game-canvas .drak-desktop-inventory-symbol{display:none}
+ #game-canvas .drak-mobile-inventory-symbol{display:block}
+ #game-canvas .drak-joystick{left:var(--mh-left)!important;bottom:var(--mh-bottom)!important;width:100px;height:100px}
+ #game-canvas .drak-attack{right:var(--mh-right)!important;bottom:var(--mh-bottom)!important}
+ #game-canvas .drak-utility-toggle{right:var(--mh-right);bottom:calc(var(--mh-bottom) + 72px)}
+ #game-canvas .drak-utility-toggle button{min-width:var(--mh-hit);min-height:var(--mh-hit)}
+ #game-canvas .drak-utility{right:calc(var(--mh-right) + 100px);bottom:calc(var(--mh-bottom) + 122px);max-height:max(48px,calc(100% - var(--mh-top) - var(--mh-bottom) - 182px));touch-action:pan-y}
+ #game-canvas .drak-utility .drak-touch-button{min-width:var(--mh-hit);min-height:var(--mh-hit);flex:none}
+ /* Four visible slots. Swipe the strip to reach all original assignments;
+    no slot remapping, hidden actions, duplicate commands or radial rewrite. */
+ #game-canvas .drak-actions{left:calc(var(--mh-left) + var(--mh-left-reserve));right:calc(var(--mh-right) + var(--mh-right-reserve));bottom:var(--mh-bottom);transform:none;width:auto;max-width:calc(var(--mh-strip) + 8px);margin-inline:auto;padding:3px;box-sizing:border-box}
+ #game-canvas .drak-actions .drak-slot-row{display:grid;width:var(--mh-strip);max-width:100%;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:var(--mh-hit);gap:var(--mh-gap);overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scroll-snap-type:x mandatory;padding:0;scrollbar-width:none;margin:0 auto}
+ #game-canvas .drak-actions .drak-slot-row::-webkit-scrollbar{display:none}
+ #game-canvas .drak-actions .drak-slot{min-width:var(--mh-hit);min-height:var(--mh-hit);width:var(--mh-hit);height:var(--mh-hit);scroll-snap-align:start;font-size:10px;isolation:isolate;border:0;background:transparent;box-shadow:none;outline-offset:-2px}
+ #game-canvas .drak-actions .drak-slot::before{content:"";position:absolute;inset:5px;z-index:-1;border:1px solid #77634f;border-radius:2px;background:radial-gradient(ellipse at 50% 35%,#4f241f,#201514 70%,#090808);pointer-events:none}
+ #game-canvas .drak-actions .drak-slot.drak-empty::before{background:#171413;border-color:#51463c}
+ #game-canvas .drak-actions .drak-slot:focus-visible{outline:2px solid #dab67a}
+ #game-canvas .drak-mode-switch{flex-wrap:wrap;justify-content:center;gap:4px}
+ #game-canvas .drak-mode-switch button,#game-canvas .drak-player .drak-build-toggle button,#game-canvas .drak-place-overlay :is(button,select){min-width:var(--mh-hit);min-height:var(--mh-hit)}
+ #game-canvas .drak-player .drak-build-toggle button{white-space:normal}
+ #game-canvas .drak-rules{display:none}
+ #game-canvas .drak-quests{top:calc(var(--mh-top) + 146px);right:var(--mh-right);max-height:58px;overflow:hidden}
+ #game-canvas .drak-place-overlay{max-height:40dvh}
+}

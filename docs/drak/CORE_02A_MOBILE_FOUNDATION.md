@@ -1,0 +1,7 @@
+# CORE-02A mobile HUD foundation
+
+Base 6fe7c8aa (hosted-preview). Mobile-only CSS query: coarse primary pointer, no hover, landscape, at least 568×300 CSS px. Desktop and portrait retain previous layout. No input-loop, combat, exploration, building, taming, crafting, inventory transaction, database or server changes. Four visible hotbar slots (44px hit boxes, 34px visual inset) with horizontal snap scrolling to reach all original assignments; no slot remapping. Right-hand 148px reservation for future radial controls. Existing legacy Build toggle retained. Main mobile HUD buttons/slots target at least 44×44 CSS px; legacy panels outside this assignment not comprehensively resized.
+
+Original Minimap existed but was not mounted in Game/HUD; mount only on eligible mobile viewports with its existing map rendering and waypoint command. Correct coordinate conversion using displayed canvas bounds; exclude map gestures from ScreenJoystick. Existing inventory button retains its handler with a mobile-only bag glyph. Quest, Chat and World Map remain reachable in existing menu (Chat under More). No new dependencies.
+
+QA acceptance: verify 568×320, 667×375, 844×390, 932×430, with notches on either side; verify four complete slots, swipe to last slot, manual mode, menu, map/clear, both thumbs, target torpor, build panel, utility panel and desktop visual parity. Test actual Safari; no physical touch or candidate CI acceptance claimed here. Radial actions, four-slot assignment paging controls, and workflow redesign belong to later phases. No merge or deploy.
