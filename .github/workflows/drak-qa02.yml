@@ -111,23 +111,23 @@ jobs:
           s=p.read_text()
           old=next(x for x in s.splitlines() if 'const controlWolf=await waitFor("isolated living hostile for controls"' in x)
           new='''    const {MAPS}=await import("@game/shared");
-    const half=MAPS.field.size/2;
-    const controlWolf=await waitFor("reachable living hostile for controls",()=>Array.from(second.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&!m.drakSubdued&&Math.abs(m.pos.x)<half-10&&Math.abs(m.pos.z)<half-10).sort((a,b)=>Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,b.pos)))-Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,a.pos))))[0]);
-    const fixturePos={x:controlWolf.pos.x,z:controlWolf.pos.z};
-    console.log("[QA fixture] selected reachable wolf",JSON.stringify({id:controlWolf.id,position:fixturePos,half}));'''
+              const half=MAPS.field.size/2;
+              const controlWolf=await waitFor("reachable living hostile for controls",()=>Array.from(second.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&!m.drakSubdued&&Math.abs(m.pos.x)<half-10&&Math.abs(m.pos.z)<half-10).sort((a,b)=>Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,b.pos)))-Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,a.pos))))[0]);
+              const fixturePos={x:controlWolf.pos.x,z:controlWolf.pos.z};
+              console.log("[QA fixture] selected reachable wolf",JSON.stringify({id:controlWolf.id,position:fixturePos,half}));'''
           s=s.replace(old,new,1)
           old='posX:controlWolf.pos.x,posZ:controlWolf.pos.z'
           assert s.count(old)==1
           s=s.replace(old,'posX:fixturePos.x,posZ:fixturePos.z',1)
           old=next(x for x in s.splitlines() if 'const controlTarget=await waitFor("nearby control hostile"' in x)
           new='''    let controlTarget;
-    try {
-      controlTarget=await waitFor("nearby control hostile",()=>{const p=controlSelf();return p&&!p.dead&&Array.from(controls.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&!m.drakSubdued&&distance(p.pos,m.pos)<=2.5);});
-    } catch(e) {
-      const p=controlSelf(),m=controls.state.monsters.get(controlWolf.id);
-      console.error("[QA fixture diagnostic]",JSON.stringify({fixturePos,player:p&&{pos:p.pos,hp:p.hp,dead:p.dead,combat:p.drakInCombat},wolf:m&&{pos:m.pos,hp:m.hp,dead:m.dead,targetId:m.targetId},nearest:p&&Array.from(controls.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead).map(m=>({id:m.id,pos:m.pos,distance:distance(p.pos,m.pos)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}));
-      throw e;
-    }'''
+              try {
+                controlTarget=await waitFor("nearby control hostile",()=>{const p=controlSelf();return p&&!p.dead&&Array.from(controls.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&!m.drakSubdued&&distance(p.pos,m.pos)<=2.5);});
+              } catch(e) {
+                const p=controlSelf(),m=controls.state.monsters.get(controlWolf.id);
+                console.error("[QA fixture diagnostic]",JSON.stringify({fixturePos,player:p&&{pos:p.pos,hp:p.hp,dead:p.dead,combat:p.drakInCombat},wolf:m&&{pos:m.pos,hp:m.hp,dead:m.dead,targetId:m.targetId},nearest:p&&Array.from(controls.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead).map(m=>({id:m.id,pos:m.pos,distance:distance(p.pos,m.pos)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}));
+                throw e;
+              }'''
           s=s.replace(old,new,1)
           p.write_text(s)
           PY
