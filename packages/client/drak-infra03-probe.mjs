@@ -253,13 +253,40 @@ async function soak(){
     await db.$disconnect();
   }
 }
+// INFRA-07: leave the normal production-mode staging process running.
+async function idleCycle(){
+  phase="prepare idle probe";
+  const a=await createAccount("i"),room=await connect(a);
+  const path="/api/auth/characters/"+a.id+"/drak-gear";
+  const saved=(await req(path,undefined,a.token)).gear;
+  await room.leave();rooms.delete(room);
+  // No database calls, no direct SQL, no extra clients during the observation.
+  // /health is a memory-only endpoint. A control-plane observer checks Neon.
+  const begin=performance.now(),pid=server.pid;
+  console.log(JSON.stringify({infra07:"idle_begin",at:new Date().toISOString(),idleSeconds:480,pid}));
+  phase="idle health observation";
+  for(let i=0;i<=8;i++){
+    if(i)await sleep(60000);
+    const h=await req("/health");
+    assert.equal(server.pid,pid);assert.equal(server.exitCode,null);assert.equal(h.players,0);
+    console.log(JSON.stringify({infra07:"idle_checkpoint",seconds:Math.round((performance.now()-begin)/1000),at:new Date().toISOString(),pid,uptime:h.uptime,players:h.players,rooms:h.rooms}));
+  }
+  phase="application wake login";
+  const t=performance.now();
+  console.log(JSON.stringify({infra07:"wake_begin",at:new Date().toISOString(),pid}));
+  const persisted=await login(a);
+  const loginMs=performance.now()-t;
+  assert.deepEqual(persisted.drakGear,saved);
+  const again=await connect(a);await again.leave();rooms.delete(again);
+  assert.equal(server.pid,pid);
+  console.log(JSON.stringify({infra07:"wake_result",result:"PASS",at:new Date().toISOString(),loginMs:+loginMs.toFixed(2),samePid:true,gearMatched:true,rejoined:true}));
+}
 try{
   guard();phase="memory guard";memorySetup();phase="local Redis";await localRedis();
   phase="database migrations";migrate();
   phase="staging server";await launch(true);await memoryReport("server_ready");
-  await soak();console.log("[INFRA-06 PASS] ten-player soak, autosave and memory");
+  await idleCycle();
   phase="normal staging service";await new Promise(resolve=>server.once("exit",resolve));throw Error("server exited");
 }catch{
-  console.error("[INFRA-06 FAIL] "+phase);
-  await shutdown(1);
+  console.error("[INFRA-07 FAIL] "+phase);await shutdown(1);
 }
