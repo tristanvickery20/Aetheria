@@ -1,0 +1,99 @@
+name: QA CORE-02A rendered browser layout
+on:
+  push:
+    branches: ['drak/qa-core02a-browser']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [candidate, baseline]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      QA_DISPOSABLE: '1'
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      PORT: '2567'
+      ENFORCE_HTTPS: 'false'
+      DEV_BOTS: '0'
+      QA_REV: ${{ matrix.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pin application revision and preserve independent harness
+        run: |
+          cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
+          if [ "$QA_REV" = candidate ]; then
+            git checkout --detach c82e6969a0ac7e56854dc44cffa4db7ba68358fd
+            test "$(git rev-parse HEAD)" = c82e6969a0ac7e56854dc44cffa4db7ba68358fd
+          else
+            git checkout --detach 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
+            test "$(git rev-parse HEAD)" = 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
+          fi
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @game/shared build
+      - run: pnpm --filter @game/server exec prisma generate
+      - run: pnpm --filter @game/server exec prisma migrate deploy
+      - run: pnpm --filter @game/server build
+      - run: pnpm --filter @game/client exec tsc --noEmit
+      - run: pnpm --filter @game/client exec vite build
+      - name: Install pinned browser engines
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1
+          "$RUNNER_TEMP/qa-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Render actual game client and verify geometry and touch interactions
+        run: |
+          set -euo pipefail
+          export JWT_SECRET="$(openssl rand -hex 48)"
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          NODE_ENV=production node packages/server/dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          spid=$!
+          pnpm --filter @game/client exec vite --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          vpid=$!
+          trap 'kill "$spid" "$vpid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS --max-time 2 http://127.0.0.1:2567/health >/dev/null && curl -fsS --max-time 2 http://127.0.0.1:5173 >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:2567/health
+          curl -fsS http://127.0.0.1:5173 >/dev/null
+          export QA_BROWSER_PACKAGE="$RUNNER_TEMP/qa-browser/package.json"
+          node "$RUNNER_TEMP/core02a-browser.mjs" | tee qa-browser-results.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-core02a-${{ matrix.revision }}
+          path: |
+            qa-evidence/
+            qa-browser-results.jsonl
+          retention-days: 7
