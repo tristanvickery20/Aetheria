@@ -1,0 +1,26 @@
+diff --git a/build/cjs/transport/WebSocketTransport.js b/build/cjs/transport/WebSocketTransport.js
+index 3ad18e1ff41a565abfd629a791250f600bbfe261..2be56fbbd5ace294e3f86620b51574b716b88eb5 100644
+--- a/build/cjs/transport/WebSocketTransport.js
++++ b/build/cjs/transport/WebSocketTransport.js
+@@ -21,7 +21,7 @@ class WebSocketTransport {
+     connect(url, headers) {
+         try {
+             // Node or Bun environments (supports custom headers)
+-            this.ws = new WebSocket(url, { headers, protocols: this.protocols });
++            this.ws = typeof window !== "undefined" && typeof window.WebSocket === "function" ? new WebSocket(url, this.protocols) : new WebSocket(url, { headers, protocols: this.protocols });
+         }
+         catch (e) {
+             // browser environment (custom headers not supported)
+diff --git a/build/esm/transport/WebSocketTransport.mjs b/build/esm/transport/WebSocketTransport.mjs
+index 3f6f726067d7c04c118aac5cbda6b8324d434cff..26505f23b851e8e28f4a3a91e7aba189653007e3 100644
+--- a/build/esm/transport/WebSocketTransport.mjs
++++ b/build/esm/transport/WebSocketTransport.mjs
+@@ -22,7 +22,7 @@ class WebSocketTransport {
+     connect(url, headers) {
+         try {
+             // Node or Bun environments (supports custom headers)
+-            this.ws = new WebSocket(url, { headers, protocols: this.protocols });
++            this.ws = typeof window !== "undefined" && typeof window.WebSocket === "function" ? new WebSocket(url, this.protocols) : new WebSocket(url, { headers, protocols: this.protocols });
+         }
+         catch (e) {
+             // browser environment (custom headers not supported)

@@ -73,6 +73,8 @@ jobs:
         run: pnpm --filter @game/server exec tsc --noEmit
       - name: Type-check client
         run: pnpm --filter @game/client exec tsc --noEmit
+      - name: Test locked browser WebSocket constructor
+        run: node --test packages/client/drak-websocket-transport.test.mjs
       - name: Test mobile HUD layout contract
         run: node --test packages/client/drak-mobile-hud.test.mjs
       - name: Test client preview lifecycle
