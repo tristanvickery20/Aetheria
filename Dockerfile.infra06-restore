@@ -1,0 +1,5 @@
+FROM postgres:16.16-alpine
+RUN apk add --no-cache python3 gnupg
+COPY --chown=postgres:postgres scripts/drak-infra06-restore-only.py /opt/drak-restore.py
+USER postgres
+ENTRYPOINT ["python3","-u","/opt/drak-restore.py"]
