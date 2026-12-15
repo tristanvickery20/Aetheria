@@ -1,0 +1,135 @@
+name: Release upgrade and baseline rollback rehearsal
+on:
+  push:
+    branches: [drak/qa-release-upgrade-rollback]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upgrade_rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7e4d46e2c46cd51fbb3e05de2b59ce433af047dc
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
+          path: release-candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Verify pinned trees and disposable CI target
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '7e4d46e2c46cd51fbb3e05de2b59ce433af047dc'
+          test "$(git -C release-candidate rev-parse HEAD)" = '6fe7c8aa72bd0f154110a73184d50edb23fcaa89'
+          test "$DATABASE_URL" = 'postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public'
+      - name: Generate isolated test secret
+        run: |
+          secret="$(openssl rand -hex 48)"
+          echo "::add-mask::$secret"
+          echo "JWT_SECRET=$secret" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Establish original 12 migration database
+        working-directory: packages/server
+        run: |
+          pnpm exec prisma generate
+          pnpm exec prisma migrate deploy
+      - name: Assert initial 12 migrations
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          actual="$(docker exec "$PG_CONTAINER" psql -U drak_ci -d drak_ci -Atc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')"
+          test "$actual" = 12
+      - name: Apply exact candidate Prisma schema and migrations on existing database
+        working-directory: packages/server
+        run: pnpm exec prisma migrate deploy --schema "$GITHUB_WORKSPACE/release-candidate/packages/server/prisma/schema.prisma"
+      - name: Assert all 14 completed and candidate tables exist
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          actual="$(docker exec "$PG_CONTAINER" psql -U drak_ci -d drak_ci -Atc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')"
+          test "$actual" = 14
+          actual="$(docker exec "$PG_CONTAINER" psql -U drak_ci -d drak_ci -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('DrakTamingSpawn','DrakFieldLease')")"
+          test "$actual" = 2
+      - name: Roll back application only using original migration startup command
+        working-directory: packages/server
+        run: pnpm exec prisma migrate deploy
+      - name: Build exact original application
+        run: |
+          pnpm --filter @game/shared build
+          pnpm --filter @game/server build
+      - name: Production-mode two-client runtime baseline
+        env:
+          DRAK_CI_SMOKE: "1"
+          NODE_ENV: production
+          ENFORCE_HTTPS: "false"
+          REDIS_URL: redis://127.0.0.1:6379
+          DEV_BOTS: "0"
+          PORT: "2567"
+        run: |
+          set -euo pipefail
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          node packages/server/dist/index.js > "$RUNNER_TEMP/drak-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl --silent --fail --max-time 2 http://127.0.0.1:2567/health > /dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            echo "Game server did not become healthy"
+            tail -n 100 "$RUNNER_TEMP/drak-server.log"
+            exit 1
+          fi
+          if ! timeout 120s node packages/client/drak-baseline-smoke.mjs; then
+            tail -n 100 "$RUNNER_TEMP/drak-server.log"
+            exit 1
+          fi
+      - name: Verify rollback did not remove new migrations
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          actual="$(docker exec "$PG_CONTAINER" psql -U drak_ci -d drak_ci -Atc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')"
+          test "$actual" = 14
