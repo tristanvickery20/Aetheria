@@ -12,7 +12,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [candidate, baseline]
+        include:
+          - {revision: baseline, suite: desktop}
+          - {revision: candidate, suite: desktop}
+          - {revision: candidate, suite: chromium-0}
+          - {revision: candidate, suite: chromium-1}
+          - {revision: candidate, suite: chromium-2}
+          - {revision: candidate, suite: webkit-0}
+          - {revision: candidate, suite: webkit-1}
+          - {revision: candidate, suite: webkit-2}
     services:
       postgres:
         image: postgres:16-alpine
@@ -38,6 +46,7 @@ jobs:
       ENFORCE_HTTPS: 'false'
       DEV_BOTS: '0'
       QA_REV: ${{ matrix.revision }}
+      QA_SUITE: ${{ matrix.suite }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,8 +56,8 @@ jobs:
         run: |
           cp tools/qa/core02a-browser.mjs "$RUNNER_TEMP/core02a-browser.mjs"
           if [ "$QA_REV" = candidate ]; then
-            git checkout --detach c82e6969a0ac7e56854dc44cffa4db7ba68358fd
-            test "$(git rev-parse HEAD)" = c82e6969a0ac7e56854dc44cffa4db7ba68358fd
+            git checkout --detach 8f830e15e7e868a97768c7a1007605aa83495098
+            test "$(git rev-parse HEAD)" = 8f830e15e7e868a97768c7a1007605aa83495098
           else
             git checkout --detach 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
             test "$(git rev-parse HEAD)" = 6fe7c8aa72bd0f154110a73184d50edb23fcaa89
@@ -92,7 +101,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-core02a-${{ matrix.revision }}
+          name: qa-core02a-${{ matrix.revision }}-${{ matrix.suite }}
           path: |
             qa-evidence/
             qa-browser-results.jsonl
