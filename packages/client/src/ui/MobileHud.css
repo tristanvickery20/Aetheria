@@ -155,4 +155,8 @@
  #game-canvas :is(.drak-combat-ability,.drak-build-button):nth-child(4){right:144px;bottom:96px}
  #game-canvas :is(.drak-combat-ability,.drak-build-button):nth-child(5){right:144px;bottom:48px}
  #game-canvas .drak-quests{max-height:24px}
+ /* The normal tutorial tip starts 96px down and can cover slot hit areas
+    on a short viewport. Keep its existing controls above the action strip. */
+ #game-canvas .drak-tutorial-tip{top:calc(var(--mh-top) + 44px)!important}
+ #game-canvas .drak-tutorial-card{max-height:64px}
 }
