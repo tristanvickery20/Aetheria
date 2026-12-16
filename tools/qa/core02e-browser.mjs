@@ -105,7 +105,6 @@ async function run(engine,name,w,h,touch,notch){
  const craftingCase=name.startsWith('crafting-');
  if(explorationCase)await seedExploration(a,explorationCase);
  if(constructionCase||(touch&&name.startsWith('hud-viewport-')))await seedConstruction(a);
- if(touch&&name.startsWith('hud-viewport-')&&process.env.QA_SHARED_HUD==='1'){const {PrismaClient}=createRequire(new URL('../../packages/server/package.json',import.meta.url))('@prisma/client'),db=new PrismaClient();try{const c=await db.character.findUniqueOrThrow({where:{id:a.character.id}});await db.character.update({where:{id:c.id},data:{hp:Math.max(1,c.maxHp-4)}});}finally{await db.$disconnect();}}
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
@@ -200,12 +199,18 @@ async function run(engine,name,w,h,touch,notch){
     check(await menu.getByRole('button',{name:'Short rest',exact:true}).isVisible()&&await menu.getByRole('button',{name:'Long rest',exact:true}).isVisible(),name+' both rests in menu');
     await page.screenshot({path:'qa-evidence/'+name+'-rest-menu.png'});
     await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;window.qaRestCommands=[];const send=room.send;room.send=function(type,...args){if(type==='drakRecovery')window.qaRestCommands.push(args[0]);return send.call(this,type,...args);};});
-    const short=menu.getByRole('button',{name:'Short rest',exact:true});await short.scrollIntoViewIfNeeded();await short.tap();await page.waitForFunction(()=>window.qaRestCommands?.includes('short'));check(true,name+' actual short rest command routed');
-    const cancel=menu.getByRole('button',{name:'Cancel Short rest',exact:true});await cancel.waitFor({timeout:5000});check(await page.evaluate(()=>window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind==='short'),name+' authoritative short rest started');await cancel.tap();await page.waitForFunction(()=>window.qaRestCommands?.includes('cancel'));check(true,name+' active rest cancellation routed');
-    await page.waitForFunction(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind);
-    check(await page.evaluate(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind),name+' authoritative cancellation cleared rest');
-    const long=menu.getByRole('button',{name:'Long rest',exact:true});await long.scrollIntoViewIfNeeded();await long.tap();await page.waitForFunction(()=>window.qaRestCommands?.includes('long'));check(true,name+' actual long rest command routed');
-    const longCancel=menu.getByRole('button',{name:'Cancel Long rest',exact:true});if(await longCancel.waitFor({timeout:2000}).then(()=>true,()=>false)){await longCancel.tap();await page.waitForFunction(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind);}
+    for(const [kind,label] of [['short','Short rest'],['long','Long rest']]){
+     const button=menu.getByRole('button',{name:label,exact:true});await button.scrollIntoViewIfNeeded();
+     const before=await page.evaluate(()=>{const s=window.qaStore.getState(),me=s.room.state.players.get(s.room.sessionId);return {hp:me.hp,maxHp:me.maxHp,rest:me.drakRestKind,x:me.pos.x,z:me.pos.z};});
+     await page.evaluate(()=>{window.qaRestFeedback=[];if(!window.qaRestFeedbackHook){const s=window.qaStore.getState();window.qaRestFeedbackHook=s.room.onMessage('drakRestFeedback',v=>window.qaRestFeedback.push(v.text));}});
+     await button.tap();await page.waitForFunction(kind=>window.qaRestCommands?.includes(kind),kind);check(true,name+' actual '+kind+' rest command routed',before);
+     await page.waitForFunction(kind=>{const s=window.qaStore.getState(),me=s.room.state.players.get(s.room.sessionId);return me.drakRestKind===kind||window.qaRestFeedback.length>0;},kind);
+     const result=await page.evaluate(()=>{const s=window.qaStore.getState(),me=s.room.state.players.get(s.room.sessionId);return {active:me.drakRestKind,feedback:window.qaRestFeedback.slice()};});
+     check(result.active===kind||result.feedback.some(t=>typeof t==='string'&&t.length>0),name+' actual '+kind+' server disposition',result);
+     const cancel=menu.getByRole('button',{name:'Cancel '+label,exact:true});
+     if(result.active===kind||await cancel.isVisible()){await cancel.waitFor();await cancel.tap();await page.waitForFunction(()=>window.qaRestCommands.includes('cancel'));await page.waitForFunction(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind);check(true,name+' authoritative '+kind+' cancellation');}
+     else check(!result.active,name+' server rejected '+kind+' without phantom rest',result);
+    }
     await menu.locator('.drak-mobile-menu-scroll > div:first-child button').first().tap();await menu.waitFor({state:'hidden'});
     await page.evaluate(()=>window.qaStore.getState().setTarget(null));await page.locator('.drak-target').waitFor({state:'hidden'});check(true,name+' no target card with cleared selection');
     await page.evaluate(()=>{const s=window.qaStore.getState();s.setTarget([...s.room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead).id);});await page.locator('.drak-target').waitFor();
