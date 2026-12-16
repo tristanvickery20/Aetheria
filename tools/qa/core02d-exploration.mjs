@@ -52,6 +52,7 @@ export async function exerciseExploration(page,a,kind,name,check){
  }
  await slot('wood_axe').tap();
  await page.waitForFunction(()=>window.qaStore.getState().characters.find(c=>c.id===window.qaStore.getState().characterId).drakGear.slots.main_hand==='wood_axe');
+ await page.waitForFunction(()=>document.querySelector('.drak-explore-slot[data-item="wood_axe"]')?.getAttribute('data-slot-state')==='equipped');
  check(await slot('wood_axe').getAttribute('data-slot-state')==='equipped',name+' actual equip reflected in quickbar');
  const gearBefore=(await state(page)).gear;
  check(gearBefore.bag.wood_axe===undefined,name+' tool moved from bag, not duplicated');
@@ -68,11 +69,15 @@ export async function exerciseExploration(page,a,kind,name,check){
  check(await page.evaluate(id=>window.qaExplore.filter(x=>x.type==='attack'&&x.payload.targetId===id).length,node)===1,name+' gather dispatches existing Attack exactly once');
  await slot('berry').tap();
  await page.waitForFunction(()=>window.qaStore.getState().characters.find(c=>c.id===window.qaStore.getState().characterId).drakGear.bag.berry===1);
+ await page.waitForFunction(before=>{const s=window.qaStore.getState();return s.room.state.players.get(s.room.sessionId).hunger>before;},gathered.hunger);
+ await page.waitForFunction(()=>document.querySelector('.drak-explore-slot[data-item="berry"] .drak-slot-count')?.textContent==='1');
  const fed=await state(page);
  check(fed.hunger>gathered.hunger,name+' real food restores hunger');
  check(await slot('berry').locator('.drak-slot-count').innerText()==='1',name+' consumed food quantity updates');
  await group.getByRole('button',{name:'Potion · 3',exact:true}).tap();
  await page.waitForFunction(()=>{const s=window.qaStore.getState(),m=s.room.state.players.get(s.room.sessionId);return [...m.inventory].filter(i=>i.itemId==='hp_potion').reduce((n,i)=>n+i.qty,0)===2;});
+ await page.waitForFunction(before=>{const s=window.qaStore.getState();return s.room.state.players.get(s.room.sessionId).hp>before;},fed.hp);
+ await group.getByRole('button',{name:'Potion · 2',exact:true}).waitFor();
  const healed=await state(page);
  check(healed.hp>fed.hp,name+' existing healing potion effect');
  check(await group.getByRole('button',{name:'Potion · 2',exact:true}).isVisible(),name+' potion count updates');
