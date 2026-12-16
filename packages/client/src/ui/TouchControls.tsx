@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Room } from "colyseus.js";
-import { MONSTERS, MAPS, biomeAt, type Player, type WorldState, type MapId } from "@game/shared";
+import { joystickVector, MONSTERS, MAPS, NPCS, biomeAt, drakResourceNode, type Player, type WorldState, type MapId } from "@game/shared";
+import {gatherAvailability,nearestOwnedDrop,potionQuantity} from "./drakMobileExploration";
 import { useStore } from "../store";
 import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
+import { useMobileModeLayout } from "./MobileModePicker";
+import { useCombatPress } from "./useCombatPress";
 
 /** Virtual joystick + radial action buttons. Works for touch AND mouse. */
 export function TouchControls({ room }: { room: Room<WorldState> }) {
@@ -17,8 +20,7 @@ export function TouchControls({ room }: { room: Room<WorldState> }) {
 
   return (
     <>
-      <JoystickHint />
-      {isTouch && <VirtualJoystick />}
+      {isTouch ? <VirtualJoystick /> : <JoystickHint />}
       <ActionButtons room={room} />
       <AutoPotionPoller room={room} />
     </>
@@ -140,57 +142,78 @@ function JoystickHint() {
 function VirtualJoystick() {
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
-  const active = useRef(false);
-  const center = useRef({ x: 0, y: 0 });
-  const radius = 60;
-
   useEffect(() => {
     const base = baseRef.current!;
     const knob = knobRef.current!;
-
-    function start(clientX: number, clientY: number) {
+    let pointer: number | null = null;
+    let touchId: number | null = null;
+    function move(x: number, y: number) {
       const r = base.getBoundingClientRect();
-      center.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      active.current = true;
-      move(clientX, clientY);
-    }
-    function move(clientX: number, clientY: number) {
-      if (!active.current) return;
-      let dx = clientX - center.current.x;
-      let dy = clientY - center.current.y;
-      const d = Math.hypot(dx, dy);
-      if (d > radius) { dx = (dx / d) * radius; dy = (dy / d) * radius; }
-      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-      const nx = dx / radius; // -1 .. 1
-      const ny = dy / radius;
-      window.dispatchEvent(new CustomEvent("virtual-stick", { detail: { x: nx, y: ny } }));
+      const radius = Math.max(16, Math.min(r.width,r.height)*0.36);
+      let dx = x-r.left-r.width/2, dy = y-r.top-r.height/2;
+      const d=Math.hypot(dx,dy);
+      if(d>radius){dx*=radius/d;dy*=radius/d;}
+      knob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
+      window.dispatchEvent(new CustomEvent("virtual-stick",{detail:joystickVector(dx,dy,radius)}));
     }
     function end() {
-      active.current = false;
-      knob.style.transform = "translate(-50%, -50%)";
-      window.dispatchEvent(new CustomEvent("virtual-stick", { detail: { x: 0, y: 0 } }));
+      const old=pointer;pointer=null;touchId=null;
+      if(old!==null&&base.hasPointerCapture(old)){try{base.releasePointerCapture(old);}catch{/* pointer already ended */}}
+      knob.style.transform="translate(-50%,-50%)";
+      window.dispatchEvent(new CustomEvent("virtual-stick",{detail:{x:0,y:0}}));
     }
-
-    const onTS = (e: TouchEvent) => { e.preventDefault(); const t = e.touches[0]; start(t.clientX, t.clientY); };
-    const onTM = (e: TouchEvent) => { if (!active.current) return; e.preventDefault(); const t = e.touches[0]; if (t) move(t.clientX, t.clientY); };
-    const onTE = (e: TouchEvent) => { e.preventDefault(); end(); };
-    const onMD = (e: MouseEvent) => { start(e.clientX, e.clientY); };
-    const onMM = (e: MouseEvent) => move(e.clientX, e.clientY);
-    const onMU = () => end();
-
-    base.addEventListener("touchstart", onTS, { passive: false });
-    base.addEventListener("touchmove", onTM, { passive: false });
-    base.addEventListener("touchend", onTE, { passive: false });
-    base.addEventListener("mousedown", onMD);
-    window.addEventListener("mousemove", onMM);
-    window.addEventListener("mouseup", onMU);
-    return () => {
-      base.removeEventListener("touchstart", onTS);
-      base.removeEventListener("touchmove", onTM);
-      base.removeEventListener("touchend", onTE);
-      base.removeEventListener("mousedown", onMD);
-      window.removeEventListener("mousemove", onMM);
-      window.removeEventListener("mouseup", onMU);
+    function down(e: PointerEvent) {
+      if(pointer!==null || e.button!==0)return;
+      e.preventDefault(); e.stopPropagation();
+      pointer=e.pointerId;
+      try{base.setPointerCapture(e.pointerId);}catch{/* window release listeners remain active */}
+      move(e.clientX,e.clientY);
+    }
+    function update(e: PointerEvent) {
+      if(e.pointerId!==pointer)return;
+      e.preventDefault();move(e.clientX,e.clientY);
+    }
+    function up(e: PointerEvent) {if(e.pointerId===pointer)end();}
+    // Safari may cancel implicit capture or miss a release on the original
+    // element during a HUD/layout change. Observe the owning touch as well.
+    function touchStart(e: TouchEvent){
+      if(touchId===null&&e.changedTouches.length===1)touchId=e.changedTouches[0].identifier;
+    }
+    function touchEnd(e: TouchEvent){
+      if(pointer!==null&&(e.touches.length===0||touchId!==null&&!Array.from(e.touches).some(t=>t.identifier===touchId)))end();
+      else if(pointer===null)touchId=null;
+    }
+    function visibility(){if(document.hidden)end();}
+    base.addEventListener("touchstart",touchStart,{passive:true});
+    window.addEventListener("touchend",touchEnd,true);
+    window.addEventListener("touchcancel",touchEnd,true);
+    window.addEventListener("pointerup",up,true);
+    window.addEventListener("pointercancel",up,true);
+    window.addEventListener("pagehide",end);
+    document.addEventListener("visibilitychange",visibility);
+    base.addEventListener("pointerdown",down);
+    base.addEventListener("pointermove",update);
+    base.addEventListener("pointerup",up);
+    base.addEventListener("pointercancel",up);
+    base.addEventListener("lostpointercapture",up);
+    window.addEventListener("drak-taming-open",end);
+    window.addEventListener("blur",end);
+    return ()=>{
+      base.removeEventListener("touchstart",touchStart);
+      window.removeEventListener("touchend",touchEnd,true);
+      window.removeEventListener("touchcancel",touchEnd,true);
+      window.removeEventListener("pointerup",up,true);
+      window.removeEventListener("pointercancel",up,true);
+      window.removeEventListener("pagehide",end);
+      document.removeEventListener("visibilitychange",visibility);
+      base.removeEventListener("pointerdown",down);
+      base.removeEventListener("pointermove",update);
+      base.removeEventListener("pointerup",up);
+      base.removeEventListener("pointercancel",up);
+      base.removeEventListener("lostpointercapture",up);
+      window.removeEventListener("drak-taming-open",end);
+      window.removeEventListener("blur",end);
+      end();
     };
   }, []);
 
@@ -198,23 +221,23 @@ function VirtualJoystick() {
     <div
       ref={baseRef}
       data-no-screen-joy
-      className="absolute bottom-6 left-6 w-36 h-36 rounded-full select-none touch-none virtual-joystick-base"
+      className="drak-joystick absolute rounded-full select-none touch-none virtual-joystick-base" aria-label="Movement joystick"
       style={{
-        background: "radial-gradient(circle, rgba(34,211,238,0.15) 0%, rgba(0,0,0,0.45) 70%)",
-        border: "2px solid rgba(34, 211, 238, 0.35)",
-        boxShadow: "0 0 30px rgba(34, 211, 238, 0.15), inset 0 0 20px rgba(0,0,0,0.4)",
+        background: "radial-gradient(circle, #ae906a22, #080707aa 72%)",
+        border: "2px solid #8c7657",
+        boxShadow: "inset 0 0 20px #0009",
       }}
     >
       <div
         ref={knobRef}
         className="absolute top-1/2 left-1/2"
         style={{
-          width: 56, height: 56,
+          width: "42%", height: "42%",
           transform: "translate(-50%, -50%)",
           borderRadius: "50%",
-          background: "radial-gradient(circle at 30% 30%, #67e8f9 0%, #0891b2 70%, #164e63 100%)",
-          border: "2px solid #22d3ee",
-          boxShadow: "0 0 15px rgba(34,211,238,0.6), inset 0 2px 4px rgba(255,255,255,0.3)",
+          background: "radial-gradient(circle at 30% 30%, #b69b78, #59412c 70%, #181313)",
+          border: "2px solid #bda280",
+          boxShadow: "0 2px 5px #000b",
           pointerEvents: "none",
         }}
       />
@@ -224,30 +247,96 @@ function VirtualJoystick() {
 
 /** Bottom-right action buttons. Big = Attack. Small fan = pickup/potion/skills. */
 function ActionButtons({ room }: { room: Room<WorldState> }) {
-  const t = useT();
-  const targetId = useStore((s) => s.targetMonsterId);
-  const setTarget = useStore((s) => s.setTarget);
-  const botMode = useStore((s) => s.botMode);
-  const sessionId = room.sessionId;
-  const [, setTick] = useState(0);
-  const potionDialog = useAutoPotionDialog();
-  const [, forceRerender] = useState(0);
-  useEffect(() => {
-    const on = () => forceRerender((n) => n + 1);
-    window.addEventListener("autopotion-changed", on);
-    return () => window.removeEventListener("autopotion-changed", on);
-  }, []);
+  const t=useT();
+  const targetId=useStore(s=>s.targetMonsterId);
+  const mobile=useMobileModeLayout();
+  const inventoryOpen=useStore(s=>s.inventoryOpen);
+  const gear=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.drakGear);
+  const [,setTick]=useState(0);
+  const [attackReadyAt,setAttackReadyAt]=useState(0);
+  useEffect(()=>{setAttackReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{if(v?.kind==="attack"&&Number.isFinite(v.remainingMs))setAttackReadyAt(Date.now()+Math.max(0,v.remainingMs));});},[room]);
+  useEffect(()=>{const id=setInterval(()=>setTick(t=>t+1),300);return()=>clearInterval(id);},[]);
+  const me=room.state.players.get(room.sessionId);
+  const target=targetId?room.state.monsters.get(targetId):undefined;
+  const attackRemaining=Math.max(0,attackReadyAt-Date.now());
+  const node=mobile&&me?.drakRulesLevel&&target?drakResourceNode(room.state.mapId,target.id):null;
+  const gather=node&&target&&me?gatherAvailability(node,target,me,gear,inventoryOpen):null;
+  const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead||!!gather&&!gather.available);
+  function sendAttack(){
+    if(mobile&&document.querySelector(".drak-tame-arc"))return;
+    if(!room.state.players.get(room.sessionId))return;
+    const tid=useStore.getState().targetMonsterId;
+    if(mobile&&gather){
+      const live=tid?room.state.monsters.get(tid):undefined,p=room.state.players.get(room.sessionId),s=useStore.getState();
+      const n=live?drakResourceNode(room.state.mapId,live.id):null;
+      if(!n||!live||!p||tid!==targetId||!gatherAvailability(n,live,p,s.characters?.find(c=>c.id===s.characterId)?.drakGear,s.inventoryOpen).available)return;
+    }
+    if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
+  }
+  return <>
+    {!mobile&&<UtilityActions room={room}/>}
+    <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
+      <ActionBtn label={gather?"⛏":"⚔"} name={gather?"Gather":t('touch.attack')} hint={gather?gather.reason:t('touch.attackHint')} size="lg" primary mobilePress={mobile} disabled={attackUnavailable} onClick={sendAttack}/>
+      {gather?<span className="drak-gather-label" role="status">{gather.available?"Gather":gather.short}</span>:mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
+    </div>
+  </>;
+}
 
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 300);
-    return () => clearInterval(id);
-  }, []);
 
-  const me: Player | undefined = room.state.players.get(sessionId);
+/** One authoritative dispatch path shared by the existing Menu/desktop Tools
+ * and contextual exploration controls. Inventory indices are resolved at tap. */
+function sendWorldUtility(room:Room<WorldState>,action:"pickup"|"potion",expectedDrop?:string){
+ const me=room.state.players.get(room.sessionId);if(!me)return;
+ if(action==="pickup"){
+  const drop=nearestOwnedDrop(room.state.drops.values(),me.pos,room.sessionId);
+  if(drop&&(!expectedDrop||expectedDrop===drop.id))room.send("pickup",{dropId:drop.id});
+ }else{
+  const i=Array.from(me.inventory).findIndex(s=>s.itemId==="hp_potion");
+  if(i>=0)room.send("useItem",{invIndex:i});
+ }
+}
+function nearbyNpc(room:Room<WorldState>,me:Player){
+ return NPCS.filter(n=>n.mapId===room.state.mapId&&Math.hypot(n.x-me.pos.x,n.z-me.pos.z)<=3.5)
+  .sort((a,b)=>Math.hypot(a.x-me.pos.x,a.z-me.pos.z)-Math.hypot(b.x-me.pos.x,b.z-me.pos.z))[0];
+}
+/** Rendered only from the confirmed Exploration projection. No menu or new mode. */
+export function MobileExplorationActions({room,blocked}:{room:Room<WorldState>;blocked:boolean}){
+ const npcOpen=useStore(s=>!!s.activeNpcId);
+ const me=room.state.players.get(room.sessionId);
+ const drop=me?nearestOwnedDrop(room.state.drops.values(),me.pos,room.sessionId):undefined;
+ const npc=me&&!drop?nearbyNpc(room,me):undefined;
+ const qty=me?potionQuantity(me.inventory):0;
+ const unavailable=blocked||npcOpen||!me||me.dead||!!me.drakRestKind;
+ const interact=()=>{
+  const current=room.state.players.get(room.sessionId),s=useStore.getState();
+  if(unavailable||!current||current.dead||current.drakRestKind||s.inventoryOpen||s.activeNpcId)return;
+  if(drop){sendWorldUtility(room,"pickup",drop.id);return;}
+  if(npc&&nearbyNpc(room,current)?.id===npc.id)useStore.setState({activeNpcId:npc.id});
+ };
+ const potion=()=>{
+  const current=room.state.players.get(room.sessionId),s=useStore.getState();
+  if(unavailable||!current||current.dead||current.drakRestKind||s.inventoryOpen||s.activeNpcId||current.hp>=current.maxHp||!potionQuantity(current.inventory))return;
+  sendWorldUtility(room,"potion");
+ };
+ return <div className="drak-exploration-arc" role="group" aria-label="Exploration actions" data-no-screen-joy>
+  <div className="drak-explore-action"><ActionBtn label={drop?"✋":npc?"💬":"✋"} name={drop?"Pickup":npc?"Talk":"Interact"} hint={drop?"Pick up nearby loot":npc?"Talk to "+npc.name:"No nearby loot or person"} size="sm" mobilePress disabled={unavailable||(!drop&&!npc)} onClick={interact}/></div>
+  <div className="drak-explore-action"><ActionBtn label="🧪" name={"Potion · "+qty} hint={qty===0?"No healing potions":me&&me.hp>=me.maxHp?"Health full":"Drink healing potion"} size="sm" mobilePress disabled={unavailable||qty===0||!me||me.hp>=me.maxHp} onClick={potion}/></div>
+ </div>;
+}
 
+/** Same utility actions and eligibility in desktop Tools or existing mobile Menu. */
+export function UtilityActions({room,mobileMenu=false,onAction}:{room:Room<WorldState>;mobileMenu?:boolean;onAction?:()=>void}){
+  const t=useT();
+  const targetId=useStore(s=>s.targetMonsterId);
+  const sessionId=room.sessionId;
+  const [,setTick]=useState(0);
+  const potionDialog=useAutoPotionDialog();
+  const [utilityOpen,setUtilityOpen]=useState(false);
+  useEffect(()=>{if(!mobileMenu&&!utilityOpen)return;const id=setInterval(()=>setTick(n=>n+1),300);return()=>clearInterval(id);},[mobileMenu,utilityOpen]);
+  const me:Player|undefined=room.state.players.get(sessionId);
   // Detect biome spell availability
   let biomeSpellIcon: string | null = null;
-  if (me && targetId) {
+  if (me && !me.drakRulesLevel && targetId) {
     const mapDef = MAPS[room.state.mapId as MapId];
     const biome = biomeAt(me.pos.x, me.pos.z, mapDef.size / 2);
     const map: Record<string, string> = {
@@ -258,121 +347,81 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
 
   // Detect nearby tame-able animal (within 2.5m)
   let nearAnimalId: string | null = null;
-  if (me && !me.petKind) {
+  if (me && !me.dead && (me.drakRulesLevel ? !me.drakInCombat : !me.petKind)) {
     let nd = 2.5;
     for (const [, m] of room.state.monsters) {
       if (m.dead) continue;
       const cfg = (MONSTERS as any)[m.kind];
-      if (cfg?.aggroRange !== -1) continue;
+      if(me.drakRulesLevel?!(m.kind==="chicken"||m.kind==="wolf"&&m.drakSubdued):cfg?.aggroRange!==-1)continue;
       const d = Math.hypot(m.pos.x - me.pos.x, m.pos.z - me.pos.z);
       if (d < nd) { nd = d; nearAnimalId = m.id; }
     }
   }
 
-  function send(action: "attack" | "pickup" | "potion") {
-    const me: Player | undefined = room.state.players.get(sessionId);
-    if (!me) return;
-    if (action === "attack") {
-      // If current target invalid (dead or none), auto-pick nearest live monster
-      let tid = targetId;
-      const cur = tid ? room.state.monsters.get(tid) : null;
-      const needNewTarget = !cur || cur.dead;
-      if (needNewTarget) {
-        let near: string | null = null, nd = 30;
-        for (const [, m] of room.state.monsters) {
-          if (m.dead) continue;
-          const d = Math.hypot(m.pos.x - me.pos.x, m.pos.z - me.pos.z);
-          if (d < nd) { nd = d; near = m.id; }
-        }
-        if (near) {
-          setTarget(near);
-          tid = near;
-        }
-      }
-      // Scene's input loop auto-walks to target + auto-attacks once in range.
-      // We still send a manual attack here in case we're already in range (instant response).
-      if (tid) room.send("attack", { targetId: tid });
-    } else if (action === "pickup") {
-      let nearestId: string | null = null;
-      let nearestD = Infinity;
-      for (const [, g] of room.state.drops) {
-        const d = Math.hypot(g.pos.x - me.pos.x, g.pos.z - me.pos.z);
-        if (d < nearestD && d < 2.5) { nearestD = d; nearestId = g.id; }
-      }
-      if (nearestId) room.send("pickup", { dropId: nearestId });
-    } else if (action === "potion") {
-      for (let i = 0; i < me.inventory.length; i++) {
-        if (me.inventory[i].itemId === "hp_potion") {
-          room.send("useItem", { invIndex: i });
-          break;
-        }
-      }
-    }
-  }
+  function send(action: "pickup" | "potion") {sendWorldUtility(room,action);}
 
-  // 3-zone right-side layout (no overlap):
-  //   • bottom-[13rem]: utility row (Auto + fly/pickup/potion) — far above Attack
-  //   • arc around Attack (skills from Hotbar.tsx)
-  //   • bottom-6 right-6: Attack alone
-  return (
-    <>
-{/* ── Utility row: shifted up on small screens to avoid overlapping Attack ── */}
-      <div className="absolute flex flex-wrap gap-1.5 justify-end select-none touch-none max-w-[12rem] sm:max-w-[14rem] opacity-70 utility-row" style={{ bottom: "2.5rem", right: "12rem" }} data-no-screen-joy>
-        <ActionBtn
-          label="🤖" name={botMode ? "ON" : "Auto"}
-          hint={`Auto-Bot (B) ${botMode ? "ON" : "OFF"}`}
-          size="sm" variant={botMode ? "bot-on" : "bot-off"}
-          onClick={() => useStore.setState({ botMode: !useStore.getState().botMode })}
-        />
+
+
+  const wrap=(run:()=>void)=>()=>{run();if(mobileMenu)onAction?.();};
+  const content=<>
+        <ActionBtn label="↺" name="Camera" hint="Recenter camera behind character" size="sm" onClick={wrap(()=>window.dispatchEvent(new Event("drak-camera-recenter")))}/>
         <ActionBtn
           label={me?.flying ? "🪂" : "🪽"} name={me?.flying ? t('touch.flyLand') : t('touch.fly')}
           hint={me?.flying ? t('touch.flyLandHint') : t('touch.flyHint')}
           size="sm" variant={me?.flying ? "bot-on" : undefined}
-          onClick={() => room.send("toggleFly", {})}
+          onClick={wrap(() => room.send("toggleFly", {}))}
         />
-        <ActionBtn label="🤚" name={t('touch.pickup')} hint={t('touch.pickupHint')} size="sm" onClick={() => send("pickup")} />
-        <ActionBtn
+        <ActionBtn label="🤚" name={t('touch.pickup')} hint={t('touch.pickupHint')} size="sm" onClick={wrap(() => send("pickup"))} />
+        {me?.drakRulesLevel?<ActionBtn label="🧪" name="Potion" hint="Drink healing potion" size="sm" onClick={wrap(()=>send("potion"))}/>:<ActionBtn
           label={loadAutoPotion().enabled ? "🧪" : "🚫"}
           name="auto-pot"
           hint={t('touch.autoPotionHint')}
           size="sm"
           variant={loadAutoPotion().enabled ? "bot-on" : undefined}
           onClick={potionDialog.open}
-        />
-        {potionDialog.render}
-        {me?.petKind && (
+        />}
+
+        {me?.petKind && !me.drakRulesLevel && (
           <ActionBtn
             label={me.mounted ? "🚶" : "🐎"} name={me.mounted ? t('touch.dismount') : t('touch.mount')}
             hint={me.mounted ? t('touch.dismountHint') : t('touch.mountHint')}
             size="sm" variant={me.mounted ? "bot-on" : undefined}
-            onClick={() => room.send("mount", {})}
+            onClick={wrap(() => room.send("mount", {}))}
           />
         )}
-        {nearAnimalId && (
+        {!mobileMenu&&me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
+          <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={wrap(()=>room.send("drakSubdue",{monsterId:targetId}))}/>
+        )}
+        {nearAnimalId && (!mobileMenu||!me?.drakRulesLevel) && (
           <ActionBtn
-            label="🌾" name={t('touch.feed')} hint={t('touch.feedHint')}
+            label={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"🍖":"🌾"} name={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"Feed meat":t('touch.feed')} hint={t('touch.feedHint')}
             size="sm" variant="bot-on"
-            onClick={() => room.send("feedAnimal", { monsterId: nearAnimalId })}
+            onClick={wrap(() => {
+              if(!me?.drakRulesLevel){room.send("feedAnimal",{monsterId:nearAnimalId});return;}
+              const s=useStore.getState(),gear=s.characters?.find(c=>c.id===s.characterId)?.drakGear;
+              if(gear)room.send("feedAnimal",{monsterId:nearAnimalId,gearRevision:gear.revision});
+            })}
           />
         )}
         {biomeSpellIcon && targetId && (
           <ActionBtn
             label={biomeSpellIcon} name={t('touch.biomeSpell')} hint={t('touch.biomeSpellHint')}
             size="sm" variant="bot-on"
-            onClick={() => room.send("biomeSpell", { targetId })}
+            onClick={wrap(() => room.send("biomeSpell", { targetId }))}
           />
         )}
-      </div>
-
-      {/* ── Attack: shifted up-left from corner so thumb can reach comfortably ── */}
-      <div className="absolute select-none touch-none action-btn-attack" style={{ bottom: "2.5rem", right: "2.5rem" }} data-no-screen-joy data-tutorial-target="attack">
-        <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary onClick={() => send("attack")} />
-      </div>
-    </>
-  );
+  </>;
+  return <>
+    {mobileMenu?<div className="drak-menu-utilities" role="group" aria-label="World utilities">{content}</div>:<>
+      <div className="drak-utility-toggle" data-no-screen-joy><button type="button" className="drak-frame" onClick={()=>setUtilityOpen(v=>!v)} aria-expanded={utilityOpen}>Tools {utilityOpen?"−":"+"}</button></div>
+      {utilityOpen&&<div className="drak-utility drak-frame absolute flex flex-wrap gap-1.5 justify-end select-none touch-none" data-no-screen-joy>{content}</div>}
+    </>}
+    {potionDialog.render}
+  </>;
 }
 
-function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClick }: { label: string; name?: string; hint?: string; size?: "sm" | "md" | "lg"; primary?: boolean; variant?: "bot-on" | "bot-off"; disabled?: boolean; onClick: () => void }) {
+function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClick, mobilePress=false }: { label: string; name?: string; hint?: string; size?: "sm" | "md" | "lg"; primary?: boolean; variant?: "bot-on" | "bot-off"; disabled?: boolean; onClick: () => void; mobilePress?: boolean }) {
+  const press=useCombatPress(mobilePress,!!disabled,onClick);
   // Shrink on mobile (landscape OR portrait) — uses MIN of w/h
   const isMobile = true; // unified compact sizing across screen sizes
   const dim = isMobile
@@ -406,10 +455,10 @@ function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClic
 
   return (
     <button
-      onClick={onClick}
-      onTouchStart={(e) => { e.preventDefault(); onClick(); }}
+      {...press}
+
       disabled={disabled}
-      className={`relative active:scale-95 transition-transform ${pulse ? "animate-pulse" : ""}`}
+      className={`drak-touch-button relative active:scale-95 transition-transform ${primary?"drak-primary":""} ${pulse ? "animate-pulse" : ""}`}
       style={{
         width: dim, height: dim,
         borderRadius: "50%",
@@ -424,6 +473,7 @@ function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClic
         textShadow: "0 2px 4px rgba(0,0,0,0.6)",
       }}
       title={hint}
+      aria-label={name || hint || label}
     >
       {label}
       {name && !primary && (

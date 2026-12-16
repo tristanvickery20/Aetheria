@@ -1,0 +1,148 @@
+/* CORE-02A: mobile presentation only. Desktop and portrait retain the
+   existing layout. Gameplay handlers remain in their original components.
+   Keep media query in sync with MobileMinimap.tsx. */
+.drak-mobile-inventory-symbol,.drak-mobile-minimap{display:none}
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px) {
+ #game-canvas{
+  --mh-left:max(10px,env(safe-area-inset-left));
+  --mh-right:max(10px,env(safe-area-inset-right));
+  --mh-top:max(8px,env(safe-area-inset-top));
+  --mh-bottom:calc(10px + env(safe-area-inset-bottom));
+  --mh-hit:44px;
+  --mh-gap:4px;
+  --mh-strip:calc(4 * var(--mh-hit) + 3 * var(--mh-gap));
+  --mh-map:90px;
+  --mh-player-w:clamp(116px,18vw,150px);
+  --mh-left-reserve:112px;
+  --mh-right-reserve:148px;
+ }
+ #game-canvas .drak-player{top:var(--mh-top);left:var(--mh-left);width:var(--mh-player-w)}
+ #game-canvas .drak-target{top:var(--mh-top);left:calc(var(--mh-left) + var(--mh-player-w) + 8px);right:calc(var(--mh-right) + var(--mh-map) + 108px);width:auto;max-width:164px;margin-inline:auto}
+ #game-canvas :is(.drak-player,.drak-target) .drak-identity{gap:4px;padding:4px;flex-direction:row;text-align:left}
+ #game-canvas :is(.drak-player,.drak-target) .drak-medallion{width:28px;font-size:16px;border-width:2px}
+ #game-canvas :is(.drak-player,.drak-target) .drak-name{font-size:12px}
+ #game-canvas :is(.drak-player,.drak-target) .drak-detail{font-size:9px;line-height:1.15}
+ #game-canvas .drak-compass{top:calc(var(--mh-top) + 106px);width:128px;height:20px}
+ #game-canvas .drak-mobile-minimap{display:block;position:absolute;top:var(--mh-top);right:var(--mh-right);width:var(--mh-map);z-index:23;pointer-events:auto;touch-action:manipulation}
+ #game-canvas .drak-mobile-minimap .drak-minimap{width:100%!important;display:flex;flex-direction:column;gap:3px}
+ #game-canvas .drak-mobile-minimap .drak-minimap-surface{width:var(--mh-map)!important;height:var(--mh-map)!important;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2px #93806b,0 0 0 4px #100f0f}
+ #game-canvas .drak-mobile-minimap canvas{width:100%;height:100%;border-radius:50%!important;touch-action:manipulation}
+ #game-canvas .drak-mobile-minimap .drak-minimap-header{order:1;background:#171311!important;border-radius:3px!important;color:#e3cdb0;min-width:0;margin:0!important}
+ /* QA-02A-01: minimap owns the visible clear action in this layout. */
+ #game-canvas .drak-floating-waypoint-cancel{display:none}
+ #game-canvas .drak-mobile-minimap .drak-minimap-clear{flex:none;min-width:var(--mh-hit);min-height:var(--mh-hit);font-size:16px!important}
+ #game-canvas .drak-rail{top:var(--mh-top);right:calc(var(--mh-right) + var(--mh-map) + 8px);left:auto;bottom:auto;display:flex;flex-direction:row;gap:4px;padding:0;background:none;border:0;box-shadow:none}
+ #game-canvas .drak-rail button{width:var(--mh-hit);height:var(--mh-hit);min-width:var(--mh-hit);min-height:var(--mh-hit);display:grid;place-items:center;border:1px solid #82705a;border-radius:4px;background:linear-gradient(165deg,#292623,#0b0b0c);color:#e3cdb0}
+ #game-canvas .drak-rail .drak-rail-shortcut,#game-canvas .drak-desktop-inventory-symbol{display:none}
+ #game-canvas .drak-mobile-inventory-symbol{display:block}
+ #game-canvas .drak-joystick{left:var(--mh-left)!important;bottom:var(--mh-bottom)!important;width:100px;height:100px}
+ #game-canvas .drak-attack{right:var(--mh-right)!important;bottom:var(--mh-bottom)!important}
+ #game-canvas .drak-attack .drak-primary{width:68px!important;height:68px!important;box-sizing:border-box;touch-action:none}
+ #game-canvas .drak-primary-countdown{position:absolute;inset:auto 0 8px;text-align:center;font:bold 12px Georgia,serif;color:#fff0cf;text-shadow:0 1px 3px black;pointer-events:none}
+ /* CORE-02C: utilities are part of the existing Menu, never a HUD panel. */
+ #game-canvas .drak-mobile-menu-scroll{touch-action:pan-y;overscroll-behavior:contain}
+ #game-canvas .drak-menu-utilities{display:grid;grid-template-columns:repeat(5,minmax(44px,1fr));gap:4px;margin-block:6px;padding:4px}
+ #game-canvas .drak-menu-utilities .drak-touch-button{width:100%!important;height:54px!important;min-width:44px;min-height:44px;box-sizing:border-box;border-radius:6px!important;padding-bottom:10px;touch-action:pan-y}
+ #game-canvas .drak-menu-utilities .drak-touch-button>span{bottom:2px;max-width:100%;white-space:normal;line-height:1.1}
+ /* CORE-02C: one compact right-hand lane. A 34px visible circle sits
+    inside each independent 44px button, with 4px between hit rectangles.
+    The quarter arc uses the former Tools lane without covering the hotbar. */
+ #game-canvas .drak-combat-arc{position:absolute;right:var(--mh-right);bottom:var(--mh-bottom);width:140px;height:140px;z-index:27;pointer-events:none}
+  #game-canvas .drak-combat-arc .drak-combat-ability{position:absolute;display:grid;place-items:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:0;box-shadow:none;background:transparent;isolation:isolate;overflow:hidden;pointer-events:auto;touch-action:none;font:bold 9px/1 Georgia,serif;text-align:center}
+ #game-canvas .drak-combat-ability::before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px solid #b38b67;background:radial-gradient(circle at 35% 25%,#70443a,#35191c 65%,#180e12);z-index:-1;pointer-events:none}
+ #game-canvas .drak-combat-ability:disabled{opacity:.45}
+ #game-canvas .drak-combat-ability:focus-visible{outline:2px solid #dab67a;outline-offset:-2px}
+ #game-canvas .drak-combat-ability .drak-slot-key{display:none}
+ #game-canvas .drak-combat-ability .drak-slot-count{right:3px;bottom:1px;font-size:9px}
+ #game-canvas .drak-combat-ability:nth-child(1){right:76px;bottom:0}
+ #game-canvas .drak-combat-ability:nth-child(2){right:96px;bottom:48px}
+ #game-canvas .drak-combat-ability:nth-child(3){right:96px;bottom:96px}
+ #game-canvas .drak-combat-ability:nth-child(4){right:48px;bottom:96px}
+ #game-canvas .drak-combat-ability:nth-child(5){right:0;bottom:76px}
+ #game-canvas .drak-combat-ability>span:not([class]){max-width:34px;overflow-wrap:anywhere;pointer-events:none}
+ #game-canvas .drak-combat-countdown{position:absolute;inset:5px;display:grid;place-items:center;border-radius:50%;background:#100b0be0;color:white;font:bold 11px Georgia,serif;pointer-events:none}
+ /* CORE-02D: use the already reserved lower right lane, never stack with Combat. */
+ #game-canvas .drak-exploration-arc{position:absolute;right:var(--mh-right);bottom:var(--mh-bottom);width:140px;height:92px;z-index:27;pointer-events:none}
+ #game-canvas .drak-explore-action{position:absolute;width:44px;height:44px;pointer-events:auto}
+ #game-canvas .drak-explore-action:nth-child(1){right:76px;bottom:0}
+ #game-canvas .drak-explore-action:nth-child(2){right:96px;bottom:48px}
+ #game-canvas .drak-explore-action .drak-touch-button{width:44px!important;height:44px!important;min-width:44px;min-height:44px;box-sizing:border-box;touch-action:none;border-radius:50%;font-size:16px!important;padding-bottom:7px}
+ #game-canvas .drak-explore-action .drak-touch-button>span{bottom:1px;font-size:8px;line-height:1;max-width:44px;white-space:normal;text-align:center;pointer-events:none}
+ #game-canvas .drak-gather-label{position:absolute;inset:auto 0 7px;text-align:center;color:#fff0cf;font:bold 10px Georgia,serif;text-shadow:0 1px 3px black;pointer-events:none}
+ #game-canvas .drak-actions .drak-explore-slot{padding:10px 3px 11px;font-size:9px;line-height:1.05}
+ #game-canvas .drak-explore-slot .drak-explore-item{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+ #game-canvas .drak-explore-state{position:absolute;bottom:3px;left:3px;font:7px Georgia,serif;color:#e5d1a9;pointer-events:none}
+ #game-canvas .drak-explore-slot .drak-slot-count{top:1px;bottom:auto;right:3px}
+ #game-canvas .drak-explore-slot[data-slot-state="equipped"]{opacity:1}
+ #game-canvas .drak-explore-slot[data-slot-state="equipped"]::before{border-color:#b8c995;background:radial-gradient(ellipse at 50% 35%,#3d4932,#17251b 70%,#090e0a)}
+ #game-canvas .drak-explore-slot[data-slot-state="equipped"] .drak-explore-state{color:#c3d9a8}
+ /* CORE-02E: same exclusive right lane; main confirmation replaces attack only while preview is active. */
+ #game-canvas:has(.drak-build-arc) .drak-attack{visibility:hidden;pointer-events:none}
+ #game-canvas .drak-build-arc{position:absolute;right:var(--mh-right);bottom:var(--mh-bottom);width:140px;height:140px;z-index:27;pointer-events:none}
+ #game-canvas .drak-build-button{position:absolute;display:grid;align-content:center;justify-items:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;gap:0;padding:0;border:1px solid #a38965;border-radius:50%;background:radial-gradient(circle at 35% 25%,#544033,#181210 72%);color:#f1dfb9;font:20px/1 Georgia,serif;pointer-events:auto;touch-action:none}
+ #game-canvas .drak-build-button small{font:9px/1 Georgia,serif;max-width:42px;text-align:center;pointer-events:none}
+ #game-canvas .drak-build-button:disabled{opacity:.45}
+ #game-canvas .drak-build-button[aria-pressed=true]{border:2px solid #c7d8a3}
+ #game-canvas .drak-build-button:nth-child(1){right:76px;bottom:0}
+ #game-canvas .drak-build-button:nth-child(2){right:96px;bottom:48px}
+ #game-canvas .drak-build-button:nth-child(3){right:96px;bottom:96px}
+ #game-canvas .drak-build-button:nth-child(4){right:48px;bottom:96px}
+ #game-canvas .drak-build-button:nth-child(5){right:0;bottom:76px}
+ #game-canvas .drak-build-confirm{right:0;bottom:0;width:68px;height:68px;font-size:30px;border:2px solid #b5ce91;background:radial-gradient(circle at 35% 25%,#536d3d,#1b2c1b 72%)}
+ #game-canvas .drak-build-confirm:disabled{border-color:#aa7468;background:#4a2621}
+ #game-canvas .drak-build-status{position:absolute;right:148px;bottom:100px;width:168px;max-width:32vw;display:grid;gap:2px;padding:3px 5px;box-sizing:border-box;background:#15110dd9;border:1px solid #af7869;border-radius:4px;color:#f2c0b3;font:10px/1.15 Georgia,serif;text-align:center;pointer-events:none;overflow-wrap:anywhere}
+ #game-canvas .drak-build-status[data-valid=true]{border-color:#b5ce91;color:#cfe5aa}
+ /* CORE-02F: nonlethal action replaces the lethal primary only in Taming. */
+ #game-canvas:has(.drak-tame-arc) .drak-attack{visibility:hidden;pointer-events:none}
+ #game-canvas .drak-tame-arc{position:absolute;right:var(--mh-right);bottom:var(--mh-bottom);width:140px;height:140px;z-index:27;pointer-events:none}
+ #game-canvas .drak-tame-button{position:absolute;right:76px;bottom:0;width:44px;height:44px;min-width:44px;min-height:44px;box-sizing:border-box;display:grid;align-content:center;justify-items:center;gap:0;border:1px solid #a38965;border-radius:50%;background:radial-gradient(circle at 35% 25%,#544033,#181210 72%);color:#f1dfb9;font:18px/1 Georgia,serif;pointer-events:auto;touch-action:none}
+ #game-canvas .drak-tame-button small{font:9px/1 Georgia,serif;max-width:42px;text-align:center;pointer-events:none}
+ #game-canvas .drak-tame-button:disabled{opacity:.45}
+ #game-canvas .drak-tame-primary{right:0;width:68px;height:68px;border:2px solid #b5ce91;background:radial-gradient(circle at 35% 25%,#536d3d,#1b2c1b 72%)}
+ #game-canvas .drak-tame-status{position:absolute;right:148px;bottom:75px;width:146px;max-width:32vw;display:grid;gap:3px;padding:4px 6px;box-sizing:border-box;background:#15110de8;border:1px solid #a38965;border-radius:4px;color:#ead8b5;font:10px/1.15 Georgia,serif;pointer-events:none;overflow-wrap:anywhere}
+ #game-canvas .drak-tame-meter{display:grid;grid-template-columns:1fr 46px;align-items:center;gap:2px}
+ #game-canvas .drak-tame-meter progress{width:46px;height:7px;accent-color:#a9c88a}
+ #game-canvas .drak-tame-status [data-owned=true]{color:#cfe5aa}
+ /* Tutorial remains actionable but never anchors across top navigation.
+    The central card is below target details and above the action strip.
+    Keep its decoration below interactive menus, not above their dialogs. */
+ #game-canvas .drak-tutorial-shade{z-index:19}
+ #game-canvas :is(.drak-tutorial-ring,.drak-tutorial-finger){z-index:28;opacity:.65}
+ #game-canvas .drak-tutorial-tip{position:absolute;left:calc(var(--mh-left) + var(--mh-player-w) + 8px)!important;right:calc(var(--mh-right) + var(--mh-map) + 108px);top:calc(var(--mh-top) + 88px)!important;bottom:auto;transform:none!important;width:auto;max-width:320px;margin-inline:auto;z-index:32;pointer-events:none}
+ #game-canvas .drak-tutorial-card{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto;align-items:center;gap:2px 4px;box-sizing:border-box;padding:4px;min-height:54px;max-height:72px;border-radius:4px;font-size:11px;line-height:1.15}
+ #game-canvas .drak-tutorial-message{min-width:0;max-height:48px;overflow:auto;overflow-wrap:anywhere;pointer-events:auto;touch-action:pan-y;gap:0}
+ #game-canvas .drak-tutorial-message span{line-height:1.15}
+ #game-canvas .drak-tutorial-icon{display:none}
+ #game-canvas .drak-tutorial-actions{grid-column:2;grid-row:1 / span 2;gap:4px;margin:0}
+ #game-canvas .drak-tutorial-actions button{min-width:var(--mh-hit);min-height:var(--mh-hit);padding:3px 4px;pointer-events:auto;touch-action:manipulation;white-space:nowrap}
+ #game-canvas .drak-tutorial-progress{grid-column:1;grid-row:2;margin:0}
+ /* Four visible slots. Swipe the strip to reach all original assignments;
+    no slot remapping, hidden actions, duplicate commands or radial rewrite. */
+ #game-canvas .drak-actions{left:calc(var(--mh-left) + var(--mh-left-reserve));right:calc(var(--mh-right) + var(--mh-right-reserve));bottom:var(--mh-bottom);transform:none;width:auto;max-width:calc(var(--mh-strip) + 8px);margin-inline:auto;padding:3px;box-sizing:border-box}
+ #game-canvas .drak-actions .drak-slot-row{display:grid;width:var(--mh-strip);max-width:100%;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:var(--mh-hit);gap:var(--mh-gap);overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scroll-snap-type:x mandatory;padding:0;scrollbar-width:none;margin:0 auto}
+ #game-canvas .drak-actions .drak-slot-row::-webkit-scrollbar{display:none}
+ #game-canvas .drak-actions .drak-slot{min-width:var(--mh-hit);min-height:var(--mh-hit);width:var(--mh-hit);height:var(--mh-hit);scroll-snap-align:start;font-size:10px;isolation:isolate;border:0;background:transparent;box-shadow:none;outline-offset:-2px}
+ #game-canvas .drak-actions .drak-slot::before{content:"";position:absolute;inset:5px;z-index:-1;border:1px solid #77634f;border-radius:2px;background:radial-gradient(ellipse at 50% 35%,#4f241f,#201514 70%,#090808);pointer-events:none}
+ #game-canvas .drak-actions .drak-slot.drak-empty::before{background:#171413;border-color:#51463c}
+ #game-canvas .drak-actions .drak-slot:focus-visible{outline:2px solid #dab67a}
+ /* CORE-02B: an independent 44px target beside the unchanged four-slot strip.
+    The native modal makes the underlying world controls inert while choosing. */
+ #game-canvas .drak-mobile-mode-launcher{position:absolute;right:-48px;bottom:0;width:44px;height:44px;box-sizing:border-box;display:grid;align-content:center;justify-items:center;gap:0;border:1px solid #89704c;border-radius:6px;background:linear-gradient(165deg,#392b22,#151110);color:#f1dfb9;font:16px Georgia,serif;line-height:1;touch-action:manipulation}
+ #game-canvas .drak-mobile-mode-launcher small{font:9px Georgia,serif}
+ #game-canvas .drak-mobile-mode-launcher:disabled{opacity:.5}
+ #game-canvas .drak-mode-dialog{box-sizing:border-box;width:min(312px,calc(100vw - var(--mh-left) - var(--mh-right) - 16px));max-height:calc(100dvh - var(--mh-top) - var(--mh-bottom) - 16px);margin:auto;padding:12px;border:1px solid #a38965;border-radius:6px;background:linear-gradient(160deg,#30251d,#100e0e);color:#f1dfb9;font:13px Georgia,serif;overflow:auto;touch-action:pan-y}
+ #game-canvas .drak-mode-dialog::backdrop{background:#0008}
+ #game-canvas .drak-mode-dialog h2{font-size:17px;margin:0 0 4px}
+ #game-canvas .drak-mode-dialog p{margin:0 0 8px}
+ #game-canvas .drak-mode-dialog :is(.drak-mode-options,.drak-mode-confirm){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #game-canvas .drak-mode-confirm{margin-top:10px}
+ #game-canvas .drak-mode-dialog button{min-width:44px;min-height:44px;border:1px solid #89704c;border-radius:3px;background:#211813;color:#f1dfb9;font:12px Georgia,serif;padding:4px;touch-action:manipulation}
+ #game-canvas .drak-mode-dialog button[aria-pressed="true"]{outline:2px solid #e1ba76;outline-offset:-2px;background:#473020}
+ #game-canvas .drak-mode-dialog button:disabled{opacity:.45}
+ #game-canvas .drak-mode-switch{flex-wrap:wrap;justify-content:center;gap:4px}
+ #game-canvas .drak-mode-switch button,#game-canvas .drak-player .drak-build-toggle button,#game-canvas .drak-place-overlay :is(button,select){min-width:var(--mh-hit);min-height:var(--mh-hit)}
+ #game-canvas .drak-player .drak-build-toggle button{white-space:normal}
+ #game-canvas .drak-rules{display:none}
+ #game-canvas .drak-quests{top:calc(var(--mh-top) + 146px);right:var(--mh-right);max-height:58px;overflow:hidden}
+ #game-canvas .drak-place-overlay{max-height:40dvh}
+}

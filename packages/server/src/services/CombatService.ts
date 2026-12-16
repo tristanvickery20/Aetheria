@@ -3,7 +3,7 @@
  * Handles PvP attack and monster AI tick logic.
  */
 import {
-  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,
+  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,drakEnemyAttack,resolveFighterIncoming,resolveDrakIncoming,deriveDrakArmor,type WizardProfileV1,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 import { estimateHeight, clamp } from "./MovementService.js";
 
@@ -14,6 +14,10 @@ export class CombatService {
     private callbacks: {
       broadcast: (type: string, data: any) => void;
       sendToSid?: (sid: string, type: string, data: any) => void;
+      fighterContext?:(p:Player)=>{profile:FighterProfileV1;gear:GearStateV1}|null;
+      wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
+      tamingSettled?:(m:Monster)=>boolean;
+      tamingLocked?:(m:Monster)=>boolean;
       /** Room clock so respawn timeouts pause correctly with simulationInterval. */
       clock?: { setTimeout: (cb: () => void, ms: number) => any };
     }
@@ -85,6 +89,7 @@ export class CombatService {
 
     for (const [, m] of this.state.monsters) {
       if (m.dead) continue;
+      if(m.drakSubdued||this.callbacks.tamingLocked?.(m)){m.targetId="";continue;}
       const cfg = (MONSTERS as any)[m.kind];
       if (!cfg || cfg.aggroRange === 0) continue;
       const def = MONSTERS[m.kind as MonsterKind];
@@ -108,6 +113,8 @@ export class CombatService {
           m.pos.x += (dx / d) * speed * 1.4 * dt;
           m.pos.z += (dz / d) * speed * 1.4 * dt;
         } else {
+          // A feeding creature settles while digesting; damage/flee remains live.
+          if(this.callbacks.tamingSettled?.(m))continue;
           const key = "wander:" + m.id;
           const nextAt = this.lastAttack.get(key as any) ?? 0;
           if (now >= nextAt) {
@@ -135,7 +142,7 @@ export class CombatService {
         nearestD = hit.distance;
       }
 
-      if (nearest && nearestD < def.aggroRange && !isStunned(m)) {
+      if (nearest && !nearest.dead && nearestD < def.aggroRange && !isStunned(m)) {
         m.targetId = nearest.id;
         const mSpeed = def.speed * speedMultOf(m);
         if (nearestD > GAME_CONFIG.ATTACK_RANGE) {
@@ -146,12 +153,17 @@ export class CombatService {
           m.pos.z += (dz / len) * mSpeed * dt;
         } else {
           const last = this.lastAttack.get(m.id) ?? 0;
-          if (now - last >= GAME_CONFIG.ATTACK_COOLDOWN_MS) {
+          const fighter=this.callbacks.fighterContext?.(nearest);
+          const wizard=this.callbacks.wizardContext?.(nearest);
+          const attack=drakEnemyAttack(m.kind,def.atk);
+          if (now - last >= (fighter||wizard?attack.recoveryMs:GAME_CONFIG.ATTACK_COOLDOWN_MS)) {
             this.lastAttack.set(m.id, now);
             const nightMult = this.state.isNight ? 1.5 : 1;
-            const dmg = Math.max(1, Math.floor((def.atk - nearest.def) * nightMult));
+            const result=fighter?resolveFighterIncoming(fighter.profile,fighter.gear,attack,Math.random):wizard?resolveDrakIncoming(deriveDrakArmor(wizard.gear,"wizard",wizard.profile.scores).ac,attack,Math.random):null;
+            const dmg = Math.min(nearest.hp,result?result.damage:Math.max(1, Math.floor((def.atk - nearest.def) * nightMult)));
             nearest.hp = Math.max(0, nearest.hp - dmg);
-            this.callbacks.broadcast("damage", { targetId: nearest.id, amount: dmg, from: m.id });
+            this.callbacks.broadcast("damage", { targetId: nearest.id, amount: dmg, from: m.id,crit:result?.critical??false });
+            if(result)this.callbacks.sendToSid?.(nearest.id,"drakCombatFeedback",{kind:"incoming",enemy:def.name,...result,damage:dmg,targetHp:nearest.hp});
             if (nearest.hp === 0 && !nearest.dead) {
               nearest.dead = true;
               // Death recap: notify the dying player so client can show killer name.

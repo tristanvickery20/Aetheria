@@ -6,6 +6,7 @@ import {
   DEFAULT_APPEARANCE, HAIR_STYLES, BODY_SHAPES,
   SKIN_PRESETS, HAIR_PRESETS, EYE_PRESETS, SHIRT_PRESETS, PANTS_PRESETS,
   HAT_STYLES, GLASSES_STYLES, SCARF_STYLES, ACC_COLOR_PRESETS,
+  DRAK_RACES, DRAK_CLASSES, ABILITIES, createFighterProfile, deriveFighterProfile, createWizardProfile, deriveWizardProfile, makeDrakStarterGear, DEFAULT_FIGHTER_STARTER, DRAK_STARTER_PACKAGES, starterContents, getDrakStarter, drakItem, type DrakRace,
   type Appearance,
 } from "@game/shared";
 import { useStore, type CharacterSummary } from "../store";
@@ -23,14 +24,27 @@ export function CharacterCreator({ onCancel, onCreated }: Props) {
   const t = useT();
   const token = useStore((s) => s.token);
   const [name, setName] = useState("");
-  const [appearance, setAppearance] = useState<Appearance>({ ...DEFAULT_APPEARANCE });
+  const [appearance, setAppearance] = useState<Appearance>({ ...DEFAULT_APPEARANCE, race:"variant_human" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const [classId,setClassId]=useState<"fighter"|"wizard">("fighter");
+  const [starterId,setStarterId]=useState(DEFAULT_FIGHTER_STARTER);
+  const starter=getDrakStarter(classId,starterId)!;
+  const fighter=classId==="fighter"?createFighterProfile(appearance.race??"variant_human",starterId):null;
+  const wizard=classId==="wizard"?createWizardProfile(appearance.race??"variant_human",starterId):null;
+  const profile=(fighter??wizard)!;
+  const derived=wizard?deriveWizardProfile(wizard,makeDrakStarterGear("wizard",starterId)!):deriveFighterProfile(fighter!);
+  function chooseClass(next:"fighter"|"wizard"){setClassId(next);setStarterId(next==="wizard"?"wizard_staff":DEFAULT_FIGHTER_STARTER);}
 
   function patch(p: Partial<Appearance>) {
     setAppearance((a) => ({ ...a, ...p }));
   }
 
+  function chooseRace(race:DrakRace) {
+    patch({race, body:race==="orc"||race==="dwarf"?"wide":race==="elf"?"slim":"normal",
+      skin:race==="orc"?"#788663":DEFAULT_APPEARANCE.skin});
+  }
   async function submit() {
     setErr(null);
     setBusy(true);
@@ -38,7 +52,7 @@ export function CharacterCreator({ onCancel, onCreated }: Props) {
       const res = await fetch("/api/auth/characters", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ name: name.trim(), job: "novice", appearance }),
+        body: JSON.stringify({ name: name.trim(), job: classId, starterId, appearance }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "failed");
@@ -102,6 +116,33 @@ export function CharacterCreator({ onCancel, onCreated }: Props) {
               />
             </div>
 
+            <Section label="Race">
+              <div className="grid grid-cols-2 gap-2">
+                {DRAK_RACES.map(r=><Chip key={r.id} active={appearance.race===r.id} onClick={()=>chooseRace(r.id)}>{r.name}</Chip>)}
+              </div>
+              <p className="text-xs text-amber-100/70 mt-1">{DRAK_RACES.find(r=>r.id===appearance.race)?.description}</p>
+              <p className="text-[10px] text-slate-300">Racial traits are not implemented yet.</p>
+            </Section>
+            <Section label="Class">
+              <div className="grid grid-cols-2 gap-2">
+                {DRAK_CLASSES.map(c=>{const enabled=c.id==="fighter"||c.id==="wizard";return <button type="button" key={c.id} disabled={!enabled||busy} aria-pressed={classId===c.id} onClick={()=>{if(c.id==="fighter"||c.id==="wizard")chooseClass(c.id);}} className={`drak-frame px-2 py-2 text-left text-xs ${classId===c.id?"border-amber-500":enabled?"":"opacity-45"}`}>
+                  {c.name}<span className="block text-[9px]">{enabled?"Prototype available":"Locked"}</span>
+                </button>;})}
+              </div>
+              <p className="text-[10px] text-slate-300 mt-1">Fighter and Wizard are playable previews. Other classes are locked.</p>
+            </Section>
+            <Section label="Starting equipment">
+              <div className="grid grid-cols-1 gap-2">{DRAK_STARTER_PACKAGES[classId].map(p=><Chip key={p.id} active={starterId===p.id} onClick={()=>setStarterId(p.id)}>{p.name}</Chip>)}</div>
+              <p className="text-xs text-amber-100/70 mt-1">{starterContents(starter).map(({id,qty})=>(qty>1?qty+" × ":"")+drakItem(id)?.name).join(" · ")}</p>
+              <p className="text-[10px] text-slate-300">Server-owned starting equipment. Some weapon models are not yet available.</p>
+            </Section>
+            <Section label="Draft rules profile">
+              <div className="grid grid-cols-3 gap-1">
+                {ABILITIES.map(k=><div key={k} className="drak-frame p-2 text-center text-xs">{k.toUpperCase()} <strong>{profile.scores[k]}</strong></div>)}
+              </div>
+              <p className="text-xs mt-1 text-amber-100">HP {derived.maxHp} · AC {derived.ac} · Proficiency +{derived.proficiency}</p>
+              <p className="text-[10px] text-slate-300">{wizard? "Fire Bolt · Acid Splash · Magic Missile · 2 first-tier slots. Fixed preview spellbook.": "Fighter weapon and armor training; choose class features in game."}</p>
+            </Section>
             <Section label={t("char.hairStyle")}>
               <div className="grid grid-cols-3 gap-1.5">
                 {HAIR_STYLES.map((s) => (
@@ -123,7 +164,7 @@ export function CharacterCreator({ onCancel, onCreated }: Props) {
             </Section>
 
             <Section label={t("char.skinColor")}>
-              <Swatches options={SKIN_PRESETS} value={appearance.skin} onChange={(c) => patch({ skin: c })} />
+              <Swatches options={appearance.race==="orc"?["#788663","#606c4e","#8c9270",...SKIN_PRESETS]:SKIN_PRESETS} value={appearance.skin} onChange={(c) => patch({ skin: c })} />
             </Section>
             <Section label={t("char.hairColor")}>
               <Swatches options={HAIR_PRESETS} value={appearance.hair} onChange={(c) => patch({ hair: c })} />

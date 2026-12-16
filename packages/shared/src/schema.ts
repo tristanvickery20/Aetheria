@@ -36,6 +36,18 @@ export class Player extends Schema {
   @type("string") armor = "";
   @type([ItemStack]) inventory = new ArraySchema<ItemStack>();
   @type("string") appearance = "{}"; // JSON-encoded Appearance (see shared/appearance.ts)
+  @type("number") drakRulesLevel = 0; // zero = legacy character
+  @type("boolean") drakInCombat = false; // authoritative presentation signal; not persisted
+  @type("number") drakArmorClass = 0;
+  @type("boolean") drakSecondWindSpent = false;
+  @type("boolean") drakActionSurgeSpent = false;
+  @type("number") drakBonusReadyAt = 0; // transient real-time bonus action recovery
+  @type("number") drakOffHandUntil = 0; // transient eligibility from ordinary melee action
+  @type("number") drakHitDiceSpent = 0;
+  @type("number") drakLongRestReadyAt = 0;
+  @type("string") drakRestKind = "";
+  @type("number") drakRestUntil = 0;
+  @type("string") drakVisualGearJson = ""; // Equipped slots/grip only, never the private bag
   // survival stats (0-100)
   @type("number") hunger = 100;
   @type("number") thirst = 100;
@@ -76,6 +88,7 @@ export class Player extends Schema {
 }
 
 export class Monster extends Schema {
+  @type("number") resourceRevision = -1; // durable field resource projection
   @type("string") id = "";
   @type("string") kind = "slime";
   @type(Vec3) pos = new Vec3();
@@ -84,10 +97,14 @@ export class Monster extends Schema {
   @type("boolean") dead = false;
   @type("string") targetId = "";
   @type([StatusEffect]) statuses = new ArraySchema<StatusEffect>();
+  @type("boolean") drakSubdued = false;
+  @type("number") drakTorpor = 0; // integer percent
+  @type("number") drakTameProgress = 0;
 }
 
 export class GroundItem extends Schema {
   @type("string") id = "";
+  @type("string") drakOwnerSid = ""; // only this session may claim persistent Drak loot
   @type("string") itemId = "";
   @type("number") qty = 1;
   @type(Vec3) pos = new Vec3();
@@ -121,6 +138,15 @@ export class ChestSchema extends Schema {
 }
 
 export class StructureSchema extends Schema {
+  @type("string") buildKind = ""; // empty for legacy structures
+  @type("boolean") doorOpen = true;
+  @type("number") revision = 0;
+  @type("number") ix = 0;
+  @type("number") iz = 0;
+  @type("number") y = 0;
+  @type("string") edge = "";
+  @type("string") supportId = "";
+  @type("string") slot = "";
   @type("string") id = "";
   @type("string") itemId = "";
   @type("number") x = 0;

@@ -114,6 +114,16 @@ model Character {
   zeny    Int     @default(500)
   questsJson String @default("{\"active\":{},\"completed\":[]}")
   appearance String @default("{}")
+  drakProfileJson String? // independent versioned rules profile; null for legacy saves
+  drakGearJson String? // Drak inventory + equipment; null on pre-catalog characters
+  drakKnowledgeJson String? // null = starter knowledge; permanent learned recipe IDs
+  drakHealthVersion Int @default(0) // 0=legacy HP, 1=Fighter rules HP
+  drakSecondWindSpent Boolean @default(false)
+  drakActionSurgeSpent Boolean @default(false)
+  drakHitDiceSpent Int @default(0)
+  drakLongRestAt DateTime?
+  drakLootDrops DrakLootDrop[]
+  drakStructures DrakStructure[]
   hunger    Float  @default(100)
   thirst    Float  @default(100)
   stamina   Float  @default(100)
@@ -163,4 +173,72 @@ model LeaderboardEntry {
 
   @@unique([weekStart, name])
   @@index([weekStart, score])
+}
+model DrakLootDrop {
+  id String @id
+  characterId String
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  mapId String
+  itemId String
+  qty Int
+  x Float
+  z Float
+  createdAt DateTime @default(now())
+  @@index([characterId, mapId])
+}
+
+// Sparse mutable state for fixed resource nodes in the private preview world.
+// Geography and item definitions remain in the versioned shared map manifest.
+model DrakResourceNode {
+  id String @id
+  revision Int @default(0)
+  remaining Int
+  respawnAt DateTime?
+}
+
+// Persistent modular pieces; canonical map/slot uniqueness prevents overlapping claims.
+model DrakStructure {
+  id String @id @default(cuid())
+  ownerId String
+  owner Character @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  mapId String
+  kind String
+  ix Int
+  iz Int
+  y Float
+  edge String?
+  supportId String?
+  doorOpen Boolean @default(true)
+  storageJson String? // private contents; never projected to world state
+  revision Int @default(0)
+  slot String
+  createdAt DateTime @default(now())
+  @@unique([mapId, slot])
+  @@index([ownerId, mapId])
+}
+
+
+// Durable field creature attempt. The version nonce is a CAS lease, not a
+// client-visible revision. Completed lives are tombstoned against replay.
+model DrakTamingSpawn {
+  id String @id
+  version String
+  kind String
+  homeX Float
+  homeZ Float
+  x Float
+  z Float
+  hp Int
+  stateJson String?
+  consumed Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  @@index([consumed])
+  @@index([updatedAt])
+}
+
+// Fenced owner of the single persistent field room. Times are database UTC.
+model DrakFieldLease {
+  id String @id
+  holder String
+  expiresAt DateTime @db.Timestamptz(3)
 }

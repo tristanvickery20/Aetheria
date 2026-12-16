@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  colyseus.js@0.16.22:
+    hash: 72ceffc194c22d368c97ea8bb978cec14e68d20b9798f018410c77d3ffe486e1
+    path: patches/colyseus.js@0.16.22.patch
+
 importers:
 
   .:
@@ -52,7 +57,7 @@ importers:
         version: 8.55.2(react@18.3.1)
       colyseus.js:
         specifier: ^0.16.0
-        version: 0.16.22
+        version: 0.16.22(patch_hash=72ceffc194c22d368c97ea8bb978cec14e68d20b9798f018410c77d3ffe486e1)
       focus-trap-react:
         specifier: ^12.0.2
         version: 12.0.2(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -150,6 +155,9 @@ importers:
       helmet:
         specifier: ^8.1.0
         version: 8.1.0
+      ioredis:
+        specifier: 5.10.1
+        version: 5.10.1
       jsonwebtoken:
         specifier: ^9.0.2
         version: 9.0.3
@@ -177,7 +185,7 @@ importers:
         version: 22.19.19
       colyseus.js:
         specifier: ^0.16.0
-        version: 0.16.22
+        version: 0.16.22(patch_hash=72ceffc194c22d368c97ea8bb978cec14e68d20b9798f018410c77d3ffe486e1)
       tsx:
         specifier: ^4.19.2
         version: 4.22.1
@@ -6775,7 +6783,7 @@ snapshots:
 
   color-name@1.1.4: {}
 
-  colyseus.js@0.16.22:
+  colyseus.js@0.16.22(patch_hash=72ceffc194c22d368c97ea8bb978cec14e68d20b9798f018410c77d3ffe486e1):
     dependencies:
       '@colyseus/httpie': 2.0.1
       '@colyseus/msgpackr': 1.11.2

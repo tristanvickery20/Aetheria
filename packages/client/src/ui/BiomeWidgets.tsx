@@ -55,7 +55,7 @@ export function BiomeWidgets({ room }: { room: Room<WorldState> }) {
     <>
       {/* Compass — top-center small badge always visible (hidden in village) */}
       {distance > 8 && (
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 select-none touch-none pointer-events-none">
+        <div className="drak-village absolute left-1/2 -translate-x-1/2 select-none touch-none pointer-events-none">
           <div className="bg-black/55 backdrop-blur-md border border-cyan-400/30 rounded-full px-3 py-1.5 flex items-center gap-2 shadow-[0_4px_14px_rgba(0,0,0,0.5)]">
             <div className="w-5 h-5 relative">
               <svg viewBox="0 0 24 24" className="w-full h-full" style={{ transform: `rotate(${(bearing * 180) / Math.PI}deg)` }}>
@@ -72,7 +72,7 @@ export function BiomeWidgets({ room }: { room: Room<WorldState> }) {
       {showToast && (
         <div
           key={showToast.id}
-          className="absolute top-14 left-1/2 -translate-x-1/2 pointer-events-none select-none"
+          className="drak-biome-toast absolute left-1/2 -translate-x-1/2 pointer-events-none select-none"
           style={{ animation: "biomeIn 0.5s cubic-bezier(0.18, 0.89, 0.32, 1.28)" }}
         >
           <div

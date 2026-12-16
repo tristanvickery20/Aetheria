@@ -11,6 +11,7 @@ WORKDIR /app
 
 # Manifests first for cache-friendly install.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ patches/
 COPY packages/shared/package.json packages/shared/
 COPY packages/server/package.json packages/server/
 COPY packages/client/package.json packages/client/
@@ -43,6 +44,7 @@ ENV PORT=2567
 
 # Copy lockfile + manifests for the prod install in runtime stage.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ patches/
 COPY packages/shared/package.json packages/shared/
 COPY packages/server/package.json packages/server/
 # (no client/package.json needed — we only copy its built dist)

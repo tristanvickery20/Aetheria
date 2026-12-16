@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, drak/hosted-preview]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
@@ -64,6 +73,24 @@ jobs:
         run: pnpm --filter @game/server exec tsc --noEmit
       - name: Type-check client
         run: pnpm --filter @game/client exec tsc --noEmit
+      - name: Test world join effect replay
+        run: node --experimental-strip-types --test packages/client/drak-world-join.test.mjs
+      - name: Test locked browser WebSocket constructor
+        run: node --test packages/client/drak-websocket-transport.test.mjs
+      - name: Test manual mobile mode state
+        run: node --experimental-strip-types --test packages/client/drak-mobile-modes.test.mjs
+      - name: Test mobile combat projection
+        run: node --experimental-strip-types --test packages/client/drak-mobile-combat.test.mjs
+      - name: Test mobile exploration controls
+        run: node --experimental-strip-types --test packages/client/drak-mobile-exploration.test.mjs packages/client/drak-mobile-construction.test.mjs
+      - name: Test mobile taming projection
+        run: node --experimental-strip-types --test packages/client/drak-mobile-taming.test.mjs
+      - name: Test gothic crafting projection
+        run: node --experimental-strip-types --test packages/client/drak-crafting-view.test.mjs
+      - name: Test mobile HUD layout contract
+        run: node --test packages/client/drak-mobile-hud.test.mjs
+      - name: Test client preview lifecycle
+        run: node --experimental-strip-types --test packages/client/drak-build-preview.test.mjs
       - name: Test server
         run: pnpm --filter @game/server test
       - name: Test shared
@@ -72,14 +99,19 @@ jobs:
         run: pnpm --filter @game/server build
       - name: Build client
         run: pnpm --filter @game/client exec vite build
-      - name: Two-client runtime baseline
+      - name: Production-mode two-client runtime baseline
         env:
           DRAK_CI_SMOKE: "1"
+          NODE_ENV: production
+          ENFORCE_HTTPS: "false"
+          REDIS_URL: redis://127.0.0.1:6379
           DEV_BOTS: "0"
           PORT: "2567"
         run: |
           set -euo pipefail
-          pnpm --filter @game/server exec tsx src/index.ts > "$RUNNER_TEMP/drak-server.log" 2>&1 &
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          node packages/server/dist/index.js > "$RUNNER_TEMP/drak-server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           ready=0

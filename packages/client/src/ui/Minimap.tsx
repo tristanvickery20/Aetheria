@@ -41,8 +41,9 @@ export function Minimap({ room, mapId }: { room: Room<WorldState>; mapId: MapId 
     const rect = c.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
-    const wx = (px / SIZE) * mapDef.size - mapDef.size / 2;
-    const wz = (py / SIZE) * mapDef.size - mapDef.size / 2;
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const wx = (px / rect.width) * mapDef.size - mapDef.size / 2;
+    const wz = (py / rect.height) * mapDef.size - mapDef.size / 2;
     setWaypoint({ x: wx, z: wz, label: t("minimap.pinLocation"), icon: "📍" });
   }
 
@@ -176,10 +177,10 @@ export function Minimap({ room, mapId }: { room: Room<WorldState>; mapId: MapId 
   }, []);
 
   return (
-    <div className="pointer-events-auto select-none" style={{ width: SIZE }}>
+    <div className="drak-minimap pointer-events-auto select-none" style={{ width: SIZE }} data-no-screen-joy>
       {/* Header sits on top of map (same dark navy bg as canvas) for legibility */}
       <div
-        className="flex items-center justify-between px-1.5 py-0.5"
+        className="drak-minimap-header flex items-center justify-between px-1.5 py-0.5"
         style={{
           fontSize: 8,
           background: "#0f172a",
@@ -192,13 +193,13 @@ export function Minimap({ room, mapId }: { room: Room<WorldState>; mapId: MapId 
         {waypoint && (
           <button
             onClick={() => setWaypoint(null)}
-            className="text-rose-300 hover:text-rose-200"
+            className="drak-minimap-clear text-rose-300 hover:text-rose-200"
             style={{ fontSize: 9 }}
             title={t("minimap.cancelRoute")}
           >✕</button>
         )}
       </div>
-      <div className="relative" style={{ width: SIZE, height: SIZE }}>
+      <div className="drak-minimap-surface relative" style={{ width: SIZE, height: SIZE }}>
         <canvas
           ref={canvasRef}
           width={SIZE}

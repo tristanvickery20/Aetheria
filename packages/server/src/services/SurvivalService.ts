@@ -92,7 +92,7 @@ export class SurvivalService {
       const okay = p.hunger > 20 && p.thirst > 20;
       if (wellFed) {
         if (p.mp < p.maxMp) p.mp = Math.min(p.maxMp, p.mp + 2);
-        if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 1);
+        if (!p.drakRulesLevel && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 1);
       } else if (okay) {
         if (p.mp < p.maxMp) p.mp = Math.min(p.maxMp, p.mp + 1);
       }

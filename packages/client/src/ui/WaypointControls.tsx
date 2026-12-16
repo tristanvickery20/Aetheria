@@ -25,7 +25,7 @@ export function WaypointControls() {
     <button
       onClick={() => setWaypoint(null)}
       onTouchStart={(e) => { e.preventDefault(); setWaypoint(null); }}
-      className="absolute z-30 left-1/2 -translate-x-1/2 select-none touch-none active:scale-90 transition"
+      className="drak-floating-waypoint-cancel absolute z-30 left-1/2 -translate-x-1/2 select-none touch-none active:scale-90 transition"
       style={{
         top: "clamp(2rem, 5vh, 3.5rem)",
         padding: "4px 10px sm:6px 14px",

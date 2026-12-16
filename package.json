@@ -33,6 +33,9 @@
       "prisma",
       "esbuild",
       "msgpackr-extract"
-    ]
+    ],
+    "patchedDependencies": {
+      "colyseus.js@0.16.22": "patches/colyseus.js@0.16.22.patch"
+    }
   }
 }

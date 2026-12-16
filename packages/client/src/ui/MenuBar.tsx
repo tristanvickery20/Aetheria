@@ -5,9 +5,14 @@ import { keyEq } from "../utils/keyMatch";
 import { useTooltip } from "../hooks/useTooltip";
 import { useT } from "../locales/useT";
 import { KeybindLegend } from "./KeybindLegend";
+import type { Room } from "colyseus.js";
+import type { WorldState } from "@game/shared";
+import { useMobileModeLayout } from "./MobileModePicker";
+import { UtilityActions } from "./TouchControls";
 
 /** Tiny icon row top-right (next to map/gold) — opens panels as overlays. */
-export function MenuBar() {
+export function MenuBar({room}:{room:Room<WorldState>}) {
+  const mobile=useMobileModeLayout();
   const t = useT();
   const toggleInv = useStore((s) => s.toggleInventory);
   const exitToSelect = useStore((s) => s.exitToSelect);
@@ -46,12 +51,16 @@ export function MenuBar() {
   // ── Mobile: burger stays at SAME anchor (right:8rem top:0.5rem) for both
   //    collapsed (☰) AND expanded (✕). Map (110px) sits to its right.
   //    Open: grid uses direction:rtl so ✕ lands at TOP-RIGHT (same spot as ☰).
-  const ANCHOR = { top: "0.5rem", right: "8rem" };
+
 if (collapsed) {
     if (!open) {
       return (
-        <div className="absolute select-none touch-none z-30" style={ANCHOR} data-no-screen-joy data-tutorial-target="menu-open">
-          <IconBtn label="☰" title={t("menu.open")} onClick={() => setOpen(true)} ariaLabel={t("menu.open")} />
+        <div className="drak-frame drak-rail select-none touch-none" data-no-screen-joy data-tutorial-target="menu-open">
+          <button className="drak-menu-launcher" title="Menu" aria-label="Menu" onClick={()=>setOpen(true)}>☰</button>
+          <button className="drak-inventory-launcher" title="Inventory" aria-label="Inventory" onClick={toggleInv}><span className="drak-desktop-inventory-symbol" aria-hidden="true">♟</span><svg className="drak-mobile-inventory-symbol" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M8 7V5a4 4 0 0 1 8 0v2M5 8h14l2 13H3L5 8Z"/><path d="M8 12h8v5H8z"/></svg></button>
+          <button className="drak-rail-shortcut" title="Quest journal" aria-label="Quest journal" onClick={()=>window.dispatchEvent(new Event("toggle-quest"))}>▤</button>
+          <button className="drak-rail-shortcut" title="Chat" aria-label="Chat" onClick={()=>window.dispatchEvent(new Event("toggle-chat"))}>◈</button>
+          <button className="drak-rail-shortcut" title="World map" aria-label="World map" onClick={()=>window.dispatchEvent(new Event("toggle-world-map"))}>✥</button>
         </div>
       );
     }
@@ -72,7 +81,7 @@ if (collapsed) {
         data-no-screen-joy
       >
       <div
-        className="touch-none"
+        className={mobile?"drak-mobile-menu-scroll":"touch-none"}
         style={{ width: "min(420px, 96vw)", maxHeight: "100%", overflowY: "auto" }}
       >
         {/* Core row — the handful of actions a new player reaches for most;
@@ -88,6 +97,7 @@ if (collapsed) {
           <IconBtn label="❓" name={t("keybinds.title")} title={t("keybinds.title")} onClick={() => setShowKeys(true)} />
           <IconBtn label={showMore ? "▲" : "▼"} name={t(showMore ? "menu.less" : "menu.more")} title={t(showMore ? "menu.less" : "menu.more")} onClick={() => setShowMore((v) => !v)} />
         </div>
+        {mobile&&<UtilityActions room={room} mobileMenu onAction={closeMenu}/>}
         {showMore && (
         <div className="grid grid-cols-5 gap-1">
           <IconBtn label="🔨" name={t("menu.crafting")} title="Crafting (K)" onClick={() => window.dispatchEvent(new Event("toggle-craft"))} />

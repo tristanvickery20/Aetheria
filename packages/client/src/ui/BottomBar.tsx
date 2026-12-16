@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Room } from "colyseus.js";
-import { GAME_CONFIG, type Player, type WorldState } from "@game/shared";
+import { GAME_CONFIG,drakXpProgress, type Player, type WorldState } from "@game/shared";
 
 /**
  * Bottom bar = item hotbar (auto from inventory) + ultra-thin EXP strip at the very edge.
@@ -17,7 +17,8 @@ export function BottomBar({ room }: { room: Room<WorldState> }) {
   const me: Player | undefined = room.state.players.get(room.sessionId);
   if (!me) return null;
   const expNeed = GAME_CONFIG.EXP_PER_LEVEL(me.level);
-  const expPct = Math.max(0, Math.min(1, me.exp / expNeed)) * 100;
+  const drak=me.drakRulesLevel?drakXpProgress(me.exp,me.drakRulesLevel):null;
+  const expPct = (drak?drak.fraction:Math.max(0, Math.min(1, me.exp / expNeed))) * 100;
 
   return (
     <>
@@ -40,7 +41,7 @@ export function BottomBar({ room }: { room: Room<WorldState> }) {
             className="absolute inset-0 flex items-center justify-center text-white tabular-nums drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
             style={{ fontSize: 7, lineHeight: 1 }}
           >
-            {Math.floor(me.exp)}/{expNeed}
+            {drak?(drak.atCap?`Level 5 cap · ${me.exp} XP`:`${me.exp}/${drak.next} XP`):`${Math.floor(me.exp)}/${expNeed}`}
           </div>
         </div>
       </div>

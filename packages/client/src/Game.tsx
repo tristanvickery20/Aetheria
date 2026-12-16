@@ -4,11 +4,15 @@ import { Canvas } from "@react-three/fiber";
 import { Sky, Stars } from "@react-three/drei";
 import { MAPS, type MapId, type WorldState } from "@game/shared";
 import { useStore } from "./store";
+import { deferWorldJoin } from "./deferWorldJoin";
 import { Scene } from "./scene/Scene";
 import { HUD } from "./ui/HUD";
+import "./ui/DrakHud.css";
+import "./ui/MobileHud.css";
+import { MobileMinimap } from "./ui/MobileMinimap";
 import { Chat } from "./ui/Chat";
-import { Inventory } from "./ui/Inventory";
-import { Hotbar } from "./ui/Hotbar";
+import { WorldInventory } from "./ui/WorldInventory";
+import { DrakContextBar } from "./ui/DrakContextBar";
 import { JobPicker } from "./ui/JobPicker";
 import { StatPanel } from "./ui/StatPanel";
 import { NpcDialog } from "./ui/NpcDialog";
@@ -34,7 +38,7 @@ import { DailyReward } from "./ui/DailyReward";
 import { TutorialFinger } from "./ui/TutorialFinger";
 import { LevelUpCelebration } from "./ui/LevelUpCelebration";
 import { BossSpawnToast } from "./ui/BossSpawnToast";
-import { ItemHotbar } from "./ui/ItemHotbar";
+
 import { ScreenJoystick } from "./ui/ScreenJoystick";
 import { WaypointControls } from "./ui/WaypointControls";
 import { QuestTracker } from "./ui/QuestTracker";
@@ -43,6 +47,7 @@ import { JobAdvancement } from "./ui/JobAdvancement";
 import { Onboarding } from "./ui/Onboarding";
 import { WaypointsPanel } from "./ui/WaypointsPanel";
 import { useSettings } from "./ui/SettingsPanel";
+import {FrameProbe,DrakPerformance,type PerformanceReadout} from "./ui/DrakPerformance";
 import { Sprite2DRenderer } from "./scene/Sprite2DRenderer";
 import { ViewModeToggle } from "./ui/ViewModeToggle";
 import { DayNight } from "./scene/DayNight";
@@ -69,7 +74,10 @@ const WorldCompanionPanel = lazy(() => import("./ui/WorldCompanionPanel").then((
 const CombatLog = lazy(() => import("./ui/CombatLog").then((m) => ({ default: m.CombatLog })));
 const WorldMap = lazy(() => import("./ui/WorldMap").then((m) => ({ default: m.WorldMap })));
 
-const SERVER_WS = `ws://${location.hostname}:2567`;
+const WS_PROTOCOL = location.protocol === "https:" ? "wss:" : "ws:";
+const SERVER_WS = (import.meta as any).env.DEV
+  ? `${WS_PROTOCOL}//${location.hostname}:2567`
+  : `${WS_PROTOCOL}//${location.host}`;
 
 export function Game() {
   const t = useT();
@@ -112,6 +120,7 @@ export function Game() {
   const [showCompanion, setShowCompanion] = useState(false);
   const clientRef = useRef<Client | null>(null);
   const settings = useSettings();
+  const perfReadout=useRef<PerformanceReadout>({current:null});
   const isTouch = typeof window !== "undefined" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 
   useEffect(() => {
@@ -123,18 +132,19 @@ export function Game() {
     if (!hasShownSceneOnceRef.current) setSceneReady(false);
 
     async function connect(targetMap: MapId) {
+      if (!active) return;
       try {
         // safety: if joinOrCreate hangs > 12s, throw so we show an error instead of staring at the loading screen forever
         // one WorldRoom handles all mapIds — warp via state.mapId changes
         const join = client.joinOrCreate<WorldState>("world", { token, characterId, mapId: targetMap });
         const r = await Promise.race([
           join,
-          new Promise<never>((_, rej) => setTimeout(() => rej(new Error("เซิร์ฟเวอร์ไม่ตอบสนอง (timeout) — ลองรีสตาร์ทเซิร์ฟเวอร์")), 12000)),
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error("Server did not respond. Try reconnecting.")), 12000)),
         ]);
         if (!active) { r.leave(); return; }
         currentRoom = r;
         await new Promise<void>((resolve, reject) => {
-          const t = setTimeout(() => reject(new Error("ซิงค์สเตทล้มเหลว — อาจมี schema ไม่ตรงกัน (ลอง regen Prisma + รีสตาร์ท)")), 8000);
+          const t = setTimeout(() => reject(new Error("World synchronization failed. Try reconnecting.")), 8000);
           if (r.state && r.state.players) { clearTimeout(t); return resolve(); }
           r.onStateChange.once(() => { clearTimeout(t); resolve(); });
         });
@@ -149,7 +159,7 @@ export function Game() {
         // spams "onMessage() not registered" until the panel appears.
         r.onMessage("fishing" as any, () => {});
         r.onMessage("proposal_received", ({ fromName }: any) => {
-          if (confirm(`💍 ${fromName} ขอแต่งงานกับคุณ! ยอมรับหรือไม่?`)) {
+          if (confirm(`💍 ${fromName} has proposed to you! Accept?`)) {
             r.send("accept_proposal", { proposerName: fromName });
           } else {
             r.send("decline_proposal", { proposerName: fromName });
@@ -161,8 +171,9 @@ export function Game() {
           // For world room, mapId changes via state — just update local mapId to trigger re-render
           setMapId(m.mapId);
         });
-        r.onLeave(() => { if (currentRoom === r) { setRoom(null); setReady(false); if (!hasShownSceneOnceRef.current) setSceneReady(false); } });
+        r.onLeave(() => { if (active && currentRoom === r) { setRoom(null); setReady(false); if (!hasShownSceneOnceRef.current) setSceneReady(false); } });
       } catch (e: any) {
+        if (!active) return;
         const msg = String(e?.message ?? e);
         // distinguish auth failures (token bad/expired) from network failures
         const isAuthErr = /invalid token|missing token|unauthorized/i.test(msg);
@@ -180,9 +191,12 @@ export function Game() {
       }
     }
 
-    connect(mapId);
+    // StrictMode replays setup/cleanup synchronously. Cancel the discarded
+    // setup before it can join and evict the real session for this character.
+    const cancelJoin = deferWorldJoin(() => { void connect(mapId); });
     return () => {
       active = false;
+      cancelJoin();
       currentRoom?.leave();
       setRoom(null);
     };
@@ -216,11 +230,11 @@ export function Game() {
   }, [room]);
 
   if (error) {
-    return <LoadingScreen title="การเชื่อมต่อขัดข้อง" subtitle={error} onLogout={logout} retrying />;
+    return <LoadingScreen title="Connection interrupted" subtitle={error} onLogout={logout} retrying />;
   }
 
   if (!room || !ready) {
-    return <LoadingScreen title={`เข้าสู่ ${MAPS[mapId].name}`} subtitle="กำลังโหลดโลก..." />;
+    return <LoadingScreen title={`Entering ${MAPS[mapId].name}`} subtitle="Loading world..." />;
   }
 
   const isDungeon = mapId === "dungeon";
@@ -230,14 +244,14 @@ export function Game() {
 return (
     <div id="game-canvas" className="w-full h-full relative">
       <a href="#game-canvas" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:bg-cyan-600 focus:text-white focus:rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-300">
-        ข้ามไปเนื้อหาหลัก
+        Skip to main content
       </a>
 {viewMode === "3d" ? (
         <Canvas
           shadows={useShadows ? { type: 1, enabled: true } : false}
           gl={{ antialias: useHighQ, powerPreference: "high-performance" }}
           dpr={useHighQ ? [1, 1.5] : [1, 1]}
-          camera={{ position: [0, 12, 12], fov: 55 }}
+          camera={{ position: [0, 3.2, 6.5], fov: 60 }}
         >
           {isDungeon ? (
             <>
@@ -249,8 +263,9 @@ return (
           ) : (
             <DayNight mapId={mapId} />
           )}
-          <Sentry.ErrorBoundary fallback={<div className="text-white p-4">เกิดข้อผิดพลาด กรุณารีเฟรชหน้า</div>}>
+          <Sentry.ErrorBoundary fallback={<div className="text-white p-4">Something went wrong. Please refresh.</div>}>
             <Scene room={room} onReady={handleSceneReady} />
+            {settings.performanceOverlay&&<FrameProbe key={room.roomId} readout={perfReadout.current}/>}
           </Sentry.ErrorBoundary>
         </Canvas>
       ) : (
@@ -259,8 +274,10 @@ return (
           mapId={mapId}
         />
       )}
+      {settings.performanceOverlay&&viewMode==="3d"&&<DrakPerformance key={room.roomId} room={room} readout={perfReadout.current}/>}
       <HUD room={room} />
-      <MenuBar />
+      <MobileMinimap room={room} mapId={mapId} />
+      <MenuBar room={room} />
       <TouchControls room={room} />
       <DeathOverlay room={room} />
       <BiomeWidgets room={room} />
@@ -289,7 +306,7 @@ return (
       <TutorialFinger room={room} />
       <LevelUpCelebration room={room} />
       <BossSpawnToast room={room} />
-      <ItemHotbar room={room} />
+
       <ScreenJoystick />
       <WaypointControls />
       <QuestTracker room={room} />
@@ -299,14 +316,19 @@ return (
 <WaypointsPanel />
       <MarriageUI room={room} />
       <Chat room={room} />
-      <Inventory room={room} />
-      <Hotbar room={room} />
+      <WorldInventory room={room} />
+      <div className="drak-frame drak-actions" data-no-screen-joy>
+        <DrakContextBar room={room} />
+        <div className="drak-rules" title="Drak rules are not yet implemented">
+          {["Action","Bonus","Reaction","Move"].map(label=><div key={label}>{label}<span>Not implemented</span></div>)}
+        </div>
+      </div>
       <JobPicker room={room} />
       <StatPanel room={room} />
       <NpcDialog room={room} />
       <QuestLog room={room} />
       <StatusBadges room={room} />
-      {/* Minimap is rendered inside HUD's top-right column */}
+      {/* MobileMinimap mounts only for the compact touch layout. */}
       <CastBar room={room} />
       <PartyPanel room={room} />
       <EventFeed room={room} />
@@ -317,7 +339,7 @@ return (
         {showCompanion && <WorldCompanionPanel room={room} />}
       </Suspense>
       {viewMode === "3d" && !sceneReady && (
-        <LoadingScreen title={`เข้าสู่ ${MAPS[mapId].name}`} subtitle={t("loading.preparingScene")} flat />
+        <LoadingScreen title={`Entering ${MAPS[mapId].name}`} subtitle={t("loading.preparingScene")} flat />
       )}
     </div>
   );

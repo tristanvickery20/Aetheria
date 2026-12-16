@@ -15,18 +15,12 @@ export function QuestTracker({ room }: { room: Room<WorldState> }) {
 
   return (
     <div
-      className="absolute z-20 pointer-events-none select-none"
-      style={{ top: "11rem", left: "0.5rem", maxWidth: "min(15rem, 50vw)" }}
+      className="absolute drak-quests z-20 pointer-events-none select-none"
     >
       <div
-        className="px-2.5 py-1.5 rounded-xl"
-        style={{
-          background: "rgba(0, 0, 0, 0.28)",
-          backdropFilter: "blur(6px)",
-          border: "1px solid rgba(125, 211, 252, 0.25)",
-        }}
+        className="drak-frame px-2.5 py-1.5"
       >
-<div className="text-[10px] text-cyan-100/90 font-bold uppercase tracking-widest mb-1 flex items-center gap-1">
+<div className="text-[10px] text-amber-100/90 font-bold uppercase tracking-widest mb-1 flex items-center gap-1">
           📜 {t('quest.tracker')}
         </div>
         <div className="space-y-1.5">
@@ -60,7 +54,7 @@ export function QuestTracker({ room }: { room: Room<WorldState> }) {
                       width: `${pct}%`,
                       background: done
                         ? "linear-gradient(90deg, #34d399, #10b981)"
-                        : "linear-gradient(90deg, #22d3ee, #0ea5e9)",
+                        : "linear-gradient(90deg, #a57945, #614629)",
                     }}
                   />
                 </div>
