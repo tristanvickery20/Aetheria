@@ -85,6 +85,8 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
   await page.screenshot({path:'qa-evidence/'+name+'-unconscious.png'});
  }
  for(let n=0;n<3;n++){
+  // Wait for digestion before approaching a roaming chicken, not after.
+  if(n>0)await page.waitForTimeout(5200);
   await approach(page,id);
   await page.waitForFunction(()=>{const b=document.querySelector('.drak-tame-primary');return b?.getAttribute('aria-label')==='Feed'&&!b.disabled;});
   const before=await receiptCount(page,'feed'),commands=await actionCount(page);
@@ -92,6 +94,7 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
    await button('Feed').evaluate(e=>{const r=e.getBoundingClientRect(),p={pointerId:701,pointerType:'touch',button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2};e.dispatchEvent(new PointerEvent('pointerdown',p));e.dispatchEvent(new PointerEvent('pointercancel',p));e.dispatchEvent(new PointerEvent('pointerup',p));});
    check(await actionCount(page)===commands,name+' cancelled touch sends nothing');
    await page.waitForTimeout(750);
+   await approach(page,id);
   }
   await button('Feed').tap();
   const v=await receipt(page,'feed',before);
