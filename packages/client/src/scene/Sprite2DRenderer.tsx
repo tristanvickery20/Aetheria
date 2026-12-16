@@ -4,6 +4,7 @@ import type { WorldState, MapId } from "@game/shared";
 import { drawCharacter, drawMonster, drawTile, drawName, type Direction } from "./SpriteRenderer";
 import { stringToColor } from "./Sprite2DContext";
 import { useStore } from "../store";
+import { useMobileModeLayout } from "../ui/MobileModePicker";
 
 /** Ground tile colors per biome */
 const BIOME_COLORS: Record<string, [string, number][]> = {
@@ -51,6 +52,7 @@ export function Sprite2DRenderer({ room, mapId }: Sprite2DViewProps) {
   const lastAnimRef = useRef(0);
 
   const sessionId = useStore((s) => s.sessionId);
+  const mobileLayout = useMobileModeLayout();
 
   // Walk animation timer — toggle frame every 150ms
   useEffect(() => {
@@ -207,8 +209,8 @@ export function Sprite2DRenderer({ room, mapId }: Sprite2DViewProps) {
         drawName(ctx, px, py, me.name, true, 1.2);
       }
 
-      // Minimap overlay — bottom-right
-      drawMinimap(ctx, w, h, cameraX, cameraZ, room, sessionId);
+      // Compact mobile already mounts the interactive circular Minimap.
+      if (!mobileLayout) drawMinimap(ctx, w, h, cameraX, cameraZ, room, sessionId);
 
       rafRef.current = requestAnimationFrame(render);
     }
@@ -218,11 +220,12 @@ export function Sprite2DRenderer({ room, mapId }: Sprite2DViewProps) {
       cancelAnimationFrame(rafRef.current);
       room.onStateChange.remove(syncEntities);
     };
-  }, [room, sessionId, mapId, dims]);
+  }, [room, sessionId, mapId, dims, mobileLayout]);
 
   return (
     <div ref={containerRef} className="absolute inset-0 w-full h-full">
       <canvas
+        data-legacy-minimap={mobileLayout?"hidden":"visible"}
         ref={canvasRef}
         className="absolute inset-0 w-full h-full"
         style={{ imageRendering: "pixelated" }}

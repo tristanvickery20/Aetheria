@@ -44,6 +44,9 @@
  #game-canvas .drak-combat-feedback{top:auto;bottom:calc(var(--mh-bottom) + 88px)}
  #game-canvas .drak-movement-block{top:auto;bottom:calc(var(--mh-bottom) + 118px)}
  #game-canvas .drak-combat-feedback span{font-size:9px}
+ /* Nearby boss health is useful, but not the selected-target card. */
+ #game-canvas .drak-boss{top:auto;left:calc(var(--mh-left) + 106px);right:auto;bottom:calc(var(--mh-bottom) + 56px);width:110px;transform:none;padding:2px;box-shadow:none}
+ #game-canvas .drak-boss .panel-title{font-size:9px;line-height:1.1}
  #game-canvas .drak-biome-toast{top:auto!important;bottom:calc(var(--mh-bottom) + 75px)}
  #game-canvas .drak-biome-toast>div{padding:3px 6px;border-width:1px;box-shadow:none}
  #game-canvas .drak-biome-toast>div>div{font-size:10px}

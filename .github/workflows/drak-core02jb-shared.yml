@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         class: [wizard]
-        suite: [hud-viewport-chromium, hud-viewport-webkit, hud-viewport-desktop]
+        suite: [hud-viewport-chromium, hud-viewport-webkit, hud-viewport-desktop, hud-visual-3d-chromium]
     services:
       postgres:
         image: postgres:16-alpine

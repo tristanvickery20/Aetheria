@@ -104,19 +104,30 @@ async function run(engine,name,w,h,touch,notch){
  const tamingCase=name.startsWith('taming-')?name.split('-')[1]:null;
  const craftingCase=name.startsWith('crafting-');
  if(explorationCase)await seedExploration(a,explorationCase);
- if(constructionCase||(touch&&name.startsWith('hud-viewport-')))await seedConstruction(a);
+ if(constructionCase||(touch&&(name.startsWith('hud-viewport-')||name.startsWith('hud-visual-3d-'))))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
- await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
+ await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')});
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(name.startsWith('hud-visual-3d-')){
+  await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});
+  await page.locator('canvas[data-engine]').waitFor({timeout:60000});await page.waitForTimeout(3000);
+  check(await page.evaluate(()=>window.qaStore.getState().viewMode==='3d'&&!!document.querySelector('canvas[data-engine]')),name+' actual Three.js world canvas');
+  const launcher=page.getByRole('button',{name:'Change mode',exact:true});const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
+  const choose=async mode=>{await launcher.tap({timeout:30000});await dialog.getByRole('button',{name:mode,exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});};
+  const select=async kind=>{await page.evaluate(kind=>{const s=window.qaStore.getState(),room=s.room,me=room.state.players.get(room.sessionId);const m=[...room.state.monsters.values()].filter(m=>!m.dead&&(kind==='resource'?m.id.startsWith('rn1:'):m.kind===kind)).sort((a,b)=>Math.hypot(a.pos.x-me.pos.x,a.pos.z-me.pos.z)-Math.hypot(b.pos.x-me.pos.x,b.pos.z-me.pos.z))[0];if(!m)throw Error('No live '+kind+' target');s.setTarget(m.id);},kind);await page.locator('.drak-target').waitFor();if(kind==='wolf')await page.locator('.drak-target [data-gothic-meter="torpor"]').waitFor();await page.waitForTimeout(350);};
+  const capture=async mode=>{await page.waitForTimeout(300);const m=await measure(page);check(m.slots.filter(x=>x.full).length===4&&m.boxes['.drak-target']&&!overlap(m.boxes['.drak-target'],m.boxes['.drak-player'])&&!overlap(m.boxes['.drak-target'],m.boxes['.drak-rail']),name+' '+mode+' four slots and target clear');await page.screenshot({path:'qa-evidence/'+name+'-'+mode+'.png',timeout:30000});};
+  await select('resource');await capture('exploration');await choose('Combat');await select('wolf');await capture('combat');await choose('Taming');await page.locator('.drak-tame-primary').waitFor();await capture('taming');await choose('Construction');await select('resource');await page.locator('.drak-construction-slot[data-item="timber_foundation_kit"]').tap();await page.locator('.drak-build-arc').waitFor();await capture('construction');await page.getByRole('button',{name:'Cancel',exact:true}).tap();check(errors.length===0,name+' no uncaught 3D exceptions',{errors});return;
+ }
  if(name.startsWith('hud-viewport-')){
   if(!touch){
    const m=await measure(page);
    check(!m.mobile&&m.slots.filter(x=>x.full).length===12,name+' desktop twelve visible assignments');
    check(await page.locator('.drak-mobile-mode-launcher,.drak-mobile-minimap').count()===0,name+' desktop mobile controls absent');
    check(await page.locator('.drak-utility-toggle').count()===1,name+' desktop Tools preserved');
+   if(process.env.QA_SHARED_HUD==='1')check(await page.locator('canvas[data-legacy-minimap="visible"]').count()===1,name+' desktop 2D legacy minimap retained');
    await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();
    await page.getByRole('button',{name:'Auto',exact:true}).click();
    if(process.env.QA_SHARED_HUD==='1'){check(await page.locator('.drak-compass').isVisible(),name+' desktop compass preserved');check(await page.getByRole('button',{name:'Short rest',exact:true}).isVisible(),name+' desktop short rest preserved');check(await page.getByRole('button',{name:'Long rest',exact:true}).isVisible(),name+' desktop long rest preserved');}
@@ -139,6 +150,7 @@ async function run(engine,name,w,h,touch,notch){
    check(await page.locator('.drak-utility-toggle,.drak-utility').count()===0,label+' no standalone Tools');
    check(await page.getByRole('button',{name:'Switch (B)',exact:true}).count()===0,label+' no desktop switch');
    check(await launcher.getAttribute('data-mode')==='exploration',label+' confirmed mode preserved across resize');
+   if(process.env.QA_SHARED_HUD==='1')check(await page.locator('canvas[data-legacy-minimap="hidden"]').count()===1,label+' duplicate 2D map drawing disabled');
    if(process.env.QA_SHARED_HUD==='1'){check(!await page.locator('.drak-compass').isVisible()&&!await page.locator('.drak-player .drak-build-toggle').isVisible()&&!await page.locator('.drak-quests').isVisible(),label+' redundant HUD hidden');check(await page.locator('.drak-actions .drak-mode-switch').count()===0,label+' rest row removed');check(await page.locator('.drak-survival-meter').count()===3,label+' live survival meters retained');}
    for(const selector of ['.drak-mobile-minimap','.drak-menu-launcher','.drak-inventory-launcher','.drak-joystick','.drak-attack']){
     const b=m.boxes[selector];check(b&&b.w>=44&&b.h>=44&&b.x>=notch[0]-.5&&b.right<=w-notch[1]+.5&&b.bottom<=height-notch[2]+.5,label+' visible safe '+selector,{b});
@@ -351,7 +363,8 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}
+if(suite.startsWith('hud-visual-3d-'))await run(chromium,suite,844,390,true,[47,47,21]);
+else if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}
 else if(suite.startsWith('crafting-')){const engine=suite.includes('webkit')?webkit:chromium;if(suite==='crafting-desktop')await run(engine,suite,1440,900,false,[0,0,0]);else{const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('taming-')){const engine=suite.endsWith('webkit')?webkit:chromium;const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 else if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(let i=group*2;i<group*2+2;i++){const spec=process.env.QA_CONSTRUCTION_CASES;const focus=spec?Object.fromEntries(spec.split(',').map(s=>s.split(':')))[i]:'full';if(!focus)continue;process.env.QA_CONSTRUCTION_FOCUS=focus;const [w,h,l,r,b]=layouts[i];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}}
