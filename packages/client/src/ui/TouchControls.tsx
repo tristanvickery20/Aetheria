@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Room } from "colyseus.js";
-import { joystickVector, MONSTERS, MAPS, biomeAt, type Player, type WorldState, type MapId } from "@game/shared";
+import { joystickVector, MONSTERS, MAPS, NPCS, biomeAt, drakResourceNode, type Player, type WorldState, type MapId } from "@game/shared";
+import {gatherAvailability,nearestOwnedDrop,potionQuantity} from "./drakMobileExploration";
 import { useStore } from "../store";
 import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
@@ -248,6 +249,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const targetId=useStore(s=>s.targetMonsterId);
   const mobile=useMobileModeLayout();
   const inventoryOpen=useStore(s=>s.inventoryOpen);
+  const gear=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.drakGear);
   const [,setTick]=useState(0);
   const [attackReadyAt,setAttackReadyAt]=useState(0);
   useEffect(()=>{setAttackReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{if(v?.kind==="attack"&&Number.isFinite(v.remainingMs))setAttackReadyAt(Date.now()+Math.max(0,v.remainingMs));});},[room]);
@@ -255,19 +257,68 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const me=room.state.players.get(room.sessionId);
   const target=targetId?room.state.monsters.get(targetId):undefined;
   const attackRemaining=Math.max(0,attackReadyAt-Date.now());
-  const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead);
+  const node=mobile&&me?.drakRulesLevel&&target?drakResourceNode(room.state.mapId,target.id):null;
+  const gather=node&&target&&me?gatherAvailability(node,target,me,gear,inventoryOpen):null;
+  const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead||!!gather&&!gather.available);
   function sendAttack(){
     if(!room.state.players.get(room.sessionId))return;
     const tid=useStore.getState().targetMonsterId;
+    if(mobile&&gather){
+      const live=tid?room.state.monsters.get(tid):undefined,p=room.state.players.get(room.sessionId),s=useStore.getState();
+      const n=live?drakResourceNode(room.state.mapId,live.id):null;
+      if(!n||!live||!p||tid!==targetId||!gatherAvailability(n,live,p,s.characters?.find(c=>c.id===s.characterId)?.drakGear,s.inventoryOpen).available)return;
+    }
     if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
   }
   return <>
     {!mobile&&<UtilityActions room={room}/>}
     <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
-      <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary mobilePress={mobile} disabled={attackUnavailable} onClick={sendAttack}/>
-      {mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
+      <ActionBtn label={gather?"⛏":"⚔"} name={gather?"Gather":t('touch.attack')} hint={gather?gather.reason:t('touch.attackHint')} size="lg" primary mobilePress={mobile} disabled={attackUnavailable} onClick={sendAttack}/>
+      {gather?<span className="drak-gather-label" role="status">{gather.available?"Gather":gather.short}</span>:mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
     </div>
   </>;
+}
+
+
+/** One authoritative dispatch path shared by the existing Menu/desktop Tools
+ * and contextual exploration controls. Inventory indices are resolved at tap. */
+function sendWorldUtility(room:Room<WorldState>,action:"pickup"|"potion",expectedDrop?:string){
+ const me=room.state.players.get(room.sessionId);if(!me)return;
+ if(action==="pickup"){
+  const drop=nearestOwnedDrop(room.state.drops.values(),me.pos,room.sessionId);
+  if(drop&&(!expectedDrop||expectedDrop===drop.id))room.send("pickup",{dropId:drop.id});
+ }else{
+  const i=Array.from(me.inventory).findIndex(s=>s.itemId==="hp_potion");
+  if(i>=0)room.send("useItem",{invIndex:i});
+ }
+}
+function nearbyNpc(room:Room<WorldState>,me:Player){
+ return NPCS.filter(n=>n.mapId===room.state.mapId&&Math.hypot(n.x-me.pos.x,n.z-me.pos.z)<=3.5)
+  .sort((a,b)=>Math.hypot(a.x-me.pos.x,a.z-me.pos.z)-Math.hypot(b.x-me.pos.x,b.z-me.pos.z))[0];
+}
+/** Rendered only from the confirmed Exploration projection. No menu or new mode. */
+export function MobileExplorationActions({room,blocked}:{room:Room<WorldState>;blocked:boolean}){
+ const npcOpen=useStore(s=>!!s.activeNpcId);
+ const me=room.state.players.get(room.sessionId);
+ const drop=me?nearestOwnedDrop(room.state.drops.values(),me.pos,room.sessionId):undefined;
+ const npc=me&&!drop?nearbyNpc(room,me):undefined;
+ const qty=me?potionQuantity(me.inventory):0;
+ const unavailable=blocked||npcOpen||!me||me.dead||!!me.drakRestKind;
+ const interact=()=>{
+  const current=room.state.players.get(room.sessionId),s=useStore.getState();
+  if(unavailable||!current||current.dead||current.drakRestKind||s.inventoryOpen||s.activeNpcId)return;
+  if(drop){sendWorldUtility(room,"pickup",drop.id);return;}
+  if(npc&&nearbyNpc(room,current)?.id===npc.id)useStore.setState({activeNpcId:npc.id});
+ };
+ const potion=()=>{
+  const current=room.state.players.get(room.sessionId),s=useStore.getState();
+  if(unavailable||!current||current.dead||current.drakRestKind||s.inventoryOpen||s.activeNpcId||current.hp>=current.maxHp||!potionQuantity(current.inventory))return;
+  sendWorldUtility(room,"potion");
+ };
+ return <div className="drak-exploration-arc" role="group" aria-label="Exploration actions" data-no-screen-joy>
+  <div className="drak-explore-action"><ActionBtn label={drop?"✋":npc?"💬":"✋"} name={drop?"Pickup":npc?"Talk":"Interact"} hint={drop?"Pick up nearby loot":npc?"Talk to "+npc.name:"No nearby loot or person"} size="sm" mobilePress disabled={unavailable||(!drop&&!npc)} onClick={interact}/></div>
+  <div className="drak-explore-action"><ActionBtn label="🧪" name={"Potion · "+qty} hint={qty===0?"No healing potions":me&&me.hp>=me.maxHp?"Health full":"Drink healing potion"} size="sm" mobilePress disabled={unavailable||qty===0||!me||me.hp>=me.maxHp} onClick={potion}/></div>
+ </div>;
 }
 
 /** Same utility actions and eligibility in desktop Tools or existing mobile Menu. */
@@ -304,27 +355,8 @@ export function UtilityActions({room,mobileMenu=false,onAction}:{room:Room<World
     }
   }
 
-  function send(action: "pickup" | "potion") {
-    const me: Player | undefined = room.state.players.get(sessionId);
-    if (!me) return;
-    if (action === "pickup") {
-      let nearestId: string | null = null;
-      let nearestD = Infinity;
-      for (const [, g] of room.state.drops) {
-        if(g.drakOwnerSid&&g.drakOwnerSid!==sessionId)continue;
-        const d = Math.hypot(g.pos.x - me.pos.x, g.pos.z - me.pos.z);
-        if (d < nearestD && d < 2.5) { nearestD = d; nearestId = g.id; }
-      }
-      if (nearestId) room.send("pickup", { dropId: nearestId });
-    } else if (action === "potion") {
-      for (let i = 0; i < me.inventory.length; i++) {
-        if (me.inventory[i].itemId === "hp_potion") {
-          room.send("useItem", { invIndex: i });
-          break;
-        }
-      }
-    }
-  }
+  function send(action: "pickup" | "potion") {sendWorldUtility(room,action);}
+
 
 
   const wrap=(run:()=>void)=>()=>{run();if(mobileMenu)onAction?.();};
