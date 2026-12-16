@@ -288,7 +288,7 @@ function sendWorldUtility(room:Room<WorldState>,action:"pickup"|"potion",expecte
   const drop=nearestOwnedDrop(room.state.drops.values(),me.pos,room.sessionId);
   if(drop&&(!expectedDrop||expectedDrop===drop.id))room.send("pickup",{dropId:drop.id});
  }else{
-  const i=me.inventory.findIndex(s=>s.itemId==="hp_potion");
+  const i=Array.from(me.inventory).findIndex(s=>s.itemId==="hp_potion");
   if(i>=0)room.send("useItem",{invIndex:i});
  }
 }
