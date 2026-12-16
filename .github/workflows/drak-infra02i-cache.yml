@@ -1,0 +1,73 @@
+name: Corrected staging origin and browser cache check
+on:
+  push:
+    branches: [drak/infra-02i-staging-config]
+    paths: [.github/workflows/drak-infra02i-cache.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser_cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1
+          for f in /etc/apt/sources.list.d/*; do
+            [ -f "$f" ] || continue
+            if grep -q 'packages.microsoft.com/ubuntu/24.04/prod' "$f" && ! grep -Eq 'archive.ubuntu.com|security.ubuntu.com|azure.archive.ubuntu.com' "$f"; then
+              sudo mv "$f" "$f.infra02i-disabled"
+            fi
+          done
+          "$RUNNER_TEMP/qa-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Compare public HTTPS origin and clean browser cache
+        run: |
+          cd "$RUNNER_TEMP/qa-browser"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {chromium} from 'playwright';
+          const origin='https://drak-infra03-stage-m4cf.onrender.com';
+          const sha=b=>createHash('sha256').update(b).digest('hex');
+          const get=async p=>{
+            const r=await fetch(origin+p,{headers:{'cache-control':'no-cache'},signal:AbortSignal.timeout(90000)});
+            assert.equal(r.status,200);
+            return {bytes:Buffer.from(await r.arrayBuffer()),cache:r.headers.get('cache-control'),etag:r.headers.get('etag')};
+          };
+          const root=await get('/');
+          const paths=[...new Set([...root.bytes.toString().matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g)].map(m=>m[1]))];
+          assert.ok(paths.some(x=>x.endsWith('.js'))&&paths.some(x=>x.endsWith('.css')));
+          const sw=await get('/sw.js');
+          const expected=new Map();
+          for(const path of paths){const a=await get(path);expected.set(path,sha(a.bytes));assert.ok(sw.bytes.toString().includes(path.slice(1)));console.log(JSON.stringify({publicAsset:path,sha256:sha(a.bytes),cache:a.cache,etag:a.etag}));}
+          console.log(JSON.stringify({publicSW:sha(sw.bytes),index:sha(root.bytes),cache:sw.cache}));
+          const browser=await chromium.launch({headless:true});
+          try{
+            const context=await browser.newContext({serviceWorkers:'allow'});
+            const page=await context.newPage();
+            await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:90000});
+            await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+            await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:60000});
+            const state=async()=>page.evaluate(async paths=>{
+              const reg=await navigator.serviceWorker.ready;
+              const urls=(await Promise.all((await caches.keys()).map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url)))).flat();
+              const assets={};
+              for(const p of paths){const r=await fetch(p);if(!r.ok)throw Error('asset failed');const b=await crypto.subtle.digest('SHA-256',await r.arrayBuffer());assets[p]=Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');}
+              return {controller:navigator.serviceWorker.controller?.scriptURL,active:reg.active?.state,assets,cached:paths.every(p=>urls.some(u=>new URL(u).pathname===p))};
+            },paths);
+            const first=await state();
+            assert.equal(first.controller,origin+'/sw.js');assert.equal(first.active,'activated');assert.ok(first.cached);
+            for(const [p,h] of expected)assert.equal(first.assets[p],h);
+            await page.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update();});
+            await page.reload({waitUntil:'domcontentloaded',timeout:90000});
+            await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:60000});
+            const second=await state();
+            assert.deepEqual(second.assets,first.assets);assert.ok(second.cached);
+            console.log(JSON.stringify({browserCache:'PASS',freshContext:true,activeWorker:first.active,controlledReload:true,assetsMatchPublicOrigin:true,cacheEntriesPresent:true}));
+            await context.close();
+          }finally{await browser.close();}
+          NODE
