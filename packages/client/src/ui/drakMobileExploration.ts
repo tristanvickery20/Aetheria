@@ -26,7 +26,7 @@ export function explorationSlotState(id:DrakItemId|null,gear:GearStateV1,ctx:Con
  else if(action.kind==="place"&&ctx.combat){status="blocked";short="Combat";available=false;}
  return {total,status,short,available,label:(item?.name??"Empty assignment")+" · "+short+(item?" · Quantity "+total:"")};
 }
-export function gatherAvailability(node:DrakResourceLocation,target:{dead:boolean;hp:number;resourceRevision:number},me:{pos:Pos;dead:boolean;hp:number;drakRestKind:string;mounted:boolean;flying:boolean},gear:GearStateV1|undefined,inventoryOpen:boolean){
+export function gatherAvailability(node:DrakResourceLocation,target:{dead:boolean;hp:number;resourceRevision:number},me:{pos:Pos;dead:boolean;hp:number;drakRestKind:string;mounted:boolean;flying:boolean},gear:GearStateV1|null|undefined,inventoryOpen:boolean){
  let reason="Gather selected resource",short="Gather";
  if(me.dead||me.hp<=0||me.drakRestKind||me.mounted||me.flying||inventoryOpen){reason="Gathering unavailable";short="Wait";}
  else if(target.dead||target.hp<=0){reason="Resource depleted";short="Depleted";}
