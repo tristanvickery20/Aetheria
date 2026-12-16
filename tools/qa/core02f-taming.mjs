@@ -9,7 +9,7 @@ export async function seedTaming(a,kind){
  try{
   const row=await db.character.findUniqueOrThrow({where:{id:a.character.id}});
   const gear=JSON.parse(row.drakGearJson);
-  gear.bag.berry=5;gear.bag.wolf_meat=5;
+  gear.bag.berry=5;if(process.env.QA_SUITE?.includes('empty'))delete gear.bag.wolf_meat;else gear.bag.wolf_meat=5;
   const fighterWolf=kind==='wolf'&&a.character.job==='fighter';
   if(fighterWolf){gear.grip='one';gear.preferredWeapon='warhammer';gear.slots={...gear.slots,main_hand:'warhammer',off_hand:'shield',chest:'plate'};}
   await db.character.update({where:{id:row.id},data:{posX:1,posZ:0,hp:row.maxHp,drakGearJson:JSON.stringify(gear),...(fighterWolf?{exp:2700}:{})}});
@@ -44,14 +44,17 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
  const tip=page.locator('.drak-tutorial-tip');if(await tip.isVisible()){await tip.locator('button').first().tap();await tip.waitFor({state:'hidden'});}
  await page.waitForFunction(kind=>[...window.qaStore.getState().room.state.monsters.values()].some(m=>m.kind===kind&&!m.dead&&Math.hypot(m.pos.x,m.pos.z)<12),kind);
  const id=await page.evaluate(kind=>[...window.qaStore.getState().room.state.monsters.values()].find(m=>m.kind===kind&&!m.dead&&Math.hypot(m.pos.x,m.pos.z)<12).id,kind);
- const initial=await saved(a),food=kind==='wolf'?'wolf_meat':'berry';
+ const initial=await saved(a),food=kind==='wolf'?'wolf_meat':'berry',empty=process.env.QA_SUITE?.includes('empty');
+ const panel=page.getByRole('dialog',{name:'Creature taming'}),panelFeed=panel.getByRole('button',{name:'Feed selected creature'}),panelClose=panel.getByRole('button',{name:'Close taming'});
+ const feedButton=kind==='wolf'?panelFeed:page.getByRole('group',{name:'Taming actions'}).getByRole('button',{name:'Feed',exact:true});
  const group=page.getByRole('group',{name:'Taming actions'}),status=group.locator('.drak-tame-status'),button=label=>group.getByRole('button',{name:label,exact:true});
  check(await group.count()===0,name+' no contextual actions outside confirmed mode');
  await mode(page,'Taming');await group.waitFor();
  check(await button('Feed').isDisabled(),name+' no target means no action');
  check(await actionCount(page)===0,name+' mode transition sends nothing');
  await select(page,id);await page.waitForFunction(kind=>document.querySelector('.drak-tame-status')?.getAttribute('data-creature')=== (kind==='wolf'?'Wolf':'Chicken'),kind);
- check(await status.getAttribute('data-food')==='5',name+' actual suitable food quantity');
+ check(await status.getAttribute('data-food')===(empty?'0':'5'),name+' actual suitable food quantity');
+ check(await panel.count()===0,name+' awake or passive target does not auto-open knockout interface');
  check((await status.innerText()).includes(kind==='wolf'?'Raw wolf meat':'Berries'),name+' correct food requirement');
  const boxes=await page.evaluate(()=>['.drak-tame-button','.drak-mobile-mode-launcher','.drak-actions .drak-slot-row','.drak-joystick','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>{const r=e.getBoundingClientRect();return {s,x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})));
  const buttons=boxes.filter(x=>x.s==='.drak-tame-button');check(buttons.length===2,name+' two compact action targets');
@@ -81,41 +84,69 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
    await page.waitForTimeout(1400);
   }
   await page.waitForFunction(()=>document.querySelector('.drak-tame-status')?.getAttribute('data-unconscious')==='true');
-  check(await status.getByLabel('Torpor',{exact:true}).count()===1&&await status.getByLabel('Taming progress',{exact:true}).count()===1,name+' unconscious and torpor indicators');
+  await panel.waitFor();
+  check(await panel.evaluate(e=>e.matches(':modal')),name+' unconscious selection automatically opens native modal');
+  const left=panel.getByRole('region',{name:'Player inventory'}),right=panel.getByRole('region',{name:'Selected creature'});
+  const bounds=await panel.evaluate(e=>{const box=s=>{const r=e.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height}};return {left:box('.dt-bag'),right:box('.dt-creature'),close:box('.dt-nav button'),feed:box('.dt-feed'),dialog:{x:e.getBoundingClientRect().x,right:e.getBoundingClientRect().right,bottom:e.getBoundingClientRect().bottom}};});
+  check(bounds.left.right<=bounds.right.x&&Math.abs(bounds.left.y-bounds.right.y)<2,name+' actual side-by-side inventory and creature panes',bounds);
+  check(bounds.dialog.x>=notch[0]&&bounds.dialog.right<=w-notch[1]+.5&&bounds.dialog.bottom<=h-notch[2]+.5,name+' dialog inside safe area',bounds);
+  for(const b of [bounds.close,bounds.feed])check(b.w>=44&&b.h>=44&&b.bottom<=h-notch[2]+.5,name+' reachable 44px close/feed',b);
+  check(await right.getByLabel('Creature health',{exact:true}).getAttribute('value')===String(hp),name+' projected health matches live wolf');
+  check(await right.getByLabel('Creature torpor',{exact:true}).count()===1&&await right.getByLabel('Creature taming progress',{exact:true}).count()===1,name+' unconscious and torpor indicators');
+  check(await left.locator('[data-item="berry"]').count()===1,name+' genuine player bag shown');
+  check(await right.locator('[data-food-count]').innerText()===(empty?'0':'5'),name+' actual available required food');
+  check(await panel.locator('.dt-bag .di-items').count()===1&&await right.locator('.di-items').count()===0,name+' no fake creature storage');
+  const beforeClose=await actionCount(page),gearBeforeClose=await saved(a);
+  await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  check(await page.evaluate(()=>window.qaStore.getState().targetMonsterId===null),name+' Escape clears target');
+  check(await actionCount(page)===beforeClose&&JSON.stringify(await saved(a))===JSON.stringify(gearBeforeClose),name+' close consumes nothing');
+  await select(page,id);await panel.waitFor();
+  check(await panel.isVisible(),name+' selecting unconscious wolf again reopens panel');
+  if(empty){
+   check(await panelFeed.isDisabled()&&await right.getByText('Suitable food missing',{exact:true}).isVisible(),name+' missing food clearly disables feeding');
+   await panelClose.tap();await panel.waitFor({state:'hidden'});check(await actionCount(page)===beforeClose&&JSON.stringify(await saved(a))===JSON.stringify(gearBeforeClose),name+' empty food close spends nothing');
+   await mode(page,'Exploration');return;
+  }
+  await left.locator('[data-item="berry"]').tap();check(await panelFeed.isDisabled()&&await right.getByText('Select the required food',{exact:true}).isVisible(),name+' wrong item cannot feed');
+  await left.locator('[data-item="wolf_meat"]').tap();
+  await page.waitForFunction(()=>!document.querySelector('.dt-feed')?.disabled);
+  check(await actionCount(page)===beforeClose,name+' bag selection never feeds or equips');
   await page.screenshot({path:'qa-evidence/'+name+'-unconscious.png'});
  }
  for(let n=0;n<3;n++){
   // Wait for digestion before approaching a roaming chicken, not after.
   if(n>0)await page.waitForTimeout(5200);
   await approach(page,id);
-  await page.waitForFunction(()=>{const b=document.querySelector('.drak-tame-primary');return b?.getAttribute('aria-label')==='Feed'&&!b.disabled;});
+  await page.waitForFunction(kind=>{const b=document.querySelector(kind==='wolf'?'.dt-feed':'.drak-tame-primary');return b&&!b.disabled;},kind);
   const before=await receiptCount(page,'feed'),commands=await actionCount(page);
   if(n===0){
-   await button('Feed').evaluate(e=>{const r=e.getBoundingClientRect(),p={pointerId:701,pointerType:'touch',button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2};e.dispatchEvent(new PointerEvent('pointerdown',p));e.dispatchEvent(new PointerEvent('pointercancel',p));e.dispatchEvent(new PointerEvent('pointerup',p));});
+   await feedButton.evaluate(e=>{const r=e.getBoundingClientRect(),p={pointerId:701,pointerType:'touch',button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2};e.dispatchEvent(new PointerEvent('pointerdown',p));e.dispatchEvent(new PointerEvent('pointercancel',p));e.dispatchEvent(new PointerEvent('pointerup',p));});
    check(await actionCount(page)===commands,name+' cancelled touch sends nothing');
    await page.waitForTimeout(750);
    await approach(page,id);
   }
-  await button('Feed').tap();
+  await feedButton.tap();
   const v=await receipt(page,'feed',before);
   assert.ok(v.ok,JSON.stringify(v));check(await actionCount(page)===commands+1,name+' explicit feed dispatches once');
   await page.waitForFunction(({food,qty,rev})=>{const s=window.qaStore.getState(),gear=s.characters.find(c=>c.id===s.characterId).drakGear;return gear.bag[food]===qty&&gear.revision===rev;},{food,qty:4-n,rev:initial.revision+n+1});
   const gear=await saved(a);check(gear.bag[food]===4-n&&gear.revision===initial.revision+n+1,name+' one saved food consumed per accepted feed');
   if(n<2){
    check(!v.petId&&v.progress>0&&v.progress<1,name+' authoritative partial progress');
-   await page.waitForFunction(()=>Number(document.querySelector('.drak-tame-status')?.getAttribute('data-progress'))>0);
-   check(await button('Feed').isDisabled(),name+' digestion prevents replay');
+   await page.waitForFunction(kind=>kind==='wolf'?Number(document.querySelector('.dt-creature progress[aria-label="Creature taming progress"]')?.getAttribute('value'))>0:Number(document.querySelector('.drak-tame-status')?.getAttribute('data-progress'))>0,kind);
+   check(await feedButton.isDisabled(),name+' digestion prevents replay');
+   if(kind==='wolf'){check(await panel.getByText('Digesting food',{exact:true}).isVisible(),name+' visible digestion feedback');check(await panel.locator('[data-food-count]').innerText()===String(4-n),name+' current food quantity after receipt');}
   }else{
    check(!!v.petId&&v.progress===1,name+' ownership receipt');
-   await page.waitForFunction(pet=>{const s=window.qaStore.getState();return JSON.parse(s.room.state.players.get(s.room.sessionId).petsJson).some(p=>p.id===pet)&&!!document.querySelector('.drak-tame-status [data-owned="true"]');},v.petId);
-   check(await status.getByText('Ownership saved',{exact:false}).isVisible(),name+' successful ownership feedback');
+   await page.waitForFunction(pet=>{const s=window.qaStore.getState();return JSON.parse(s.room.state.players.get(s.room.sessionId).petsJson).some(p=>p.id===pet)&&!!document.querySelector('.dt-feedback[data-owned="true"],.drak-tame-status [data-owned="true"]');},v.petId);
+   check(await (kind==='wolf'?panel:status).getByText('Ownership saved',{exact:false}).isVisible(),name+' successful ownership feedback');
+   if(kind==='wolf')check(await panelFeed.isDisabled()&&await panel.getByLabel('Creature taming progress',{exact:true}).getAttribute('value')==='100',name+' completed creature remains read-only until close');
    await page.waitForFunction(id=>!window.qaStore.getState().room.state.monsters.has(id),id);
    const {PrismaClient}=requireServer('@prisma/client'),db=new PrismaClient();
    try{const row=await db.character.findUniqueOrThrow({where:{id:a.character.id}});check(JSON.parse(row.petsJson).some(p=>p.id===v.petId&&p.kind===kind),name+' actual persisted pet roster');}finally{await db.$disconnect();}
    await page.screenshot({path:'qa-evidence/'+name+'-owned.png'});
   }
  }
- const count=await actionCount(page);await mode(page,'Exploration');
+ const count=await actionCount(page);if(kind==='wolf'){await panelClose.tap();await panel.waitFor({state:'hidden'});check(await actionCount(page)===count,name+' completion close sends nothing');}await mode(page,'Exploration');
  check(await group.count()===0&&await page.locator('.drak-attack .drak-primary').isVisible(),name+' exiting restores prior primary');
  check(await actionCount(page)===count,name+' mode exit does not send another action');
 }
