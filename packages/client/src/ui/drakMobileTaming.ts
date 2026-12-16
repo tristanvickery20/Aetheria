@@ -25,3 +25,9 @@ export function tameFailure(reason:string){
  const labels:Record<string,string>={busy:"Creature or character busy",digesting:"Wait for digestion",food:"Suitable food missing",awake:"Wolf woke up",full:"Pet roster full",range:"Move closer",stale:"Inventory changed; try again",consumed:"Creature already tamed",conflict:"Inventory changed; try again",draw_weapon:"Weapon drawing; try again",melee_required:"Equip a melee weapon",line_of_sight:"Find a clear line of sight",action_recovering:"Strike recovering",stunned:"Cannot act while stunned"};
  return labels[reason]??"Taming action unavailable";
 }
+
+/** Open the inspection even if food is absent or a receipt is pending. Range
+ * and actor eligibility only govern opening; the server governs every feed. */
+export function canOpenTamingPanel(actor:Actor|undefined,target:Target|undefined,gear:GearStateV1|undefined|null,map:string,blocked:boolean){
+ return !!(actor&&target&&gear&&!blocked&&map==="field"&&actor.drakRulesLevel&&["fighter","wizard"].includes(actor.job)&&!actor.dead&&actor.hp>0&&!actor.drakRestKind&&!actor.mounted&&!actor.flying&&!actor.drakInCombat&&target.kind==="wolf"&&target.drakSubdued&&!target.dead&&target.hp>0&&Math.hypot(actor.pos.x-target.pos.x,actor.pos.z-target.pos.z)<=DRAK_TAME_REACH);
+}

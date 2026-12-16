@@ -196,6 +196,7 @@ function VirtualJoystick() {
     base.addEventListener("pointerup",up);
     base.addEventListener("pointercancel",up);
     base.addEventListener("lostpointercapture",up);
+    window.addEventListener("drak-taming-open",end);
     window.addEventListener("blur",end);
     return ()=>{
       base.removeEventListener("touchstart",touchStart);
@@ -210,6 +211,7 @@ function VirtualJoystick() {
       base.removeEventListener("pointerup",up);
       base.removeEventListener("pointercancel",up);
       base.removeEventListener("lostpointercapture",up);
+      window.removeEventListener("drak-taming-open",end);
       window.removeEventListener("blur",end);
       end();
     };

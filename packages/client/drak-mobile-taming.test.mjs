@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {tameInteraction,tameFailure} from "./src/ui/drakMobileTaming.ts";
+import {tameInteraction,tameFailure,canOpenTamingPanel} from "./src/ui/drakMobileTaming.ts";
 const actor={job:"fighter",drakRulesLevel:1,dead:false,hp:12,drakRestKind:"",drakInCombat:false,mounted:false,flying:false,pos:{x:0,z:0}};
 const wolf={id:"wolf-1",kind:"wolf",dead:false,hp:11,pos:{x:1,z:0},drakSubdued:false,drakTorpor:45,drakTameProgress:0};
 const gear={version:1,revision:3,bag:{berry:2,wolf_meat:3},slots:{main_hand:"longsword"},grip:"one"};
@@ -30,4 +30,13 @@ test("blocked, dead, mounted, waiting and missing target suppress commands",()=>
  assert.equal(view({...actor,mounted:true}).available,false);
  assert.equal(view(actor,{...wolf,dead:true}).targetId,null);
  assert.equal(tameFailure("stale"),"Inventory changed; try again");
+});
+
+test("only a nearby eligible unconscious wolf opens the interaction, even without food",()=>{
+ const asleep={...wolf,drakSubdued:true};
+ const open=(a=actor,t=asleep,g=gear,map="field",blocked=false)=>canOpenTamingPanel(a,t,g,map,blocked);
+ assert.equal(open(),true);assert.equal(open({...actor,job:"wizard"}),true);assert.equal(open(actor,asleep,{...gear,bag:{}}),true);
+ assert.equal(open(actor,wolf),false);assert.equal(open(actor,{...asleep,kind:"chicken"}),false);
+ assert.equal(open(actor,{...asleep,pos:{x:3,z:0}}),false);assert.equal(open(actor,{...asleep,dead:true}),false);
+ assert.equal(open({...actor,drakInCombat:true}),false);assert.equal(open(actor,asleep,gear,"dungeon"),false);assert.equal(open(actor,asleep,gear,"field",true),false);
 });
