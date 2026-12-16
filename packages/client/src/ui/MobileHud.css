@@ -76,6 +76,22 @@
  #game-canvas .drak-explore-slot[data-slot-state="equipped"]{opacity:1}
  #game-canvas .drak-explore-slot[data-slot-state="equipped"]::before{border-color:#b8c995;background:radial-gradient(ellipse at 50% 35%,#3d4932,#17251b 70%,#090e0a)}
  #game-canvas .drak-explore-slot[data-slot-state="equipped"] .drak-explore-state{color:#c3d9a8}
+ /* CORE-02E: same exclusive right lane; main confirmation replaces attack only while preview is active. */
+ #game-canvas:has(.drak-build-arc) .drak-attack{visibility:hidden;pointer-events:none}
+ #game-canvas .drak-build-arc{position:absolute;right:var(--mh-right);bottom:var(--mh-bottom);width:140px;height:140px;z-index:27;pointer-events:none}
+ #game-canvas .drak-build-button{position:absolute;display:grid;align-content:center;justify-items:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;gap:0;padding:0;border:1px solid #a38965;border-radius:50%;background:radial-gradient(circle at 35% 25%,#544033,#181210 72%);color:#f1dfb9;font:20px/1 Georgia,serif;pointer-events:auto;touch-action:none}
+ #game-canvas .drak-build-button small{font:9px/1 Georgia,serif;max-width:42px;text-align:center;pointer-events:none}
+ #game-canvas .drak-build-button:disabled{opacity:.45}
+ #game-canvas .drak-build-button[aria-pressed=true]{border:2px solid #c7d8a3}
+ #game-canvas .drak-build-button:nth-child(1){right:76px;bottom:0}
+ #game-canvas .drak-build-button:nth-child(2){right:96px;bottom:48px}
+ #game-canvas .drak-build-button:nth-child(3){right:96px;bottom:96px}
+ #game-canvas .drak-build-button:nth-child(4){right:48px;bottom:96px}
+ #game-canvas .drak-build-button:nth-child(5){right:0;bottom:76px}
+ #game-canvas .drak-build-confirm{right:0;bottom:0;width:68px;height:68px;font-size:30px;border:2px solid #b5ce91;background:radial-gradient(circle at 35% 25%,#536d3d,#1b2c1b 72%)}
+ #game-canvas .drak-build-confirm:disabled{border-color:#aa7468;background:#4a2621}
+ #game-canvas .drak-build-status{position:absolute;right:148px;bottom:100px;width:168px;max-width:32vw;display:grid;gap:2px;padding:3px 5px;box-sizing:border-box;background:#15110dd9;border:1px solid #af7869;border-radius:4px;color:#f2c0b3;font:10px/1.15 Georgia,serif;text-align:center;pointer-events:none;overflow-wrap:anywhere}
+ #game-canvas .drak-build-status[data-valid=true]{border-color:#b5ce91;color:#cfe5aa}
  /* Tutorial remains actionable but never anchors across top navigation.
     The central card is below target details and above the action strip.
     Keep its decoration below interactive menus, not above their dialogs. */

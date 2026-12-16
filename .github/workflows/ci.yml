@@ -82,7 +82,7 @@ jobs:
       - name: Test mobile combat projection
         run: node --experimental-strip-types --test packages/client/drak-mobile-combat.test.mjs
       - name: Test mobile exploration controls
-        run: node --experimental-strip-types --test packages/client/drak-mobile-exploration.test.mjs
+        run: node --experimental-strip-types --test packages/client/drak-mobile-exploration.test.mjs packages/client/drak-mobile-construction.test.mjs
       - name: Test mobile HUD layout contract
         run: node --test packages/client/drak-mobile-hud.test.mjs
       - name: Test client preview lifecycle
