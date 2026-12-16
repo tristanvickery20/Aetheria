@@ -20,7 +20,7 @@ const failures=[];
 function check(ok,label,details={}){console.log(JSON.stringify({check:label,pass:!!ok,...details}));if(!ok)failures.push(label);}
 async function post(path,body,token){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});assert.ok(r.ok,path+' '+r.status);return r.json();}
 async function actor(){const username='qa'+randomBytes(5).toString('hex'),password='TestA9!'+randomBytes(12).toString('hex');const reg=await post('/api/auth/register',{username,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});const {character}=await post('/api/auth/characters',{name:username,job:actorClass,appearance:{race:'elf'}},reg.token);return {username,token:reg.token,character};}
-async function measure(page){return page.evaluate(()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};const q=s=>document.querySelector(s),row=q('.drak-actions .drak-slot-row'),rr=rect(row);const boxes={};for(const s of ['.drak-player','.drak-target','.drak-rail','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap','.drak-minimap-surface','.drak-minimap-clear','.drak-joystick','.drak-attack','.drak-utility-toggle','.drak-utility','.drak-actions','.drak-compass','.drak-place-overlay'])boxes[s]=rect(q(s));return {mobile:matchMedia('(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px)').matches,viewport:[innerWidth,innerHeight],row:rr,scroll:row.scrollLeft,max:row.scrollWidth-row.clientWidth,slots:[...row.querySelectorAll('.drak-slot')].map(e=>{const r=rect(e);return {...r,full:r.x>=rr.x-.5&&r.right<=rr.right+.5,hit:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.closest('.drak-slot')===e};}),boxes};});}
+async function measure(page){return page.evaluate(()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};const q=s=>document.querySelector(s),row=q('.drak-actions .drak-slot-row'),rr=rect(row);const boxes={};for(const s of ['.drak-player','.drak-target','.drak-rail','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap','.drak-minimap-surface','.drak-minimap-clear','.drak-joystick','.drak-attack','.drak-utility-toggle','.drak-utility','.drak-actions','.drak-compass','.drak-place-overlay'])boxes[s]=rect(q(s));return {mobile:matchMedia('(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px)').matches,viewport:[innerWidth,innerHeight],row:rr,scroll:row.scrollLeft,max:row.scrollWidth-row.clientWidth,slots:[...row.querySelectorAll('.drak-slot')].map(e=>{const r=rect(e);return {...r,full:r.x>=rr.x-.5&&r.right<=rr.right+.5,hit:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.closest('.drak-slot')===e,hitElement:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.className};}),boxes};});}
 const overlap=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.x,b.x)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)>1;
 
 async function combatGeometry(page,name,w,h,notch){
@@ -104,13 +104,96 @@ async function run(engine,name,w,h,touch,notch){
  const tamingCase=name.startsWith('taming-')?name.split('-')[1]:null;
  const craftingCase=name.startsWith('crafting-');
  if(explorationCase)await seedExploration(a,explorationCase);
- if(constructionCase)await seedConstruction(a);
+ if(constructionCase||(touch&&name.startsWith('hud-viewport-')))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
  await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(name.startsWith('hud-viewport-')){
+  if(!touch){
+   const m=await measure(page);
+   check(!m.mobile&&m.slots.filter(x=>x.full).length===12,name+' desktop twelve visible assignments');
+   check(await page.locator('.drak-mobile-mode-launcher,.drak-mobile-minimap').count()===0,name+' desktop mobile controls absent');
+   check(await page.locator('.drak-utility-toggle').count()===1,name+' desktop Tools preserved');
+   await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Auto',exact:true}).click();
+   check(errors.length===0,name+' no uncaught errors',{errors});return;
+  }
+  // Simulate real iPhone safe areas without pretending to emulate browser chrome.
+  await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});
+  const launcher=page.getByRole('button',{name:'Change mode',exact:true});
+  await launcher.waitFor();
+  for(const height of [h,250,280,299,300,390]){
+   await page.setViewportSize({width:w,height});
+   await page.waitForFunction(h=>Math.abs(document.getElementById('game-canvas').getBoundingClientRect().height-h)<1,height);
+   await page.waitForTimeout(180);
+   const label=name+' '+w+'x'+height;
+   let m=await measure(page);
+   check(m.mobile&&m.viewport[1]===height,label+' compact layout active',m);
+   check(m.slots.length===12&&m.slots.filter(x=>x.full).length===4,label+' twelve assigned, four visible');
+   check(m.slots.slice(0,4).every(x=>x.w>=44&&x.h>=44&&x.hit),label+' four hit targets');
+   check(await page.locator('.drak-utility-toggle,.drak-utility').count()===0,label+' no standalone Tools');
+   check(await page.getByRole('button',{name:'Switch (B)',exact:true}).count()===0,label+' no desktop switch');
+   check(await launcher.getAttribute('data-mode')==='exploration',label+' confirmed mode preserved across resize');
+   for(const selector of ['.drak-mobile-minimap','.drak-menu-launcher','.drak-inventory-launcher','.drak-joystick','.drak-attack']){
+    const b=m.boxes[selector];check(b&&b.w>=44&&b.h>=44&&b.x>=notch[0]-.5&&b.right<=w-notch[1]+.5&&b.bottom<=height-notch[2]+.5,label+' visible safe '+selector,{b});
+   }
+   if(height===250||height===390){
+    await page.evaluate(()=>window.qaStore.getState().setWaypoint({x:0,z:0,label:'QA waypoint',icon:'📍'}));
+    await page.locator('.drak-minimap-clear').waitFor();
+    await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
+    await dialog.getByRole('button',{name:'Combat',exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('.drak-combat-arc').waitFor();
+    const bounds=await page.evaluate(()=>{
+     const rect=e=>{const r=e.getBoundingClientRect();return {name:e.className,x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};};
+     return [...document.querySelectorAll('.drak-combat-ability,.drak-attack .drak-primary,.drak-minimap-clear,.drak-minimap-surface,.drak-mobile-mode-launcher,.drak-actions .drak-slot-row,.drak-joystick,.drak-inventory-launcher,.drak-menu-launcher')].map(rect);
+    });
+    const arc=bounds.filter(x=>String(x.name).includes('drak-combat-ability'));
+    check(arc.length===5,label+' wizard arc retained',{arc});
+    for(const x of arc){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.right<=w-notch[1]+.5&&x.bottom<=height-notch[2]+.5,label+' reachable arc target',x);for(const y of bounds.filter(y=>y!==x))check(!overlap(x,y),label+' nonoverlapping arc targets',{x,y});}
+    const clear=bounds.find(x=>String(x.name).includes('drak-minimap-clear'));
+    check(clear&&clear.w>=44&&clear.h>=44&&clear.hit,label+' reachable route clear',{clear});
+    await page.locator('.drak-minimap-clear').tap();
+    await launcher.tap();await dialog.getByRole('button',{name:'Exploration',exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});
+   }
+  }
+  await page.setViewportSize({width:390,height:844});await launcher.waitFor({state:'detached'});
+  check(await page.locator('.drak-mobile-minimap').count()===0,name+' portrait retains prior layout');
+  await page.setViewportSize({width:w,height:h});await launcher.waitFor();
+  check(await launcher.getAttribute('data-mode')==='exploration',name+' restores mobile mode on rotation');
+  // Check the second arc affected by the short-height CSS, without placing
+  // any structures or repeating accepted gameplay transactions.
+  await page.setViewportSize({width:w,height:250});
+  const tip=page.locator('.drak-tutorial-tip');
+  await tip.waitFor({state:'visible'});
+  await tip.locator('button').first().tap();await tip.waitFor({state:'hidden'});
+  const toast=page.locator('.drak-onboarding-toast');await toast.waitFor({state:'visible'});
+  const onboarding=await page.evaluate(()=>{
+   const bounds=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};};
+   return {toast:bounds(document.querySelector('.drak-onboarding-toast')),close:bounds(document.querySelector('.drak-onboarding-skip')),row:bounds(document.querySelector('.drak-actions .drak-slot-row'))};
+  });
+  check(!overlap(onboarding.toast,onboarding.row),name+' onboarding toast above hotbar at 250px',onboarding);
+  check(onboarding.close.w>=44&&onboarding.close.h>=44&&onboarding.close.hit,name+' onboarding close reachable',onboarding.close);
+  const withToast=await measure(page);
+  check(withToast.slots.slice(0,4).every(x=>x.hit),name+' all four slots reachable with onboarding visible',withToast.slots.slice(0,4));
+  await page.locator('.drak-onboarding-skip').tap();await toast.waitFor({state:'hidden'});
+  await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
+  await dialog.getByRole('button',{name:'Construction',exact:true}).tap();
+  await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});
+  await page.locator('.drak-construction-slot[data-item="timber_foundation_kit"]').tap();
+  const group=page.getByRole('group',{name:'Construction placement'});await group.waitFor();
+  const constructionBounds=await page.evaluate(()=>['.drak-build-button','.drak-build-status','.drak-mobile-mode-launcher','.drak-actions .drak-slot-row','.drak-joystick','.drak-mobile-minimap','.drak-menu-launcher','.drak-inventory-launcher'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>{const r=e.getBoundingClientRect();return {s,x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})));
+  const buildButtons=constructionBounds.filter(x=>x.s==='.drak-build-button');
+  check(buildButtons.length===6,name+' six compact construction controls at 250px');
+  for(const x of buildButtons){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.right<=w-notch[1]+.5&&x.bottom<=250-notch[2]+.5,name+' construction control reachable',x);for(const y of constructionBounds.filter(y=>y!==x))check(!overlap(x,y),name+' construction target clear of '+y.s,{x,y});}
+  await group.getByRole('button',{name:'Cancel',exact:true}).tap();await group.waitFor({state:'hidden'});
+  check(await group.count()===0,name+' preview cancellation retained');
+  check(errors.length===0,name+' no uncaught errors',{errors});
+  return;
+ }
  if(craftingCase){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(8,notch[0])+'px;--mh-right:'+Math.max(8,notch[1])+'px;--mh-bottom:'+Math.max(8,notch[2])+'px}'});await exerciseCrafting(page,a,name,check,w,h,notch,touch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(tamingCase){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await exerciseTaming(page,a,tamingCase,name,check,w,h,notch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(constructionCase){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await exerciseConstruction(page,a,name,check,w,h,notch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
@@ -224,7 +307,8 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('crafting-')){const engine=suite.includes('webkit')?webkit:chromium;if(suite==='crafting-desktop')await run(engine,suite,1440,900,false,[0,0,0]);else{const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h,w,h,true,[l,r,b]);}}
+if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}
+else if(suite.startsWith('crafting-')){const engine=suite.includes('webkit')?webkit:chromium;if(suite==='crafting-desktop')await run(engine,suite,1440,900,false,[0,0,0]);else{const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('taming-')){const engine=suite.endsWith('webkit')?webkit:chromium;const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 else if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(let i=group*2;i<group*2+2;i++){const spec=process.env.QA_CONSTRUCTION_CASES;const focus=spec?Object.fromEntries(spec.split(',').map(s=>s.split(':')))[i]:'full';if(!focus)continue;process.env.QA_CONSTRUCTION_FOCUS=focus;const [w,h,l,r,b]=layouts[i];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('exploration-')){const engine=suite.endsWith('webkit')?webkit:chromium;await run(engine,suite+'-gather',844,390,true,[47,47,21]);await run(engine,suite+'-npc',667,375,true,[0,0,0]);}

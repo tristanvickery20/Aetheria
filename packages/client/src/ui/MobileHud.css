@@ -1,9 +1,11 @@
 /* CORE-02A: mobile presentation only. Desktop and portrait retain the
    existing layout. Gameplay handlers remain in their original components.
-   Keep media query in sync with MobileMinimap.tsx. */
+   Keep media query in sync with MOBILE_LAYOUT_QUERY in MobileModePicker.tsx. */
 .drak-mobile-inventory-symbol,.drak-mobile-minimap{display:none}
-@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px) {
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) {
  #game-canvas{
+  /* Use the dynamic viewport when browser toolbars reduce the visible area. */
+  height:100dvh;
   --mh-left:max(10px,env(safe-area-inset-left));
   --mh-right:max(10px,env(safe-area-inset-right));
   --mh-top:max(8px,env(safe-area-inset-top));
@@ -145,4 +147,24 @@
  #game-canvas .drak-rules{display:none}
  #game-canvas .drak-quests{top:calc(var(--mh-top) + 146px);right:var(--mh-right);max-height:58px;overflow:hidden}
  #game-canvas .drak-place-overlay{max-height:40dvh}
+}
+
+/* Reduced landscape height: keep the existing 44px targets, but move the
+   upper-right arc buttons away from the map and its route-clear control. */
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (max-height: 299px) {
+ #game-canvas :is(.drak-combat-ability,.drak-build-button):nth-child(4){right:144px;bottom:96px}
+ #game-canvas :is(.drak-combat-ability,.drak-build-button):nth-child(5){right:144px;bottom:48px}
+ /* The relocated buttons extend to right:188px; keep placement feedback clear. */
+ #game-canvas .drak-build-status{right:196px}
+ #game-canvas .drak-quests{max-height:24px}
+ /* The normal tutorial tip starts 96px down and can cover slot hit areas
+    on a short viewport. Keep its existing controls above the action strip. */
+ #game-canvas .drak-tutorial-tip{top:calc(var(--mh-top) + 44px)!important}
+ #game-canvas .drak-tutorial-card{max-height:64px}
+ /* The separate onboarding toast starts after the tutorial is dismissed.
+    Its text scrolls within the same upper lane; keep the close target 44px. */
+ #game-canvas .drak-onboarding-toast{top:calc(var(--mh-top) + 44px);width:min(320px,calc(100vw - var(--mh-left) - var(--mh-right) - 16px));pointer-events:none}
+ #game-canvas .drak-onboarding-card{box-sizing:border-box;max-height:64px;padding:4px;gap:4px}
+ #game-canvas .drak-onboarding-copy{min-width:0;max-height:54px;overflow:auto;touch-action:pan-y;pointer-events:auto}
+ #game-canvas .drak-onboarding-skip{flex:none;width:44px;height:44px;min-width:44px;min-height:44px;pointer-events:auto;touch-action:manipulation}
 }

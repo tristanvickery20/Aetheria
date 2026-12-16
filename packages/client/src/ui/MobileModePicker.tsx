@@ -1,12 +1,16 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {MOBILE_MODES,type MobileModeAction,type MobileModeState,type MobileContextMode} from "./drakMobileModes";
-// Match the accepted mobile layout exactly; desktop/portrait keep their old controls.
-const QUERY="(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (min-height: 300px)";
-export function useMobileModeLayout(){
- const [mobile,setMobile]=useState(()=>typeof window!=="undefined"&&window.matchMedia(QUERY).matches);
- useEffect(()=>{const media=window.matchMedia(QUERY);const sync=()=>setMobile(media.matches);sync();media.addEventListener("change",sync);return()=>media.removeEventListener("change",sync);},[]);
- return mobile;
+// Browser chrome can shrink an iPhone's landscape viewport below 300px.
+// Keep the layout independent of height, and keep MobileHud.css in sync.
+export const TOUCH_QUERY="(hover: none) and (pointer: coarse)";
+export const MOBILE_LAYOUT_QUERY=TOUCH_QUERY+" and (orientation: landscape) and (min-width: 568px)";
+function useMediaQuery(query:string){
+ const [matches,setMatches]=useState(()=>typeof window!=="undefined"&&window.matchMedia(query).matches);
+ useEffect(()=>{const media=window.matchMedia(query);const sync=()=>setMatches(media.matches);sync();media.addEventListener("change",sync);return()=>media.removeEventListener("change",sync);},[query]);
+ return matches;
 }
+export function useTouchInput(){return useMediaQuery(TOUCH_QUERY);}
+export function useMobileModeLayout(){return useMediaQuery(MOBILE_LAYOUT_QUERY);}
 const labels:Record<MobileContextMode,{name:string;icon:string;short:string}>={
  exploration:{name:"Exploration",icon:"◈",short:"Explore"},combat:{name:"Combat",icon:"⚔",short:"Combat"},
  construction:{name:"Construction",icon:"⚒",short:"Build"},taming:{name:"Taming",icon:"✋",short:"Tame"}
