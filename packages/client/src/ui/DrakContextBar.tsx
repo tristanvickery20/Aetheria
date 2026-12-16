@@ -1,5 +1,8 @@
 import {useEffect,useReducer,useRef,useState} from "react";
 import type {Room} from "colyseus.js";
+import {createPortal} from "react-dom";
+import {MobileExplorationActions} from "./TouchControls";
+import {explorationSlotState} from "./drakMobileExploration";
 import {drakItem,drakQuickAction,readDrakGear,drakDisplayedMode,type DrakBarMode,type DrakItemId,type GearStateV1,type WorldState} from "@game/shared";
 import {useStore} from "../store";
 import {Hotbar} from "./Hotbar";
@@ -25,6 +28,9 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  const mobile=useMobileModeLayout();
  const [mobileMode,dispatchMode]=useReducer(mobileModeReducer,initialMobileMode);
  const modeBlocked=dead||inventoryOpen;
+ const me=room.state.players.get(room.sessionId);
+ const exploring=mobile&&mobileMode.confirmed==="exploration";
+ const blocked=dead||inventoryOpen||!me||!!me.drakRestKind||mobileMode.draft!==null;
  const [slots,setSlots]=useState(()=>loadQuickbar(id,gear));
  const [busy,setBusy]=useState(false);
  const [placing,setPlacing]=useState<DrakItemId|null>(null);
@@ -52,6 +58,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   if(!itemId||!action||dead||inventoryOpen||pending.current||(mobile&&mobileMode.draft!==null))return;
   const me=room.state.players.get(room.sessionId);if(!me||me.drakRestKind)return;
   const owned=(gear.bag[itemId]??0)>0;
+  if(exploring&&!explorationSlotState(itemId,gear,{blocked,busy:pending.current,combat,hunger:me.hunger}).available)return;
   if(action.kind==="place"){if(!combat&&owned)setPlacing(v=>v===itemId?null:itemId);return;}
   setPlacing(null);
   if(action.kind==="eat"){
@@ -80,7 +87,9 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   };
   window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
  },[mode,override,combat,inventoryOpen,slots,gear,dead,placing,mobile,mobileMode.draft]);
+ const mount=exploring?document.getElementById("game-canvas"):null;
  return <>
+  {mount&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
   {mobile?<MobileModePicker state={mobileMode} disabled={modeBlocked} onAction={action=>{
     if(action.type!=="cancel"&&(modeBlocked||!mobile))return;
     if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
@@ -90,6 +99,10 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   {mode!=="combat"&&<>
    <div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
+    if(exploring){
+     const state=explorationSlotState(itemId,gear,{blocked,busy,combat,hunger:me?.hunger??100});
+     return <button key={i} type="button" className={"drak-slot drak-quick-slot drak-explore-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!state.available} data-item={itemId??""} data-slot-state={state.status} aria-label={"Slot "+(i+1)+": "+state.label} title={state.label} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span className="drak-explore-item">{item?.name??"Empty"}</span><span className="drak-explore-state">{state.short}</span>{item&&<span className="drak-slot-count">{state.total}</span>}</button>;
+    }
     return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
    })}</div>
    <div className="drak-mode-switch"><button onClick={()=>room.send("drakRecovery","short")}>Short rest</button><button onClick={()=>room.send("drakRecovery","long")}>Long rest</button>{notice&&<span role="status">{notice}</span>}</div>
