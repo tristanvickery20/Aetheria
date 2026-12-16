@@ -10,7 +10,7 @@ const WIZARD_SLOTS:Readonly<Record<number,{spellId:DrakSpellId;slot:0|1|2|3;labe
  0:{spellId:"fire_bolt",slot:0,label:"Fire Bolt"},1:{spellId:"acid_splash",slot:0,label:"Acid"},2:{spellId:"magic_missile",slot:1,label:"Missile I"},
  5:{spellId:"magic_missile",slot:2,label:"Missile II"},6:{spellId:"magic_missile",slot:3,label:"Missile III"}
 };
-export function Hotbar({ room, mobileCombat=false, active=true }: { room: Room<WorldState>; mobileCombat?: boolean; active?: boolean }) {
+export function Hotbar({ room, mobileCombat=false, mobileLayout=false, active=true }: { room: Room<WorldState>; mobileCombat?: boolean; mobileLayout?:boolean; active?: boolean }) {
   const [, setTick] = useState(0);
   const targetId = useStore((s) => s.targetMonsterId);
   const inventoryOpen = useStore(s=>s.inventoryOpen);
@@ -106,6 +106,8 @@ export function Hotbar({ room, mobileCombat=false, active=true }: { room: Room<W
   }
 
   const slots=Array.from({length:12},(_,idx) => {
+      // Keep numeric slot positions and desktop keys. Rest is presented in Menu on mobile.
+      if(mobileLayout&&me.drakRulesLevel&&(isWizard?idx===3||idx===4:idx===1||idx===2))return <button type="button" key={idx} disabled className="drak-slot drak-empty" title="Rest available in Menu"><span className="drak-slot-key">{idx+1}</span></button>;
       if(isWizard){
         const def=WIZARD_SLOTS[idx];
         if(def){
@@ -143,7 +145,7 @@ export function Hotbar({ room, mobileCombat=false, active=true }: { room: Room<W
     });
   // The compact arc is a second projection of the SAME slot elements/handlers,
   // not a second combat engine or an additional cooldown tracker. Keep the
-  // original scrollable assignments (including rest) and desktop keys intact.
+  // original slot indices and desktop keys intact. Mobile rests live in Menu.
   const mount=mobileCombat?document.getElementById("game-canvas"):null;
   const target=targetId?room.state.monsters.get(targetId):undefined;
   const arc=mount?mobileAbilityIndices(isWizard?"wizard":me.drakRulesLevel?"fighter":"legacy",me.drakRulesLevel,job.skills.map(s=>s.hotkey-1)).map(idx=>{

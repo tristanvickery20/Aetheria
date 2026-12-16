@@ -1,0 +1,57 @@
+/* CORE-02J-B: layout cleanup only; keep the accepted mobile predicate and hitboxes.
+   No desktop/portrait changes. One-time onboarding remains dismissible. */
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) {
+ #game-canvas :is(.drak-compass,.drak-quests,.drak-village,.drak-floating-waypoint-cancel,.drak-floating-hint,.drak-xp-strip,.drak-player-extra){display:none}
+ #game-canvas .drak-player{width:var(--mh-player-w)}
+ #game-canvas .drak-player .drak-identity{padding:3px 4px;gap:4px}
+ #game-canvas .drak-player .drak-name{font-size:11px}
+ #game-canvas .drak-player .drak-detail{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #game-canvas .drak-survival-bars{display:grid;grid-template-columns:1fr;gap:2px;margin:3px 0 0 32px}
+ #game-canvas .drak-survival-meter{height:11px;border:0;border-radius:8px;background:transparent url("../assets/drak-gothic/meter-track.svg") center/100% 100% no-repeat;box-sizing:border-box}
+ #game-canvas .drak-survival-fill{border-radius:8px;box-shadow:inset 0 1px 2px #ffffff38}
+ #game-canvas .drak-survival-meter[data-meter="hunger"] .drak-survival-fill{background:linear-gradient(#97b46b,#45602c)!important}
+ #game-canvas .drak-survival-meter[data-meter="thirst"] .drak-survival-fill{background:url("../assets/drak-gothic/meter-fill-resource-blue.svg") center/100% 100% no-repeat!important}
+ #game-canvas .drak-survival-meter[data-meter="stamina"] .drak-survival-fill{background:url("../assets/drak-gothic/meter-fill-stamina.svg") center/100% 100% no-repeat!important}
+ #game-canvas .drak-survival-meter[data-warning="true"] .drak-survival-fill{background:linear-gradient(#e6a24a,#9b4827)!important}
+ #game-canvas .drak-survival-meter span{font-size:8px!important}
+ #game-canvas .drak-target .drak-identity{padding:3px 5px}
+ #game-canvas .drak-target .drak-medallion{display:none}
+ #game-canvas .drak-target .drak-name{text-align:center}
+ #game-canvas .drak-target .drak-detail{text-align:center;line-height:1.1}
+ #game-canvas .drak-target .drak-vital{margin-top:2px;height:12px}
+ #game-canvas .drak-mobile-minimap .drak-minimap-label{display:none}
+ #game-canvas .drak-mobile-minimap .drak-minimap-header:not(:has(.drak-minimap-clear)){display:none}
+ #game-canvas .drak-mobile-minimap .drak-minimap-header:has(.drak-minimap-clear){background:transparent!important;padding:0;justify-content:flex-end}
+ #game-canvas .drak-minimap-clear{border:1px solid #89704c;border-radius:4px;background:#171311;color:#f1dfb9}
+ #game-canvas .drak-actions{padding:3px}
+ /* No persistent rest row: the four-slot strip and mode button have one anchor. */
+ #game-canvas .drak-mobile-quickbar-notice{position:absolute;bottom:100%;left:0;width:100%;padding:2px 4px;box-sizing:border-box;text-align:center;font:10px/1.15 Georgia,serif;color:#f1dfb9;background:#171311b8;pointer-events:none}
+ #game-canvas .drak-menu-recovery,#game-canvas .drak-menu-legacy{padding:6px;margin:4px 0;color:#f1dfb9;font:12px Georgia,serif}
+ #game-canvas .drak-rest-options{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
+ #game-canvas :is(.drak-rest-options,.drak-menu-legacy) button{min-height:44px;min-width:44px;padding:4px 6px;background:linear-gradient(#342a21,#16110e);border:1px solid #917751;border-radius:4px;color:#f1dfb9;touch-action:manipulation;font:12px Georgia,serif}
+ #game-canvas .drak-rest-options button{display:grid;align-content:center;gap:2px}
+ #game-canvas .drak-rest-options small{font-size:10px;color:#c8b99d}
+ #game-canvas .drak-menu-hints{margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+ #game-canvas .drak-menu-hints p{flex:1 1 100%;margin:0}
+ /* Keep live validation/receipt feedback, remove the large repeated panel chrome. */
+ #game-canvas .drak-build-status{padding:2px 4px;gap:1px;background:#15110db0;border:0;box-shadow:none;width:150px;max-width:29vw;font:10px/1.1 Georgia,serif}
+ #game-canvas .drak-tame-status{padding:2px 4px;gap:1px;background:#15110db0;border:0;box-shadow:none;width:142px;max-width:28vw;font:10px/1.1 Georgia,serif}
+ #game-canvas .drak-tame-status[data-targeted="false"][data-notice="false"]{display:none}
+ #game-canvas .drak-tame-status[data-creature="Wolf"]>strong:not([data-owned]),#game-canvas .drak-tame-status[data-creature="Wolf"] .drak-tame-meter:first-of-type{display:none}
+ #game-canvas .drak-tame-status[data-creature="Wolf"][data-unconscious="true"] .drak-tame-meter{display:none}
+ #game-canvas :is(.drak-rest-feedback,.drak-combat-feedback,.drak-movement-block){max-width:min(220px,36vw);padding:3px 5px;border:0;background:#171311bd;font:10px/1.2 Georgia,serif;overflow-wrap:anywhere}
+ #game-canvas .drak-rest-feedback{top:auto;bottom:calc(var(--mh-bottom) + 58px)}
+ #game-canvas .drak-combat-feedback{top:auto;bottom:calc(var(--mh-bottom) + 88px)}
+ #game-canvas .drak-movement-block{top:auto;bottom:calc(var(--mh-bottom) + 118px)}
+ #game-canvas .drak-combat-feedback span{font-size:9px}
+ #game-canvas .drak-biome-toast{top:auto!important;bottom:calc(var(--mh-bottom) + 75px)}
+ #game-canvas .drak-biome-toast>div{padding:3px 6px;border-width:1px;box-shadow:none}
+ #game-canvas .drak-biome-toast>div>div{font-size:10px}
+ /* Disabled stays disabled; keep readable icon, text and resource state. */
+ #game-canvas :is(.drak-slot,.drak-combat-ability,.drak-touch-button,.drak-build-button,.drak-tame-button,.drak-mobile-mode-launcher,.drak-rest-options button):disabled{opacity:.78!important;color:#e2d1b5!important;filter:saturate(.55);cursor:default}
+ #game-canvas .drak-slot.drak-empty:disabled{opacity:.65!important}
+ #game-canvas :is(.drak-build-button,.drak-tame-button,.drak-touch-button):disabled small,#game-canvas .drak-explore-action .drak-touch-button:disabled>span{color:#e2d1b5!important}
+}
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 700px) {
+ #game-canvas .drak-target{left:50%;right:auto;transform:translateX(-50%);width:clamp(126px,19vw,164px);margin:0}
+}

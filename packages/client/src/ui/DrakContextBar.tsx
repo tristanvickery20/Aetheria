@@ -23,6 +23,11 @@ export function DrakContextBar({room}:{room:Room<WorldState>}){
  if(!character?.drakGear||!me?.drakRulesLevel||!token)return <><Hotbar room={room} mobileCombat={mobile&&!me?.drakRulesLevel}/><ItemHotbar room={room}/></>;
  return <Context key={character.id} room={room} id={character.id} gear={character.drakGear} token={token} combat={me.drakInCombat} dead={me.dead} inventoryOpen={inventoryOpen}/>;
 }
+function MobileQuickbarNotice({notice}:{notice:string}){
+ const [visible,setVisible]=useState(false);
+ useEffect(()=>{setVisible(!!notice);if(!notice)return;const timer=setTimeout(()=>setVisible(false),4000);return()=>clearTimeout(timer);},[notice]);
+ return visible?<span className="drak-mobile-quickbar-notice" role="status">{notice}</span>:null;
+}
 function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<WorldState>;id:string;gear:GearStateV1;token:string;combat:boolean;dead:boolean;inventoryOpen:boolean}){
  const automatic:DrakBarMode=combat?"combat":"exploration";
  const [override,setOverride]=useState<DrakBarMode|null>(null);
@@ -113,7 +118,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
     if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
     dispatchMode(action);
   }}/>:<div className="drak-mode-switch"><strong>{mode==="exploration"?"Exploration":"Combat"}{override?" · Manual":""}</strong><button onClick={toggle}>Switch (B)</button>{override&&<button onClick={()=>setOverride(null)}>Auto</button>}</div>}
-  {(mobile||mode==="combat")&&<Hotbar room={room} mobileCombat={mobile&&mode==="combat"} active={mode==="combat"}/>}
+  {(mobile||mode==="combat")&&<Hotbar room={room} mobileLayout={mobile} mobileCombat={mobile&&mode==="combat"} active={mode==="combat"}/>}
   {mode!=="combat"&&<>
    {explorationRow??<div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
@@ -125,7 +130,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
 
     return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} data-item={itemId??""} disabled={!item||(!equipped&&!qty)||dead||busy||(mobile&&drakQuickAction(itemId)?.kind==="place")||(taming&&(blocked||drakQuickAction(itemId)?.kind!=="equip"))} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
    })}</div>}
-   <div className="drak-mode-switch"><button onClick={()=>room.send("drakRecovery","short")}>Short rest</button><button onClick={()=>room.send("drakRecovery","long")}>Long rest</button>{notice&&<span role="status">{notice}</span>}</div>
+   {!mobile?<div className="drak-mode-switch"><button onClick={()=>room.send("drakRecovery","short")}>Short rest</button><button onClick={()=>room.send("drakRecovery","long")}>Long rest</button>{notice&&<span role="status">{notice}</span>}</div>:<MobileQuickbarNotice notice={notice}/> }
    {!mobile&&placing&&!combat&&!inventoryOpen&&<div className="drak-place-overlay drak-frame"><button onClick={()=>setPlacing(null)}>Cancel placement</button><DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming/></div>}
   </>}
  </>;

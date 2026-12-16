@@ -149,7 +149,7 @@ function evaluateHints(me: Player, achievements: { counters?: Record<string, num
   return hints.sort((a, b) => b.priority - a.priority);
 }
 
-export function HintSystem({ room }: { room: Room<WorldState> }) {
+export function HintSystem({ room, inMenu=false }: { room: Room<WorldState>; inMenu?:boolean }) {
   const t = useT();
   const [hint, setHint] = useState<Hint | null>(null);
   // Start collapsed by default — only expand when user clicks the mascot.
@@ -178,12 +178,13 @@ export function HintSystem({ room }: { room: Room<WorldState> }) {
   }, [room, dismissed]);
 
   if (!hint || tutorialFingerActive) return null;
+  if(inMenu)return <section className="drak-menu-hints" aria-label="Gameplay hints"><p>{hint.icon} {t(hint.textKey,hint.textParams)}</p><button type="button" onClick={()=>dismissHint(hint.id)}>{t("hint.dismiss")}</button>{hint.waypoint&&<button type="button" onClick={()=>setWaypoint({x:hint.waypoint!.x,z:hint.waypoint!.z,label:hint.waypoint!.labelKey?t(hint.waypoint!.labelKey):hint.waypoint!.label,icon:hint.waypoint!.icon})}>{t("hint.takeMe")}</button>}</section>;
 
   // Collapsed: just the bouncing mascot icon — click to expand
   // Positioned bottom-LEFT above chat to avoid conflict with right-side menu bar.
   if (collapsed) {
     return (
-      <div className="absolute z-30 select-none pointer-events-auto" style={{ bottom: "24rem", left: "0.75rem" }}>
+      <div className="drak-floating-hint absolute z-30 select-none pointer-events-auto" style={{ bottom: "24rem", left: "0.75rem" }}>
         <button
           onClick={() => setCollapsed(false)}
           className="w-10 h-10 rounded-full flex items-center justify-center text-xl relative"
@@ -211,7 +212,7 @@ export function HintSystem({ room }: { room: Room<WorldState> }) {
 
   // Expanded
   return (
-    <div className="absolute z-30 pointer-events-none select-none" style={{ bottom: "24rem", left: "0.75rem", maxWidth: "min(15rem, 50vw)" }}>
+    <div className="drak-floating-hint absolute z-30 pointer-events-none select-none" style={{ bottom: "24rem", left: "0.75rem", maxWidth: "min(15rem, 50vw)" }}>
       <div className="pointer-events-auto relative">
         {/* Cute mascot avatar */}
         <div

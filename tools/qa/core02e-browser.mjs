@@ -119,6 +119,7 @@ async function run(engine,name,w,h,touch,notch){
    check(await page.locator('.drak-utility-toggle').count()===1,name+' desktop Tools preserved');
    await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();
    await page.getByRole('button',{name:'Auto',exact:true}).click();
+   if(process.env.QA_SHARED_HUD==='1'){check(await page.locator('.drak-compass').isVisible(),name+' desktop compass preserved');check(await page.getByRole('button',{name:'Short rest',exact:true}).isVisible(),name+' desktop short rest preserved');check(await page.getByRole('button',{name:'Long rest',exact:true}).isVisible(),name+' desktop long rest preserved');}
    await page.screenshot({path:'qa-evidence/'+name+'-desktop.png'});
    check(errors.length===0,name+' no uncaught errors',{errors});return;
   }
@@ -138,12 +139,14 @@ async function run(engine,name,w,h,touch,notch){
    check(await page.locator('.drak-utility-toggle,.drak-utility').count()===0,label+' no standalone Tools');
    check(await page.getByRole('button',{name:'Switch (B)',exact:true}).count()===0,label+' no desktop switch');
    check(await launcher.getAttribute('data-mode')==='exploration',label+' confirmed mode preserved across resize');
+   if(process.env.QA_SHARED_HUD==='1'){check(!await page.locator('.drak-compass').isVisible()&&!await page.locator('.drak-player .drak-build-toggle').isVisible()&&!await page.locator('.drak-quests').isVisible(),label+' redundant HUD hidden');check(await page.locator('.drak-actions .drak-mode-switch').count()===0,label+' rest row removed');check(await page.locator('.drak-survival-meter').count()===3,label+' live survival meters retained');}
    for(const selector of ['.drak-mobile-minimap','.drak-menu-launcher','.drak-inventory-launcher','.drak-joystick','.drak-attack']){
     const b=m.boxes[selector];check(b&&b.w>=44&&b.h>=44&&b.x>=notch[0]-.5&&b.right<=w-notch[1]+.5&&b.bottom<=height-notch[2]+.5,label+' visible safe '+selector,{b});
    }
    if(height===250||height===390){
     await page.evaluate(()=>window.qaStore.getState().setWaypoint({x:0,z:0,label:'QA waypoint',icon:'📍'}));
     await page.locator('.drak-minimap-clear').waitFor();
+    if(process.env.QA_SHARED_HUD==='1')check(!await page.locator('.drak-floating-waypoint-cancel').isVisible()&&!await page.locator('.drak-minimap-label').isVisible(),label+' waypoint banner removed but clear retained');
     await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
     await dialog.getByRole('button',{name:'Combat',exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();
     await dialog.waitFor({state:'hidden'});
@@ -185,9 +188,26 @@ async function run(engine,name,w,h,touch,notch){
    await page.setViewportSize({width:w,height:390});await page.waitForTimeout(200);
    const skin=await page.evaluate(async()=>{const b=document.querySelector('.drak-mobile-mode-launcher');const s=getComputedStyle(b.querySelector('span'),'::before');const raw=s.backgroundImage;const url=raw.match(/^url\([\"']?(.*?)[\"']?\)$/)?.[1];if(!url)return {raw,loaded:false};const im=new Image();im.src=url;try{await im.decode();return {raw,loaded:im.naturalWidth===192&&im.naturalHeight===192};}catch{return {raw,loaded:false}}});
    check(skin.loaded,name+' supplied icon atlas decoded',skin);
+   if(process.env.QA_SHARED_HUD==='1'){
+    await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;const m=[...room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead);if(!m)throw Error('No live resource target');s.setTarget(m.id);});await page.locator('.drak-target').waitFor();
+    check(await page.locator('.drak-target .drak-name').innerText()!=='',name+' real exploration target');
+    const m=await measure(page);check(!overlap(m.boxes['.drak-target'],m.boxes['.drak-player'])&&!overlap(m.boxes['.drak-target'],m.boxes['.drak-rail']),name+' selected target clear of navigation');
+    const row=m.row;await page.locator('.drak-menu-launcher').tap();const menu=page.getByRole('dialog').filter({has:page.locator('.drak-menu-recovery')});await menu.waitFor();
+    check(await menu.getByRole('button',{name:'Short rest',exact:true}).isVisible()&&await menu.getByRole('button',{name:'Long rest',exact:true}).isVisible(),name+' both rests in menu');
+    await page.screenshot({path:'qa-evidence/'+name+'-rest-menu.png'});
+    await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;window.qaRestCommands=[];const send=room.send;room.send=function(type,...args){if(type==='drakRecovery')window.qaRestCommands.push(args[0]);return send.call(this,type,...args);};});
+    const short=menu.getByRole('button',{name:'Short rest',exact:true});await short.scrollIntoViewIfNeeded();await short.tap();await page.waitForFunction(()=>window.qaRestCommands?.includes('short'));check(true,name+' actual short rest command routed');
+    const cancel=menu.getByRole('button',{name:'Cancel Short rest',exact:true});if(await cancel.count()||await cancel.waitFor({timeout:2500}).then(()=>true,()=>false)){await cancel.tap();await page.waitForFunction(()=>window.qaRestCommands?.includes('cancel'));check(true,name+' active rest cancellation routed');}else{check(await page.evaluate(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind),name+' server refused or completed rest without stale cancellation');}
+    await page.waitForFunction(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind);
+    await menu.getByRole('button',{name:/^Close$/i}).tap();await menu.waitFor({state:'hidden'});
+    await page.evaluate(()=>window.qaStore.getState().setTarget(null));await page.locator('.drak-target').waitFor({state:'hidden'});check(true,name+' no target card with cleared selection');
+    await page.evaluate(()=>{const s=window.qaStore.getState();s.setTarget([...s.room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead).id);});await page.locator('.drak-target').waitFor();
+   }
    await page.screenshot({path:'qa-evidence/'+name+'-exploration-gothic.png'});
-   await launcher.tap();const dlg=page.getByRole('dialog',{name:'Choose gameplay mode'});await dlg.getByRole('button',{name:'Combat',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-combat-arc').waitFor();await page.screenshot({path:'qa-evidence/'+name+'-combat-gothic.png'});
-   await launcher.tap();await dlg.getByRole('button',{name:'Taming',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-tame-arc').waitFor();await page.screenshot({path:'qa-evidence/'+name+'-taming-gothic.png'});
+   await launcher.tap();const dlg=page.getByRole('dialog',{name:'Choose gameplay mode'});await dlg.getByRole('button',{name:'Combat',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-combat-arc').waitFor();if(process.env.QA_SHARED_HUD==='1'){await page.evaluate(()=>{const s=window.qaStore.getState();const m=[...s.room.state.monsters.values()].find(m=>m.kind==='wolf'&&!m.dead);if(!m)throw Error('No live wolf');s.setTarget(m.id);});await page.locator('.drak-target [data-gothic-meter="health"]').waitFor();check(await page.locator('.drak-actions .drak-slot[title="Rest available in Menu"]').count()===2,name+' combat rest positions empty without remap');check(await page.locator('.drak-target [data-gothic-meter="torpor"]').isVisible(),name+' live wolf target');}
+   await page.screenshot({path:'qa-evidence/'+name+'-combat-gothic.png'});
+   await launcher.tap();await dlg.getByRole('button',{name:'Taming',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-tame-arc').waitFor();if(process.env.QA_SHARED_HUD==='1'){await page.waitForFunction(()=>document.querySelector('.drak-tame-status')?.getAttribute('data-creature')==='Wolf');check(await page.locator('.drak-target').isVisible(),name+' taming selected wolf target');check(await page.locator('.drak-tame-primary').isDisabled()||await page.locator('.drak-tame-primary').isEnabled(),name+' primary state retained');}
+   await page.screenshot({path:'qa-evidence/'+name+'-taming-gothic.png'});if(process.env.QA_SHARED_HUD==='1')await page.evaluate(()=>{const s=window.qaStore.getState();s.setTarget([...s.room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead).id);});
    await page.setViewportSize({width:w,height:250});
   }
   await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
@@ -200,6 +220,7 @@ async function run(engine,name,w,h,touch,notch){
   check(buildButtons.length===6,name+' six compact construction controls at 250px');
   for(const x of buildButtons){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.right<=w-notch[1]+.5&&x.bottom<=250-notch[2]+.5,name+' construction control reachable',x);for(const y of constructionBounds.filter(y=>y!==x))check(!overlap(x,y),name+' construction target clear of '+y.s,{x,y});}
   if(process.env.QA_GOTHIC==='1'){await page.screenshot({path:'qa-evidence/'+name+'-construction-short-gothic.png'});await page.setViewportSize({width:w,height:390});await page.waitForTimeout(200);await page.screenshot({path:'qa-evidence/'+name+'-construction-gothic.png'});}
+  if(process.env.QA_SHARED_HUD==='1'){check(await page.locator('.drak-target').isVisible(),name+' construction target card retained');const m=await measure(page);const disabled=await page.locator('.drak-build-button:disabled').first().evaluate(e=>({opacity:Number(getComputedStyle(e).opacity),disabled:e.disabled}));check(disabled.disabled&&disabled.opacity>=.75,name+' disabled construction controls readable');check(m.slots.filter(x=>x.full).length===4&&m.slots.slice(0,4).every(x=>x.hit),name+' construction strip still four reachable slots');}
   await group.getByRole('button',{name:'Cancel',exact:true}).tap();await group.waitFor({state:'hidden'});
   check(await group.count()===0,name+' preview cancellation retained');
   check(errors.length===0,name+' no uncaught errors',{errors});

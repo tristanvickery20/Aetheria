@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import { drakHeading } from "../scene/drakHeading";
 
 import { useT } from "../locales/useT";
+import { useMobileModeLayout } from "./MobileModePicker";
 
 /**
  * Minimal top-left vitals: HP + SP only (per user spec).
@@ -13,6 +14,7 @@ import { useT } from "../locales/useT";
  */
 export function HUD({ room }: { room: Room<WorldState> }) {
   const t = useT();
+  const mobile = useMobileModeLayout();
   const [, setTick] = useState(0);
   const [combat,setCombat]=useState<{text:string;until:number}|null>(null);
   const [incoming,setIncoming]=useState<{text:string;until:number}|null>(null);
@@ -69,13 +71,13 @@ export function HUD({ room }: { room: Room<WorldState> }) {
             {me.drakRulesLevel?<div className="drak-detail">AC {me.drakArmorClass} · {me.job==="wizard"?"Wizard":"Fighter"}</div>:<Bar icon="MP" value={me.mp} max={me.maxMp} color="#235a87" />}
           </div>
         </div>
-        <div className="mt-1 flex gap-1">
-          <Pill icon="🍗" value={me.hunger} warn={hungerWarn} color="#a3e635" warnColor="#fb923c" />
-          <Pill icon="💧" value={me.thirst} warn={thirstWarn} color="#38bdf8" warnColor="#fb923c" />
-          <Pill icon="⚡" value={me.stamina} max={me.maxStamina} color="#fde047" />
+        <div className="drak-survival-bars mt-1 flex gap-1">
+          <Pill meter="hunger" icon="🍗" value={me.hunger} warn={hungerWarn} color="#a3e635" warnColor="#fb923c" />
+          <Pill meter="thirst" icon="💧" value={me.thirst} warn={thirstWarn} color="#38bdf8" warnColor="#fb923c" />
+          <Pill meter="stamina" icon="⚡" value={me.stamina} max={me.maxStamina} color="#fde047" />
 </div>
         {/* Gold + unspent stat points — sit directly under the HUD card */}
-        <div className="mt-1 flex items-center gap-1">
+        <div className="drak-player-extra mt-1 flex items-center gap-1">
           <div className="bg-black/55 backdrop-blur-md border border-amber-400/30 rounded px-1.5 py-0.5 flex items-center" style={{ fontSize: 9 }}>
             <span className="text-yellow-300 font-bold">💰{me.zeny}</span>
           </div>
@@ -86,11 +88,11 @@ export function HUD({ room }: { room: Room<WorldState> }) {
           )}
         </div>
         {/* Build mode toggle */}
-        <BuildModeButton />
+        {!mobile&&<BuildModeButton />}
 
       </div>
 
-      <DrakCompass />
+      {!mobile&&<DrakCompass />}
       {(me.drakRestKind||restFeedback&&restFeedback.until>Date.now())&&<div className="drak-rest-feedback" role="status">{me.drakRestKind?(me.drakRestKind==="short"?"Short rest":"Long rest")+" · "+Math.max(0,Math.ceil((me.drakRestUntil-Date.now())/1000))+"s · tap rest again to cancel":restFeedback?.text}</div>}
       {(combat&&combat.until>Date.now()||incoming&&incoming.until>Date.now()||readyAt>Date.now())&&<div className="drak-combat-feedback" role="status">{combat&&combat.until>Date.now()?combat.text:""}{incoming&&incoming.until>Date.now()&&<span>{incoming.text}</span>}{readyAt>Date.now()&&<span>Attack ready in {((readyAt-Date.now())/1000).toFixed(1)}s</span>}</div>}
       {block&&block.until>Date.now()&&<div className="drak-movement-block" role="status">{({status:"Movement restricted by status",obstacle:"Obstacle contact",boundary:"Map boundary",unknown:"Movement stalled"} as Record<string,string>)[block.reason]??"Movement stalled"} · {block.x}, {block.z}</div>}
@@ -155,16 +157,16 @@ function Bar({ icon, value, max, color }: { icon: string; value: number; max: nu
   </div>;
 }
 
-function Pill({ icon, value, max = 100, color, warn, warnColor }: { icon: string; value: number; max?: number; color: string; warn?: boolean; warnColor?: string }) {
+function Pill({ meter, icon, value, max = 100, color, warn, warnColor }: { meter: "hunger"|"thirst"|"stamina"; icon: string; value: number; max?: number; color: string; warn?: boolean; warnColor?: string }) {
   const pct = Math.max(0, Math.min(1, value / max)) * 100;
   const fill = warn && warnColor ? warnColor : color;
   // Compact pill: 8px tall, 7px text overlaid.
   return (
     <div
-      className={`relative flex-1 h-[8px] bg-black/65 border border-black rounded overflow-hidden ${warn ? "animate-pulse" : ""}`}
+      className={`drak-survival-meter relative flex-1 h-[8px] bg-black/65 border border-black rounded overflow-hidden ${warn ? "animate-pulse" : ""}`} data-meter={meter} data-warning={!!warn} aria-label={`${meter} ${Math.floor(value)} of ${max}`}
       style={{ borderColor: warn && warnColor ? `${warnColor}80` : undefined }}
     >
-      <div className="absolute inset-y-0 left-0" style={{ width: `${pct}%`, background: fill }} />
+      <div className="drak-survival-fill absolute inset-y-0 left-0" style={{ width: `${pct}%`, background: fill }} />
       <div className="absolute inset-0 flex items-center justify-between px-1 pointer-events-none leading-none">
         <span style={{ fontSize: 6 }} className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">{icon}</span>
         <span style={{ fontSize: 7 }} className="font-bold text-white tabular-nums drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">{Math.floor(value)}</span>
@@ -173,7 +175,7 @@ function Pill({ icon, value, max = 100, color, warn, warnColor }: { icon: string
   );
 }
 
-function BuildModeButton() {
+export function BuildModeButton() {
   const t = useT();
   const buildMode = useStore((s) => s.buildMode);
   const selectedStructItemId = useStore((s) => s.selectedStructItemId);
