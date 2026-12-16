@@ -168,7 +168,18 @@ async function run(engine,name,w,h,touch,notch){
   // any structures or repeating accepted gameplay transactions.
   await page.setViewportSize({width:w,height:250});
   const tip=page.locator('.drak-tutorial-tip');
-  if(await tip.isVisible()){await tip.locator('button').first().tap();await tip.waitFor({state:'hidden'});}
+  await tip.waitFor({state:'visible'});
+  await tip.locator('button').first().tap();await tip.waitFor({state:'hidden'});
+  const toast=page.locator('.drak-onboarding-toast');await toast.waitFor({state:'visible'});
+  const onboarding=await page.evaluate(()=>{
+   const bounds=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};};
+   return {toast:bounds(document.querySelector('.drak-onboarding-toast')),close:bounds(document.querySelector('.drak-onboarding-skip')),row:bounds(document.querySelector('.drak-actions .drak-slot-row'))};
+  });
+  check(!overlap(onboarding.toast,onboarding.row),name+' onboarding toast above hotbar at 250px',onboarding);
+  check(onboarding.close.w>=44&&onboarding.close.h>=44&&onboarding.close.hit,name+' onboarding close reachable',onboarding.close);
+  const withToast=await measure(page);
+  check(withToast.slots.slice(0,4).every(x=>x.hit),name+' all four slots reachable with onboarding visible',withToast.slots.slice(0,4));
+  await page.locator('.drak-onboarding-skip').tap();await toast.waitFor({state:'hidden'});
   await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
   await dialog.getByRole('button',{name:'Construction',exact:true}).tap();
   await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});
