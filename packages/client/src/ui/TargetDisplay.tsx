@@ -85,14 +85,14 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
         <div className="drak-identity-main">
           <div className="drak-name">{info.name}</div>
           <div className="drak-detail">{info.kind === "npc" ? info.role : info.kind==="mob"&&info.resource ? "Resource · Attack to gather" : `Level ${info.level} · ${info.kind === "player" ? info.job : t("targetDisplay.monster")}`}</div>
-          {info.kind !== "npc" && <div className="drak-vital">
+          {info.kind !== "npc" && <div className="drak-vital" data-gothic-meter={info.kind==="mob"?"health":"mana"}>
             <i style={{width:`${hpPct}%`,background:`linear-gradient(180deg,${hpColor},#40151b)`}}/>
             <span>{Math.floor(info.hp)} / {info.maxHp}</span>
           </div>}
           {info.kind==="mob"&&info.torpor!==undefined&&<>
             <div className="drak-detail">{info.subdued?"Unconscious · Feed raw meat":"Torpor"} </div>
-            <div className="drak-vital"><i style={{width:`${Math.max(0,Math.min(100,info.torpor))}%`,background:"#8873ad"}}/><span>{info.torpor}%</span></div>
-            {info.subdued&&<div className="drak-vital"><i style={{width:`${Math.max(0,Math.min(100,info.affinity??0))}%`,background:"#59885a"}}/><span>Taming {info.affinity??0}%</span></div>}
+            <div className="drak-vital" data-gothic-meter="torpor"><i style={{width:`${Math.max(0,Math.min(100,info.torpor))}%`,background:"#8873ad"}}/><span>{info.torpor}%</span></div>
+            {info.subdued&&<div className="drak-vital" data-gothic-meter="taming"><i style={{width:`${Math.max(0,Math.min(100,info.affinity??0))}%`,background:"#59885a"}}/><span>Taming {info.affinity??0}%</span></div>}
           </>}
         </div>
       </div>

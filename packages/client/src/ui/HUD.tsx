@@ -149,7 +149,7 @@ function DrakCompass() {
 
 function Bar({ icon, value, max, color }: { icon: string; value: number; max: number; color: string }) {
   const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) * 100 : 0;
-  return <div className="drak-vital" aria-label={`${icon} ${Math.floor(value)} of ${max}`}>
+  return <div className="drak-vital" data-gothic-meter={icon==="HP"?"health":icon==="MP"?"mana":undefined} aria-label={`${icon} ${Math.floor(value)} of ${max}`}>
     <i style={{width:`${pct}%`,background:`linear-gradient(180deg,${color} 0%,${color} 55%,#181018)`}}/>
     <span>{Math.floor(value)} / {max}</span>
   </div>;
