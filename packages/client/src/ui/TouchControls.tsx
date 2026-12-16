@@ -244,33 +244,42 @@ function VirtualJoystick() {
 
 /** Bottom-right action buttons. Big = Attack. Small fan = pickup/potion/skills. */
 function ActionButtons({ room }: { room: Room<WorldState> }) {
-  const t = useT();
-  const targetId = useStore((s) => s.targetMonsterId);
-  const sessionId = room.sessionId;
-  const [, setTick] = useState(0);
-  const potionDialog = useAutoPotionDialog();
-  const [utilityOpen,setUtilityOpen] = useState(false);
+  const t=useT();
+  const targetId=useStore(s=>s.targetMonsterId);
   const mobile=useMobileModeLayout();
   const inventoryOpen=useStore(s=>s.inventoryOpen);
+  const [,setTick]=useState(0);
   const [attackReadyAt,setAttackReadyAt]=useState(0);
   useEffect(()=>{setAttackReadyAt(0);return room.onMessage("drakCombatFeedback",v=>{if(v?.kind==="attack"&&Number.isFinite(v.remainingMs))setAttackReadyAt(Date.now()+Math.max(0,v.remainingMs));});},[room]);
-  const [, forceRerender] = useState(0);
-  useEffect(() => {
-    const on = () => forceRerender((n) => n + 1);
-    window.addEventListener("autopotion-changed", on);
-    return () => window.removeEventListener("autopotion-changed", on);
-  }, []);
-
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 300);
-    return () => clearInterval(id);
-  }, []);
-
-  const me: Player | undefined = room.state.players.get(sessionId);
+  useEffect(()=>{const id=setInterval(()=>setTick(t=>t+1),300);return()=>clearInterval(id);},[]);
+  const me=room.state.players.get(room.sessionId);
   const target=targetId?room.state.monsters.get(targetId):undefined;
   const attackRemaining=Math.max(0,attackReadyAt-Date.now());
   const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead);
+  function sendAttack(){
+    if(!room.state.players.get(room.sessionId))return;
+    const tid=useStore.getState().targetMonsterId;
+    if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
+  }
+  return <>
+    {!mobile&&<UtilityActions room={room}/>}
+    <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
+      <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary mobilePress={mobile} disabled={attackUnavailable} onClick={sendAttack}/>
+      {mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
+    </div>
+  </>;
+}
 
+/** Same utility actions and eligibility in desktop Tools or existing mobile Menu. */
+export function UtilityActions({room,mobileMenu=false,onAction}:{room:Room<WorldState>;mobileMenu?:boolean;onAction?:()=>void}){
+  const t=useT();
+  const targetId=useStore(s=>s.targetMonsterId);
+  const sessionId=room.sessionId;
+  const [,setTick]=useState(0);
+  const potionDialog=useAutoPotionDialog();
+  const [utilityOpen,setUtilityOpen]=useState(false);
+  useEffect(()=>{if(!mobileMenu&&!utilityOpen)return;const id=setInterval(()=>setTick(n=>n+1),300);return()=>clearInterval(id);},[mobileMenu,utilityOpen]);
+  const me:Player|undefined=room.state.players.get(sessionId);
   // Detect biome spell availability
   let biomeSpellIcon: string | null = null;
   if (me && !me.drakRulesLevel && targetId) {
@@ -295,15 +304,10 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
     }
   }
 
-  function send(action: "attack" | "pickup" | "potion") {
+  function send(action: "pickup" | "potion") {
     const me: Player | undefined = room.state.players.get(sessionId);
     if (!me) return;
-    if (action === "attack") {
-      // Selection never changes implicitly. An attack is a deliberate
-      // command on a currently selected, living enemy.
-      const tid=useStore.getState().targetMonsterId;
-      if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
-    } else if (action === "pickup") {
+    if (action === "pickup") {
       let nearestId: string | null = null;
       let nearestD = Infinity;
       for (const [, g] of room.state.drops) {
@@ -322,24 +326,18 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
     }
   }
 
-  // 3-zone right-side layout (no overlap):
-  //   • bottom-[13rem]: utility row (Auto + fly/pickup/potion) — far above Attack
-  //   • arc around Attack (skills from Hotbar.tsx)
-  //   • bottom-6 right-6: Attack alone
-  return (
-    <>
-{/* ── Utility row: shifted up on small screens to avoid overlapping Attack ── */}
-      <div className="drak-utility-toggle" data-no-screen-joy><button type="button" className="drak-frame" onClick={()=>setUtilityOpen(v=>!v)} aria-expanded={utilityOpen}>Tools {utilityOpen?"−":"+"}</button></div>
-      {utilityOpen && <div className="drak-utility drak-frame absolute flex flex-wrap gap-1.5 justify-end select-none touch-none" data-no-screen-joy>
-        <ActionBtn label="↺" name="Camera" hint="Recenter camera behind character" size="sm" onClick={()=>window.dispatchEvent(new Event("drak-camera-recenter"))}/>
+
+  const wrap=(run:()=>void)=>()=>{run();if(mobileMenu)onAction?.();};
+  const content=<>
+        <ActionBtn label="↺" name="Camera" hint="Recenter camera behind character" size="sm" onClick={wrap(()=>window.dispatchEvent(new Event("drak-camera-recenter")))}/>
         <ActionBtn
           label={me?.flying ? "🪂" : "🪽"} name={me?.flying ? t('touch.flyLand') : t('touch.fly')}
           hint={me?.flying ? t('touch.flyLandHint') : t('touch.flyHint')}
           size="sm" variant={me?.flying ? "bot-on" : undefined}
-          onClick={() => room.send("toggleFly", {})}
+          onClick={wrap(() => room.send("toggleFly", {}))}
         />
-        <ActionBtn label="🤚" name={t('touch.pickup')} hint={t('touch.pickupHint')} size="sm" onClick={() => send("pickup")} />
-        {me?.drakRulesLevel?<ActionBtn label="🧪" name="Potion" hint="Drink healing potion" size="sm" onClick={()=>send("potion")}/>:<ActionBtn
+        <ActionBtn label="🤚" name={t('touch.pickup')} hint={t('touch.pickupHint')} size="sm" onClick={wrap(() => send("pickup"))} />
+        {me?.drakRulesLevel?<ActionBtn label="🧪" name="Potion" hint="Drink healing potion" size="sm" onClick={wrap(()=>send("potion"))}/>:<ActionBtn
           label={loadAutoPotion().enabled ? "🧪" : "🚫"}
           name="auto-pot"
           hint={t('touch.autoPotionHint')}
@@ -353,40 +351,38 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
             label={me.mounted ? "🚶" : "🐎"} name={me.mounted ? t('touch.dismount') : t('touch.mount')}
             hint={me.mounted ? t('touch.dismountHint') : t('touch.mountHint')}
             size="sm" variant={me.mounted ? "bot-on" : undefined}
-            onClick={() => room.send("mount", {})}
+            onClick={wrap(() => room.send("mount", {}))}
           />
         )}
         {me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
-          <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={()=>room.send("drakSubdue",{monsterId:targetId})}/>
+          <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={wrap(()=>room.send("drakSubdue",{monsterId:targetId}))}/>
         )}
         {nearAnimalId && (
           <ActionBtn
             label={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"🍖":"🌾"} name={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"Feed meat":t('touch.feed')} hint={t('touch.feedHint')}
             size="sm" variant="bot-on"
-            onClick={() => {
+            onClick={wrap(() => {
               if(!me?.drakRulesLevel){room.send("feedAnimal",{monsterId:nearAnimalId});return;}
               const s=useStore.getState(),gear=s.characters?.find(c=>c.id===s.characterId)?.drakGear;
               if(gear)room.send("feedAnimal",{monsterId:nearAnimalId,gearRevision:gear.revision});
-            }}
+            })}
           />
         )}
         {biomeSpellIcon && targetId && (
           <ActionBtn
             label={biomeSpellIcon} name={t('touch.biomeSpell')} hint={t('touch.biomeSpellHint')}
             size="sm" variant="bot-on"
-            onClick={() => room.send("biomeSpell", { targetId })}
+            onClick={wrap(() => room.send("biomeSpell", { targetId }))}
           />
         )}
-      </div>}
-      {potionDialog.render}
-
-      {/* ── Attack: shifted up-left from corner so thumb can reach comfortably ── */}
-      <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
-        <ActionBtn label="⚔" name={t('touch.attack')} hint={t('touch.attackHint')} size="lg" primary mobilePress={mobile} disabled={attackUnavailable} onClick={() => send("attack")} />
-        {mobile&&attackRemaining>0&&<span className="drak-primary-countdown" aria-label="Attack recovery">{(attackRemaining/1000).toFixed(1)}</span>}
-      </div>
-    </>
-  );
+  </>;
+  return <>
+    {mobileMenu?<div className="drak-menu-utilities" role="group" aria-label="World utilities">{content}</div>:<>
+      <div className="drak-utility-toggle" data-no-screen-joy><button type="button" className="drak-frame" onClick={()=>setUtilityOpen(v=>!v)} aria-expanded={utilityOpen}>Tools {utilityOpen?"−":"+"}</button></div>
+      {utilityOpen&&<div className="drak-utility drak-frame absolute flex flex-wrap gap-1.5 justify-end select-none touch-none" data-no-screen-joy>{content}</div>}
+    </>}
+    {potionDialog.render}
+  </>;
 }
 
 function ActionBtn({ label, name, hint, size, primary, variant, disabled, onClick, mobilePress=false }: { label: string; name?: string; hint?: string; size?: "sm" | "md" | "lg"; primary?: boolean; variant?: "bot-on" | "bot-off"; disabled?: boolean; onClick: () => void; mobilePress?: boolean }) {

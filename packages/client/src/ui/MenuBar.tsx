@@ -5,9 +5,14 @@ import { keyEq } from "../utils/keyMatch";
 import { useTooltip } from "../hooks/useTooltip";
 import { useT } from "../locales/useT";
 import { KeybindLegend } from "./KeybindLegend";
+import type { Room } from "colyseus.js";
+import type { WorldState } from "@game/shared";
+import { useMobileModeLayout } from "./MobileModePicker";
+import { UtilityActions } from "./TouchControls";
 
 /** Tiny icon row top-right (next to map/gold) — opens panels as overlays. */
-export function MenuBar() {
+export function MenuBar({room}:{room:Room<WorldState>}) {
+  const mobile=useMobileModeLayout();
   const t = useT();
   const toggleInv = useStore((s) => s.toggleInventory);
   const exitToSelect = useStore((s) => s.exitToSelect);
@@ -76,7 +81,7 @@ if (collapsed) {
         data-no-screen-joy
       >
       <div
-        className="touch-none"
+        className={mobile?"drak-mobile-menu-scroll":"touch-none"}
         style={{ width: "min(420px, 96vw)", maxHeight: "100%", overflowY: "auto" }}
       >
         {/* Core row — the handful of actions a new player reaches for most;
@@ -92,6 +97,7 @@ if (collapsed) {
           <IconBtn label="❓" name={t("keybinds.title")} title={t("keybinds.title")} onClick={() => setShowKeys(true)} />
           <IconBtn label={showMore ? "▲" : "▼"} name={t(showMore ? "menu.less" : "menu.more")} title={t(showMore ? "menu.less" : "menu.more")} onClick={() => setShowMore((v) => !v)} />
         </div>
+        {mobile&&<UtilityActions room={room} mobileMenu onAction={closeMenu}/>}
         {showMore && (
         <div className="grid grid-cols-5 gap-1">
           <IconBtn label="🔨" name={t("menu.crafting")} title="Crafting (K)" onClick={() => window.dispatchEvent(new Event("toggle-craft"))} />
