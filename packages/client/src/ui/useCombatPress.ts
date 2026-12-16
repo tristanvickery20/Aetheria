@@ -33,8 +33,9 @@ export function useCombatPress(enabled:boolean,disabled:boolean,activate:()=>voi
  }
  function click(e:MouseEvent<HTMLButtonElement>){
   if(!enabled){if(!disabled)activate();return;}
-  const type=(e.nativeEvent as globalThis.PointerEvent).pointerType;
-  if(e.detail>0&&type!=="mouse"&&performance.now()-handled.current<700)return;
+  // Safari may report a compatibility click as mouse; suppress it regardless
+  // of reported pointer type. Keyboard/assistive clicks have detail zero.
+  if(e.detail>0&&performance.now()-handled.current<700)return;
   if(allowed())activate();
  }
  return enabled?{onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:cancel,onLostPointerCapture:cancel,onClick:click}:{onClick:click};
