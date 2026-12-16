@@ -30,6 +30,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  const modeBlocked=dead||inventoryOpen;
  const me=room.state.players.get(room.sessionId);
  const exploring=mobile&&mobileMode.confirmed==="exploration";
+ const constructing=mobile&&mobileMode.confirmed==="construction";
  const blocked=dead||inventoryOpen||!me||!!me.drakRestKind||mobileMode.draft!==null;
  const [slots,setSlots]=useState(()=>loadQuickbar(id,gear));
  const [busy,setBusy]=useState(false);
@@ -40,6 +41,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  useEffect(()=>{if(!mobile||modeBlocked)dispatchMode({type:"cancel"});},[mobile,modeBlocked]);
  useEffect(()=>{setOverride(null);if(combat)setPlacing(null);},[combat]);
  useEffect(()=>{if(dead||inventoryOpen)setPlacing(null);},[dead,inventoryOpen]);
+ useEffect(()=>{if(mobile&&(!constructing||!me||me.drakRestKind||me.mounted||me.flying))setPlacing(null);},[mobile,constructing,!!me,me?.drakRestKind,me?.mounted,me?.flying]);
  useEffect(()=>{
   const fn=(e:Event)=>{const d=(e as CustomEvent).detail;if(d?.id===id)setSlots(d.slots);};
   window.addEventListener("drak-quickbar-changed",fn);return()=>window.removeEventListener("drak-quickbar-changed",fn);
@@ -59,7 +61,8 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   const me=room.state.players.get(room.sessionId);if(!me||me.drakRestKind)return;
   const owned=(gear.bag[itemId]??0)>0;
   if(exploring&&!explorationSlotState(itemId,gear,{blocked,busy:pending.current,combat,hunger:me.hunger}).available)return;
-  if(action.kind==="place"){if(!combat&&owned)setPlacing(v=>v===itemId?null:itemId);return;}
+  if(action.kind==="place"){if(!combat&&owned&&(!mobile||constructing)&&(!mobile||(!me.mounted&&!me.flying)))setPlacing(v=>mobile?itemId:v===itemId?null:itemId);return;}
+  if(constructing)return;
   setPlacing(null);
   if(action.kind==="eat"){
    if(!owned)return;pending.current=true;setBusy(true);const requestId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);foodRequest.current=requestId;
@@ -86,10 +89,11 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
    const i=codes.indexOf(e.code);if(mode==="exploration"&&i>=0){e.preventDefault();void activate(i);}
   };
   window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
- },[mode,override,combat,inventoryOpen,slots,gear,dead,placing,mobile,mobileMode.draft]);
- const mount=exploring?document.getElementById("game-canvas"):null;
+ },[mode,override,combat,inventoryOpen,slots,gear,dead,placing,mobile,mobileMode.draft,constructing]);
+ const mount=mobile?document.getElementById("game-canvas"):null;
  return <>
-  {mount&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
+  {mount&&exploring&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
+  {mount&&constructing&&placing&&!combat&&!dead&&!inventoryOpen&&createPortal(<DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming compact blocked={blocked} onCancel={()=>setPlacing(null)}/>,mount)}
   {mobile?<MobileModePicker state={mobileMode} disabled={modeBlocked} onAction={action=>{
     if(action.type!=="cancel"&&(modeBlocked||!mobile))return;
     if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
@@ -99,14 +103,21 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   {mode!=="combat"&&<>
    <div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
+    if(constructing){
+     const kit=drakQuickAction(itemId)?.kind==="place",selected=!!itemId&&placing===itemId;
+     const disabled=!kit||!qty||blocked||busy||combat||!!me?.mounted||!!me?.flying;
+     return <button key={i} type="button" className={"drak-slot drak-quick-slot drak-construction-slot "+(!item?"drak-empty":selected?"drak-quick-active":"")} data-item={itemId??""} aria-pressed={selected} aria-label={"Slot "+(i+1)+": "+(item?.name??"Empty")+" · "+(kit?"Quantity "+qty:"Not a construction kit")} disabled={disabled} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{kit&&<span className="drak-slot-count">{qty}</span>}</button>;
+    }
     if(exploring){
      const state=explorationSlotState(itemId,gear,{blocked,busy,combat,hunger:me?.hunger??100});
+     const buildKit=drakQuickAction(itemId)?.kind==="place";
+     if(buildKit){state.available=false;state.status="blocked";state.short="Build mode";state.label=(item?.name??"Kit")+" · Switch to Construction · Quantity "+state.total;}
      return <button key={i} type="button" className={"drak-slot drak-quick-slot drak-explore-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!state.available} data-item={itemId??""} data-slot-state={state.status} aria-label={"Slot "+(i+1)+": "+state.label} title={state.label} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span className="drak-explore-item">{item?.name??"Empty"}</span><span className="drak-explore-state">{state.short}</span>{item&&<span className="drak-slot-count">{state.total}</span>}</button>;
     }
-    return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
+    return <button key={i} type="button" className={"drak-slot drak-quick-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!item||(!equipped&&!qty)||dead||busy||(mobile&&drakQuickAction(itemId)?.kind==="place")} title={item?.name??"Assign from inventory"} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>{item?.name??""}</span>{qty>0&&<span className="drak-slot-count">{qty}</span>}</button>;
    })}</div>
    <div className="drak-mode-switch"><button onClick={()=>room.send("drakRecovery","short")}>Short rest</button><button onClick={()=>room.send("drakRecovery","long")}>Long rest</button>{notice&&<span role="status">{notice}</span>}</div>
-   {placing&&!combat&&!inventoryOpen&&<div className="drak-place-overlay drak-frame"><button onClick={()=>setPlacing(null)}>Cancel placement</button><DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming/></div>}
+   {!mobile&&placing&&!combat&&!inventoryOpen&&<div className="drak-place-overlay drak-frame"><button onClick={()=>setPlacing(null)}>Cancel placement</button><DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming/></div>}
   </>}
  </>;
 }
