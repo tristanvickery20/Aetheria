@@ -161,4 +161,10 @@
     on a short viewport. Keep its existing controls above the action strip. */
  #game-canvas .drak-tutorial-tip{top:calc(var(--mh-top) + 44px)!important}
  #game-canvas .drak-tutorial-card{max-height:64px}
+ /* The separate onboarding toast starts after the tutorial is dismissed.
+    Its text scrolls within the same upper lane; keep the close target 44px. */
+ #game-canvas .drak-onboarding-toast{top:calc(var(--mh-top) + 44px);width:min(320px,calc(100vw - var(--mh-left) - var(--mh-right) - 16px));pointer-events:none}
+ #game-canvas .drak-onboarding-card{box-sizing:border-box;max-height:64px;padding:4px;gap:4px}
+ #game-canvas .drak-onboarding-copy{min-width:0;max-height:54px;overflow:auto;touch-action:pan-y;pointer-events:auto}
+ #game-canvas .drak-onboarding-skip{flex:none;width:44px;height:44px;min-width:44px;min-height:44px;pointer-events:auto;touch-action:manipulation}
 }
