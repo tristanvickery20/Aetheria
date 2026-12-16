@@ -27,7 +27,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
    if(v?.requestId!==request.current)return;
    request.current="";if(timer.current)clearTimeout(timer.current);setBusy(false);
    if(compact&&v.ok&&Number.isSafeInteger(v.gearRevision)&&typeof v.structureId==="string"){setReceipt({revision:v.gearRevision,structureId:v.structureId});setLocked(null);}
-   setNotice(v.ok?"Piece placed and saved.":buildPlacementReason(String(v.reason??"invalid")));
+   setNotice(v.ok?"Piece placed and saved.":compact?buildPlacementReason(String(v.reason??"invalid")):String(v.reason??"Placement failed"));
   });
   return()=>{off?.();if(timer.current)clearTimeout(timer.current);};
  },[room,kind,compact]);
@@ -66,7 +66,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
   }
   const id=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
   request.current=id;setBusy(true);setNotice("Placing…");
-  timer.current=setTimeout(()=>{if(request.current===id){request.current="";setBusy(false);if(compact)setUncertain(gear.revision);setNotice("Result unavailable. Check saved kits.");}},10000);
+  timer.current=setTimeout(()=>{if(request.current===id){request.current="";setBusy(false);if(compact)setUncertain(gear.revision);setNotice(compact?"Result unavailable. Check saved kits.":"Result unavailable. Check your saved kit before retrying.");}},10000);
   room.send("drakPlace",{...cmd,requestId:id});
  }
  if(compact){

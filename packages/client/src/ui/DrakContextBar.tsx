@@ -89,7 +89,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
    const i=codes.indexOf(e.code);if(mode==="exploration"&&i>=0){e.preventDefault();void activate(i);}
   };
   window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
- },[mode,override,combat,inventoryOpen,slots,gear,dead,placing,mobile,mobileMode.draft]);
+ },[mode,override,combat,inventoryOpen,slots,gear,dead,placing,mobile,mobileMode.draft,constructing]);
  const mount=mobile?document.getElementById("game-canvas"):null;
  return <>
   {mount&&exploring&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
