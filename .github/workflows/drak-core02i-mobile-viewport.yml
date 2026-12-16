@@ -1,7 +1,7 @@
 name: CORE-02I targeted mobile viewport regression
 on:
-  pull_request:
-    branches: [drak/core-02i-performance]
+  push:
+    branches: [drak/core-02i-mobile-viewport]
   workflow_dispatch:
 permissions:
   contents: read
