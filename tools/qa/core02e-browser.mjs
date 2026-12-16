@@ -4,6 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {seedExploration,exerciseExploration,explorationGeometry} from './core02d-exploration.mjs';
 import {seedConstruction,exerciseConstruction} from './core02e-construction.mjs';
+import {seedTaming,exerciseTaming} from './core02f-taming.mjs';
 const {chromium,webkit}=createRequire(process.env.QA_BROWSER_PACKAGE)('playwright');
 const base='http://127.0.0.1:2567',ui='http://127.0.0.1:5173';
 const diagnostic=process.env.QA_DIAGNOSTIC==='1';
@@ -99,12 +100,15 @@ async function run(engine,name,w,h,touch,notch){
  const a=await actor();
  const explorationCase=name.endsWith('-gather')?'gather':name.endsWith('-npc')?'npc':null;
  const constructionCase=name.startsWith('construction-');
+ const tamingCase=name.startsWith('taming-')?name.split('-')[1]:null;
  if(explorationCase)await seedExploration(a,explorationCase);
  if(constructionCase)await seedConstruction(a);
+ if(tamingCase)await seedTaming(a,tamingCase);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
  await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(tamingCase){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await exerciseTaming(page,a,tamingCase,name,check,w,h,notch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(constructionCase){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await exerciseConstruction(page,a,name,check,w,h,notch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(explorationCase){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await exerciseExploration(page,a,explorationCase,name,check);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(diagnostic){
@@ -164,6 +168,7 @@ async function run(engine,name,w,h,touch,notch){
   check(await page.locator('.drak-place-overlay,.drak-build-arc').count()===0,name+' '+mode+' no automatic placement');
   if(mode==='combat')await combatGeometry(page,name,w,h,notch);else check(await page.locator('.drak-combat-arc').count()===0,name+' no arc in '+mode);
   check(await page.locator('.drak-exploration-arc').count()===(mode==='exploration'?1:0),name+' exploration actions only in confirmed exploration');
+  check(await page.locator('.drak-tame-arc').count()===(mode==='taming'?1:0),name+' taming actions only in confirmed taming');
  }
  const afterModes=await page.evaluate(()=>{const s=window.qaStore.getState();return {gear:JSON.stringify(s.characters.find(c=>c.id===s.characterId).drakGear),commands:window.qaModeCommands,camera:window.qaCamera};});
  check(afterModes.gear===snapshot,name+' gear and inventory unchanged');check(!afterModes.commands.some(c=>['attack','drakSubdue','feedAnimal','drakPlace','drakFood','drakRecovery','drakCastSpell','drakActionSurge','drakOffHand','skill','pickup','useItem','toggleFly','mount','biomeSpell'].includes(c)),name+' no gameplay commands on switching',{commands:afterModes.commands});
@@ -183,7 +188,7 @@ async function run(engine,name,w,h,touch,notch){
   const hit=await tool.evaluate(e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e};});
   check(hit.w>=44&&hit.h>=44&&hit.hit,name+' menu utility reachable '+await tool.getAttribute('aria-label'),hit);
  }
- if(actorClass==='fighter')check(await utilities.getByRole('button',{name:'Subdue',exact:true}).count()===1,name+' conditional fighter Subdue preserved');
+ if(actorClass==='fighter')check(await utilities.getByRole('button',{name:'Subdue',exact:true}).count()===0,name+' native mobile Subdue now lives in confirmed Taming');
  if(actorClass==='novice'){
   await utilities.getByRole('button',{name:'auto-pot',exact:true}).tap();
   const auto=page.locator('h3').filter({hasText:/auto/i});await auto.waitFor();check(await auto.isVisible(),name+' legacy auto-potion configuration reachable');
@@ -215,7 +220,8 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(let i=group*2;i<group*2+2;i++){const spec=process.env.QA_CONSTRUCTION_CASES;const focus=spec?Object.fromEntries(spec.split(',').map(s=>s.split(':')))[i]:'full';if(!focus)continue;process.env.QA_CONSTRUCTION_FOCUS=focus;const [w,h,l,r,b]=layouts[i];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}}
+if(suite.startsWith('taming-')){const engine=suite.endsWith('webkit')?webkit:chromium;const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
+else if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(let i=group*2;i<group*2+2;i++){const spec=process.env.QA_CONSTRUCTION_CASES;const focus=spec?Object.fromEntries(spec.split(',').map(s=>s.split(':')))[i]:'full';if(!focus)continue;process.env.QA_CONSTRUCTION_FOCUS=focus;const [w,h,l,r,b]=layouts[i];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('exploration-')){const engine=suite.endsWith('webkit')?webkit:chromium;await run(engine,suite+'-gather',844,390,true,[47,47,21]);await run(engine,suite+'-npc',667,375,true,[0,0,0]);}
 else if(suite.startsWith('webkit-single-')){const i=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(i)&&i>=0&&i<layouts.length);const [w,h,l,r,b]=layouts[i];await run(webkit,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 else if(diagnostic){for(const [w,h,l,r,b] of layouts.slice(0,2))await run(webkit,process.env.QA_REV+'-webkit-'+w+'x'+h,w,h,true,[l,r,b]);}

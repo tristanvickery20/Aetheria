@@ -92,6 +92,17 @@
  #game-canvas .drak-build-confirm:disabled{border-color:#aa7468;background:#4a2621}
  #game-canvas .drak-build-status{position:absolute;right:148px;bottom:100px;width:168px;max-width:32vw;display:grid;gap:2px;padding:3px 5px;box-sizing:border-box;background:#15110dd9;border:1px solid #af7869;border-radius:4px;color:#f2c0b3;font:10px/1.15 Georgia,serif;text-align:center;pointer-events:none;overflow-wrap:anywhere}
  #game-canvas .drak-build-status[data-valid=true]{border-color:#b5ce91;color:#cfe5aa}
+ /* CORE-02F: nonlethal action replaces the lethal primary only in Taming. */
+ #game-canvas:has(.drak-tame-arc) .drak-attack{visibility:hidden;pointer-events:none}
+ #game-canvas .drak-tame-arc{position:absolute;right:var(--mh-right);bottom:var(--mh-bottom);width:140px;height:140px;z-index:27;pointer-events:none}
+ #game-canvas .drak-tame-button{position:absolute;right:76px;bottom:0;width:44px;height:44px;min-width:44px;min-height:44px;box-sizing:border-box;display:grid;align-content:center;justify-items:center;gap:0;border:1px solid #a38965;border-radius:50%;background:radial-gradient(circle at 35% 25%,#544033,#181210 72%);color:#f1dfb9;font:18px/1 Georgia,serif;pointer-events:auto;touch-action:none}
+ #game-canvas .drak-tame-button small{font:9px/1 Georgia,serif;max-width:42px;text-align:center;pointer-events:none}
+ #game-canvas .drak-tame-button:disabled{opacity:.45}
+ #game-canvas .drak-tame-primary{right:0;width:68px;height:68px;border:2px solid #b5ce91;background:radial-gradient(circle at 35% 25%,#536d3d,#1b2c1b 72%)}
+ #game-canvas .drak-tame-status{position:absolute;right:148px;bottom:75px;width:146px;max-width:32vw;display:grid;gap:3px;padding:4px 6px;box-sizing:border-box;background:#15110de8;border:1px solid #a38965;border-radius:4px;color:#ead8b5;font:10px/1.15 Georgia,serif;pointer-events:none;overflow-wrap:anywhere}
+ #game-canvas .drak-tame-meter{display:grid;grid-template-columns:1fr 46px;align-items:center;gap:2px}
+ #game-canvas .drak-tame-meter progress{width:46px;height:7px;accent-color:#a9c88a}
+ #game-canvas .drak-tame-status [data-owned=true]{color:#cfe5aa}
  /* Tutorial remains actionable but never anchors across top navigation.
     The central card is below target details and above the action strip.
     Keep its decoration below interactive menus, not above their dialogs. */

@@ -88,6 +88,11 @@ export class DrakTamingService {
  private adopt(s:SpawnState,write:{version:string;location:Location},attempts:Attempts,consumed=false){
   s.version=write.version;s.location=write.location;s.attempt=attempts.attempt;s.wolf=attempts.wolf;s.wolfRead=s.wolf?advanceDrakWolfAttempt(s.wolf,s.wolf.updatedAt)?.state??null:null;s.consumed=consumed;
  }
+ /** Read-only passive progress, including the existing durable claim expiry. */
+ passiveProgress(token:object):number{
+  const s=this.spawns.get(token),a=s?.attempt;
+  return a&&!s?.consumed&&this.now()-a.lastFeedAt<DRAK_TAME_RESERVATION_MS?a.feeds/3:0;
+ }
  wolfState(token:object):DrakWolfRead|null{
   const s=this.spawns.get(token);if(!s?.wolf)return null;
   if(!s.busy&&!s.blocked&&this.now()-s.wolf.updatedAt>=250){

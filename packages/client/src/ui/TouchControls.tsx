@@ -261,6 +261,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const gather=node&&target&&me?gatherAvailability(node,target,me,gear,inventoryOpen):null;
   const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead||!!gather&&!gather.available);
   function sendAttack(){
+    if(mobile&&document.querySelector(".drak-tame-arc"))return;
     if(!room.state.players.get(room.sessionId))return;
     const tid=useStore.getState().targetMonsterId;
     if(mobile&&gather){
@@ -386,10 +387,10 @@ export function UtilityActions({room,mobileMenu=false,onAction}:{room:Room<World
             onClick={wrap(() => room.send("mount", {}))}
           />
         )}
-        {me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
+        {!mobileMenu&&me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
           <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={wrap(()=>room.send("drakSubdue",{monsterId:targetId}))}/>
         )}
-        {nearAnimalId && (
+        {nearAnimalId && (!mobileMenu||!me?.drakRulesLevel) && (
           <ActionBtn
             label={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"🍖":"🌾"} name={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"Feed meat":t('touch.feed')} hint={t('touch.feedHint')}
             size="sm" variant="bot-on"
