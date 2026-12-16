@@ -182,7 +182,14 @@ async function run(engine,name,w,h,touch,notch){
  await page.evaluate(()=>{window.qaRecenter=0;window.addEventListener('drak-camera-recenter',()=>window.qaRecenter++);});
  await utilities.getByRole('button',{name:'Camera',exact:true}).tap();
  await utilities.waitFor({state:'hidden'});check(await page.evaluate(()=>window.qaRecenter)===1,name+' Menu camera invokes existing action exactly once');
- await page.locator('.drak-inventory-launcher').tap();const inventoryClose=page.getByRole('button',{name:'Close inventory',exact:true});await inventoryClose.waitFor({timeout:12000});if(actorClass!=='novice')await page.locator('.drak-world-inventory').waitFor({timeout:12000});else check(await inventoryClose.locator('xpath=ancestor::*[@role="dialog"]').count()===1,name+' legacy inventory dialog');check(await page.evaluate(()=>window.qaStore.getState().inventoryOpen),name+' actual inventory tap');await inventoryClose.click({timeout:12000});await inventoryClose.waitFor({state:'hidden',timeout:12000});check(!await page.evaluate(()=>window.qaStore.getState().inventoryOpen),name+' inventory closes');
+ await page.locator('.drak-inventory-launcher').tap();
+ const inventory=actorClass==='novice'?page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Close',exact:true})}):page.locator('.drak-world-inventory');
+ await inventory.waitFor({timeout:12000});
+ check(await page.evaluate(()=>window.qaStore.getState().inventoryOpen),name+' actual inventory tap');
+ if(actorClass==='novice')check(await inventory.getByText('Bag',{exact:true}).isVisible(),name+' legacy Bag rendered');
+ await inventory.getByRole('button',{name:actorClass==='novice'?'Close':'Close inventory',exact:true}).click({timeout:12000});
+ await inventory.waitFor({state:'hidden',timeout:12000});
+ check(!await page.evaluate(()=>window.qaStore.getState().inventoryOpen),name+' inventory closed');
  const tip=page.locator('.drak-tutorial-tip');await tip.waitFor({timeout:12000});const buttons=tip.locator('button');for(const b of await buttons.all()){const hit=await b.evaluate(e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e};});check(hit.w>=44&&hit.h>=44&&hit.hit,name+' tutorial action target',hit);}
  await page.locator('.drak-menu-launcher').tap();await page.getByRole('dialog').first().waitFor();await page.screenshot({path:'qa-evidence/'+name+'-menu.png'});
  await page.getByRole('dialog').first().locator('button').first().tap();await page.getByRole('dialog').first().waitFor({state:'hidden',timeout:12000});
