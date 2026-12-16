@@ -51,10 +51,12 @@ async function exerciseCombat(page,context,engine,name,w,h,notch){
   await page.waitForTimeout(120);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[l,r]});
   await page.waitForTimeout(100);
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[l]});
+  // CDP touchEnd lists fingers to release, NOT fingers remaining.
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[r]});
   await page.waitForTimeout(150);
   const held=await page.evaluate(()=>window.qaStick.at(-1));
   check(held&&Math.hypot(held.x,held.y)>.05,name+' primary second thumb does not release joystick',{held});
+  check(await count()===initial+1,name+' primary dispatches before movement thumb release');
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await cdp.detach();
   await page.waitForTimeout(250);
@@ -95,7 +97,7 @@ async function run(engine,name,w,h,touch,notch){
  const a=await actor();
  check(a.character.job===actorClass,name+' real character class '+actorClass);
  await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
- await page.locator('.drak-actions .drak-slot-row').waitFor({timeout:60000});
+ await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
  if(diagnostic){
   await page.waitForTimeout(1500);await page.screenshot({path:'qa-evidence/'+name+'-diagnostic.png'});
@@ -118,6 +120,7 @@ async function run(engine,name,w,h,touch,notch){
  const mobileExpected=touch&&process.env.QA_REV==='candidate';
  if(mobileExpected){await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});await page.evaluate(()=>{const s=window.qaStore.getState(),m=[...s.room.state.monsters.values()].find(m=>m.kind==='wolf'&&!m.dead);if(m)s.setTarget(m.id);});}
  let m=await measure(page);console.log(JSON.stringify({name,phase:'initial',...m}));
+ if(actorClass==='novice'){const rows=page.locator('.drak-actions .drak-slot-row');check(await rows.count()===2,name+' legacy ability and item rows retained');check(await page.getByLabel('Item slots',{exact:true}).locator('.drak-slot').count()===12,name+' legacy item slots retained');}
  await page.screenshot({path:'qa-evidence/'+name+'-initial.png'});
  check(m.slots.length===12,name+' twelve assignments');
  if(mobileExpected){
