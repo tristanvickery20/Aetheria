@@ -1,0 +1,30 @@
+# Existing staging Blueprint only. No production services or new resources.
+services:
+  - type: web
+    name: drak-infra03-stage
+    runtime: node
+    plan: free
+    region: ohio
+    branch: drak/core-02i-mobile-viewport
+    autoDeployTrigger: off
+    healthCheckPath: /health
+    buildCommand: >-
+      test "$RENDER_SERVICE_ID" = srv-dcgj8eugekts73f6faag && test "$RENDER_GIT_COMMIT" = 51fbd19db8ef674054548642f2e81f49470e926c && corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @game/shared build && corepack pnpm --filter @game/server exec prisma generate && corepack pnpm --filter @game/server build && corepack pnpm --filter @game/client exec vite build && mkdir -p scripts && curl -fsSL --max-time 60 https://raw.githubusercontent.com/tristanvickery20/Aetheria/0880ebc459127a5ea6a4f5ff4bf6c2ffb0598a5e/scripts/drak-infra05-redis.sh -o scripts/drak-infra05-redis.sh && test "$(git hash-object scripts/drak-infra05-redis.sh)" = f810483f3e29202e532c9d215c691deaa8da45ca && bash scripts/drak-infra05-redis.sh && curl -fsSL --max-time 60 https://raw.githubusercontent.com/tristanvickery20/Aetheria/951192d565aa0e07ce5346f1797231f543c1803e/scripts/drak-02i-viewport-probe.mjs -o packages/client/drak-02i-viewport-probe.mjs && test "$(git hash-object packages/client/drak-02i-viewport-probe.mjs)" = ad00d0baac09479e53c91e961e56602ef26fe8e0
+    startCommand: node packages/client/drak-02i-viewport-probe.mjs
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DRAK_PREVIEW_INVITE
+        generateValue: true
+      - key: DRAK_INFRA03_STAGE
+        value: "1"
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DEV_BOTS
+        value: "0"
+      - key: ENFORCE_HTTPS
+        value: "true"
