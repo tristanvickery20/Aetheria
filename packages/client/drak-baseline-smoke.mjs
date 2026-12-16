@@ -772,43 +772,46 @@ async function main() {
     returned.send("drakDoor",{id:door,open:true,revision:1});
     await waitFor("door reopened",()=>Array.from(second.state.structures).find(p=>p.id===door&&p.doorOpen===true&&p.revision===2));
     console.log("[PASS] crafted construction kits, peer visibility, persisted door state and reconnect");
-    // Network control regression using a disposable Fighter. No new account,
-    // production spawn endpoint, direct client mode command or fake UI state.
+    // Network control regression using a fresh disposable Fighter under the existing account.
+    // No production spawn endpoint, direct client mode command or fake UI state.
     const priorOrc=winner.account.characterId===orcAccount.characterId?returned:gatherers.find(g=>g.account.characterId===orcAccount.characterId)?.r;
     assert.ok(priorOrc,"known Fighter fixture connection");
     if(priorOrc){const oldSid=priorOrc.sessionId;await priorOrc.leave();rooms.delete(priorOrc);await waitFor("fighter left before control fixture",()=>!second.state.players.has(oldSid));}
     const controlWolf=await waitFor("isolated living hostile for controls",()=>Array.from(second.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead&&m.hp>0).sort((a,b)=>Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,b.pos)))-Math.min(...Array.from(second.state.players.values()).map(p=>distance(p.pos,a.pos))))[0]);
-    const controlRow=await db.character.findUniqueOrThrow({where:{id:orcAccount.characterId}});
+    const controlHero=await post("/api/auth/characters",{name:"ci_"+tag+"_ctl",job:"fighter",appearance:{race:"variant_human"}},orcAccount.token);
+    const controlAccount={...orcAccount,characterId:controlHero.character.id};
+    const controlRow=await db.character.findUniqueOrThrow({where:{id:controlAccount.characterId}});
     const priorGear=JSON.parse(controlRow.drakGearJson);
     // Isolated CI fixture gear. Preserve other bag entries; actual draw is a
     // server transaction and must replicate to the observing peer.
     const combatGear={...priorGear,grip:"one",slots:{...priorGear.slots,main_hand:"wood_axe"},preferredWeapon:"longsword",bag:{...priorGear.bag,longsword:1}};
     delete combatGear.bag.wood_axe;
-    await db.character.update({where:{id:orcAccount.characterId},data:{posX:controlWolf.pos.x,posZ:controlWolf.pos.z,hp:controlRow.maxHp,drakGearJson:JSON.stringify(combatGear)}});
-    const controls=await connect(orcAccount,roomId);
+    await db.character.update({where:{id:controlAccount.characterId},data:{posX:controlWolf.pos.x,posZ:controlWolf.pos.z,level:5,exp:6500,hp:44,maxHp:44,drakProfileJson:JSON.stringify({...controlHero.character.drakProfile,level:5}),drakGearJson:JSON.stringify(combatGear)}});
+    const controls=await connect(controlAccount,roomId);
     const controlSelf=()=>controls.state.players.get(controls.sessionId);
-    const controlPath="/api/auth/characters/"+orcAccount.characterId+"/drak-gear";
-    const controlTarget=await waitFor("nearby control hostile",()=>{const p=controlSelf();return p&&Array.from(controls.state.monsters.values()).find(m=>m.kind==="wolf"&&!m.dead&&m.hp>0&&distance(p.pos,m.pos)<=2.5);});
+    const controlPath="/api/auth/characters/"+controlAccount.characterId+"/drak-gear";
+    let controlTarget,controlSeq=0;
     // Explicit engagement if AI has not yet chosen this player. Repeat only
     // until drawn; do not automatically attack after the successful draw.
     let drawFeedback;
     controls.onMessage("drakCombatFeedback",m=>{drawFeedback=m;});
     controls.onMessage("drakRestFeedback",m=>{drawFeedback=m;});
     try{
-      const until=Date.now()+10000;
+      const until=Date.now()+12000;
       while(Date.now()<until){
-        if(controlSelf()?.drakInCombat&&JSON.parse(controlSelf().drakVisualGearJson).slots.main_hand==="longsword")break;
-        if(!controlSelf()?.drakInCombat)controls.send("attack",{targetId:controlTarget.id});
+        const p=controlSelf();if(p?.drakInCombat&&JSON.parse(p.drakVisualGearJson).slots.main_hand==="longsword")break;
+        if(p&&!p.drakInCombat&&!p.dead){controlTarget=Array.from(controls.state.monsters.values()).filter(m=>m.kind==="wolf"&&!m.dead&&m.hp>0).sort((a,b)=>distance(p.pos,a.pos)-distance(p.pos,b.pos))[0];if(controlTarget){const d=distance(p.pos,controlTarget.pos);if(d>2){controls.send("input",{mx:(controlTarget.pos.x-p.pos.x)/d,mz:(controlTarget.pos.z-p.pos.z)/d,rotY:0,seq:++controlSeq});}else{controls.send("input",{mx:0,mz:0,rotY:0,seq:++controlSeq});controls.send("attack",{targetId:controlTarget.id});}}}
         await sleep(200);
       }
+      controls.send("input",{mx:0,mz:0,rotY:0,seq:++controlSeq});
       assert.ok(controlSelf()?.drakInCombat&&JSON.parse(controlSelf().drakVisualGearJson).slots.main_hand==="longsword","authoritative combat entry and preferred weapon draw");
     }catch(e){
-      const p=controlSelf(),m=controls.state.monsters.get(controlTarget.id),saved=await db.character.findUniqueOrThrow({where:{id:orcAccount.characterId},select:{drakGearJson:true,hp:true,posX:true,posZ:true}});
+      const p=controlSelf(),m=controlTarget&&controls.state.monsters.get(controlTarget.id),saved=await db.character.findUniqueOrThrow({where:{id:controlAccount.characterId},select:{drakGearJson:true,hp:true,posX:true,posZ:true}});
       console.error("[control fixture]",JSON.stringify({combat:p?.drakInCombat,hp:p?.hp,dead:p?.dead,position:p?.pos,gear:p?.drakVisualGearJson,target:m&&{id:m.id,targetId:m.targetId,hp:m.hp,pos:m.pos},saved,feedback:drawFeedback}));
       throw e;
     }
     await waitFor("peer sees combat and drawn weapon",()=>{const p=second.state.players.get(controls.sessionId);return p?.drakInCombat&&JSON.parse(p.drakVisualGearJson).slots.main_hand==="longsword";});
-    const drawn=await loadGear(controlPath,orcAccount.token);
+    const drawn=await loadGear(controlPath,controlAccount.token);
     assert.equal(drawn.revision,combatGear.revision+1);
     assert.equal(drawn.bag.wood_axe,1);assert.equal(drawn.bag.longsword,undefined);
     console.log("[PASS] real hostile engagement automatically draws saved preferred weapon and replicates combat mode");
