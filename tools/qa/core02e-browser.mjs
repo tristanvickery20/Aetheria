@@ -20,7 +20,7 @@ const failures=[];
 function check(ok,label,details={}){console.log(JSON.stringify({check:label,pass:!!ok,...details}));if(!ok)failures.push(label);}
 async function post(path,body,token){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});assert.ok(r.ok,path+' '+r.status);return r.json();}
 async function actor(){const username='qa'+randomBytes(5).toString('hex'),password='TestA9!'+randomBytes(12).toString('hex');const reg=await post('/api/auth/register',{username,password,inviteCode:process.env.DRAK_PREVIEW_INVITE});const {character}=await post('/api/auth/characters',{name:username,job:actorClass,appearance:{race:'elf'}},reg.token);return {username,token:reg.token,character};}
-async function measure(page){return page.evaluate(()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};const q=s=>document.querySelector(s),row=q('.drak-actions .drak-slot-row'),rr=rect(row);const boxes={};for(const s of ['.drak-player','.drak-target','.drak-rail','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap','.drak-minimap-surface','.drak-minimap-clear','.drak-joystick','.drak-attack','.drak-utility-toggle','.drak-utility','.drak-actions','.drak-compass','.drak-place-overlay'])boxes[s]=rect(q(s));return {mobile:matchMedia('(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px)').matches,viewport:[innerWidth,innerHeight],row:rr,scroll:row.scrollLeft,max:row.scrollWidth-row.clientWidth,slots:[...row.querySelectorAll('.drak-slot')].map(e=>{const r=rect(e);return {...r,full:r.x>=rr.x-.5&&r.right<=rr.right+.5,hit:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.closest('.drak-slot')===e};}),boxes};});}
+async function measure(page){return page.evaluate(()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};const q=s=>document.querySelector(s),row=q('.drak-actions .drak-slot-row'),rr=rect(row);const boxes={};for(const s of ['.drak-player','.drak-target','.drak-rail','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap','.drak-minimap-surface','.drak-minimap-clear','.drak-joystick','.drak-attack','.drak-utility-toggle','.drak-utility','.drak-actions','.drak-compass','.drak-place-overlay'])boxes[s]=rect(q(s));return {mobile:matchMedia('(hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px)').matches,viewport:[innerWidth,innerHeight],row:rr,scroll:row.scrollLeft,max:row.scrollWidth-row.clientWidth,slots:[...row.querySelectorAll('.drak-slot')].map(e=>{const r=rect(e);return {...r,full:r.x>=rr.x-.5&&r.right<=rr.right+.5,hit:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.closest('.drak-slot')===e,hitElement:document.elementFromPoint(r.x+r.w/2,r.y+r.h/2)?.className};}),boxes};});}
 const overlap=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.x,b.x)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)>1;
 
 async function combatGeometry(page,name,w,h,notch){
@@ -104,7 +104,7 @@ async function run(engine,name,w,h,touch,notch){
  const tamingCase=name.startsWith('taming-')?name.split('-')[1]:null;
  const craftingCase=name.startsWith('crafting-');
  if(explorationCase)await seedExploration(a,explorationCase);
- if(constructionCase)await seedConstruction(a);
+ if(constructionCase||(touch&&name.startsWith('hud-viewport-')))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
@@ -164,6 +164,22 @@ async function run(engine,name,w,h,touch,notch){
   check(await page.locator('.drak-mobile-minimap').count()===0,name+' portrait retains prior layout');
   await page.setViewportSize({width:w,height:h});await launcher.waitFor();
   check(await launcher.getAttribute('data-mode')==='exploration',name+' restores mobile mode on rotation');
+  // Check the second arc affected by the short-height CSS, without placing
+  // any structures or repeating accepted gameplay transactions.
+  await page.setViewportSize({width:w,height:250});
+  const tip=page.locator('.drak-tutorial-tip');
+  if(await tip.isVisible()){await tip.locator('button').first().tap();await tip.waitFor({state:'hidden'});}
+  await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
+  await dialog.getByRole('button',{name:'Construction',exact:true}).tap();
+  await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});
+  await page.locator('.drak-construction-slot[data-item="timber_foundation_kit"]').tap();
+  const group=page.getByRole('group',{name:'Construction placement'});await group.waitFor();
+  const constructionBounds=await page.evaluate(()=>['.drak-build-button','.drak-build-status','.drak-mobile-mode-launcher','.drak-actions .drak-slot-row','.drak-joystick','.drak-mobile-minimap','.drak-menu-launcher','.drak-inventory-launcher'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>{const r=e.getBoundingClientRect();return {s,x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})));
+  const buildButtons=constructionBounds.filter(x=>x.s==='.drak-build-button');
+  check(buildButtons.length===6,name+' six compact construction controls at 250px');
+  for(const x of buildButtons){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.right<=w-notch[1]+.5&&x.bottom<=250-notch[2]+.5,name+' construction control reachable',x);for(const y of constructionBounds.filter(y=>y!==x))check(!overlap(x,y),name+' construction target clear of '+y.s,{x,y});}
+  await group.getByRole('button',{name:'Cancel',exact:true}).tap();await group.waitFor({state:'hidden'});
+  check(await group.count()===0,name+' preview cancellation retained');
   check(errors.length===0,name+' no uncaught errors',{errors});
   return;
  }
