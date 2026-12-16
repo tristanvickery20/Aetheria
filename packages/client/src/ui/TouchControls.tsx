@@ -5,18 +5,13 @@ import {gatherAvailability,nearestOwnedDrop,potionQuantity} from "./drakMobileEx
 import { useStore } from "../store";
 import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
-import { useMobileModeLayout } from "./MobileModePicker";
+import { useMobileModeLayout, useTouchInput } from "./MobileModePicker";
 import { useCombatPress } from "./useCombatPress";
 
 /** Virtual joystick + radial action buttons. Works for touch AND mouse. */
 export function TouchControls({ room }: { room: Room<WorldState> }) {
   const t = useT();
-  const [isTouch, setIsTouch] = useState(false);
-
-  useEffect(() => {
-    const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
-    setIsTouch(touch);
-  }, []);
+  const isTouch = useTouchInput();
 
   return (
     <>
