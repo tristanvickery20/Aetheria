@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {emptyDrakGear,freshDrakKnowledge,learnDrakEngram,knowledgeEntitlement,knowledgeSpent} from "@game/shared";
-import {recipeView,filterRecipes,confirmationCurrent,craftingDisciplines} from "./src/ui/drakCraftingView.ts";
+import {recipeView,filterRecipes,confirmationCurrent,craftingDisciplines} from "./src/ui/drakCraftingProjection.ts";
 const gear={...emptyDrakGear(),bag:{wood_log:6,stone_chunk:6}};
 function knowledge(level=1,ids=[]){let state=freshDrakKnowledge();for(const recipeId of ids){const r=learnDrakEngram(state,level,{recipeId,revision:state.revision});assert.ok(r.ok);state=r.state;}return {state,level,points:knowledgeEntitlement(level)-knowledgeSpent(state)};}
 const access={woodworking:false};

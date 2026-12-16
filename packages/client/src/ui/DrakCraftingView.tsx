@@ -1,7 +1,7 @@
 import {useState,useRef} from "react";
 import {drakEngram,drakItem,type GearStateV1,type DrakStationAccess} from "@game/shared";
 import {ItemArt} from "./DrakBagItems";
-import {craftingDisciplines,filterRecipes,recipeView,confirmationCurrent,learnFailure,type CraftKnowledge,type CraftConfirmation} from "./drakCraftingView";
+import {craftingDisciplines,filterRecipes,recipeView,confirmationCurrent,learnFailure,type CraftKnowledge,type CraftConfirmation} from "./drakCraftingProjection";
 import "./DrakCraftingView.css";
 type Props={gear:GearStateV1;knowledge:CraftKnowledge|null;access:DrakStationAccess;actorReady:boolean;busy:boolean;refreshBlocked:boolean;notice:string;error:string;onCraft:(id:string)=>void;onLearn:(id:string)=>void;onRefresh:()=>void;onInventory:()=>void;onClose:()=>void};
 const pretty=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);

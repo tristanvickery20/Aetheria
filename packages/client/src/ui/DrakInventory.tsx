@@ -13,7 +13,7 @@ import type {Room} from "colyseus.js";
 import {drakWoodworkingNearby,planDrakCraft,drakFixtureNearby,readBuildProjection,type DrakStationAccess,type BuildPiece,type WorldState} from "@game/shared";
 import {readDrakKnowledge,knowledgeEntitlement,knowledgeSpent,learnDrakEngram,type DrakKnowledge} from "@game/shared";
 import {DrakCraftingView} from "./DrakCraftingView";
-import {craftFailure} from "./drakCraftingView";
+import {craftFailure} from "./drakCraftingProjection";
 
 const label=(s:string)=>s.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase());
 const left:DrakEquipmentSlot[]=["head","chest","hands","main_hand","off_hand","legs","wrists"];
@@ -65,7 +65,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
   return {woodworking,leatherworking:woodworking,cooking:near("campfire"),smithing:near("forge")};
  }
  function craftRecipe(recipeId:string){
-  if(!room||!knowledge||craftPending.current||knowledgePending.current||busy||knowledgeLoading||craftUncertain||craftRevision!==null&&gear.revision<craftRevision)return;
+  if(!room||!knowledge||craftPending.current||knowledgePending.current||busy||knowledgeLoading||knowledgeError||craftUncertain||craftRevision!==null&&gear.revision<craftRevision)return;
   const p=room.state.players.get(room.sessionId);
   if(!p||p.dead||p.hp<=0||p.drakRestKind||p.mounted||p.flying)return;
   const cmd={recipeId,gearRevision:gear.revision,knowledgeRevision:knowledge.state.revision};
@@ -110,7 +110,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
   return()=>{active=false;};
  },[tab,knowledgeEndpoint,token,profile.level,refreshKnowledge]);
  async function learnRecipe(id:string){
-  if(!knowledge||knowledgePending.current||craftPending.current||knowledgeLoading||busy||craftUncertain||craftRevision!==null&&gear.revision<craftRevision)return;
+  if(!knowledge||knowledgePending.current||craftPending.current||knowledgeLoading||busy||knowledgeError||craftUncertain||craftRevision!==null&&gear.revision<craftRevision)return;
   const preview=learnDrakEngram(knowledge.state,knowledge.level,{recipeId:id,revision:knowledge.state.revision});
   if(!preview.ok)return;
 
@@ -133,7 +133,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  async function refreshCraft(){
   if(busy||craftPending.current||knowledgePending.current||knowledgeLoading)return;
   setBusy(true);setKnowledgeError("");
-  try{const r=await fetch(endpoint,{headers});if(!r.ok)throw Error("Unable to refresh saved inventory");accept((await r.json()).gear);setCraftUncertain(false);setRefreshKnowledge(n=>n+1);setCraftNotice("Saved inventory refreshed.");}catch(e){setKnowledgeError(e instanceof Error?e.message:"Refresh failed.");}finally{setBusy(false);}
+  try{const r=await fetch(endpoint,{headers});if(!r.ok)throw Error("Unable to refresh saved inventory");accept((await r.json()).gear);setError("");setCraftUncertain(false);setRefreshKnowledge(n=>n+1);setCraftNotice("Saved inventory refreshed.");}catch(e){setKnowledgeError(e instanceof Error?e.message:"Refresh failed.");}finally{setBusy(false);}
  }
  function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
@@ -161,9 +161,9 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const main=drakItem(gear.slots.main_hand);
  function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
  const live=room?.state.players.get(room.sessionId);
- if(tab==="crafting")return <DrakCraftingView gear={gear} knowledge={knowledge} access={stationAccess()} actorReady={!!live&&!live.dead&&live.hp>0&&!live.drakRestKind&&!live.mounted&&!live.flying} busy={busy||craftBusy||knowledgeBusy||knowledgeLoading||!!knowledgeError||craftUncertain||craftRevision!==null&&gear.revision<craftRevision} notice={craftNotice} refreshBlocked={busy||craftBusy||knowledgeBusy||knowledgeLoading} error={knowledgeError} onCraft={craftRecipe} onLearn={id=>void learnRecipe(id)} onRefresh={()=>void refreshCraft()} onInventory={()=>setTab("inventory")} onClose={onClose}/>;
+ if(tab==="crafting")return <DrakCraftingView gear={gear} knowledge={knowledge} access={stationAccess()} actorReady={!!live&&!live.dead&&live.hp>0&&!live.drakRestKind&&!live.mounted&&!live.flying} busy={busy||craftBusy||knowledgeBusy||knowledgeLoading||!!knowledgeError||!!error||craftUncertain||craftRevision!==null&&gear.revision<craftRevision} notice={craftNotice} refreshBlocked={busy||craftBusy||knowledgeBusy||knowledgeLoading} error={knowledgeError||error} onCraft={craftRecipe} onLearn={id=>void learnRecipe(id)} onRefresh={()=>void refreshCraft()} onInventory={()=>setTab("inventory")} onClose={onClose}/>;
  return <main className="di-screen">
-  <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
+  <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button><button type="button" onClick={()=>setTab("crafting")}>Recipes</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
   <p className="di-notice">Saved Drak equipment, wolf loot and gathered materials · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
   <div className="di-layout">
    <section className="di-panel di-sheet">
