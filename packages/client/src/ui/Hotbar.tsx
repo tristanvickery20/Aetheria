@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { cloneElement, useEffect, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import type { Room } from "colyseus.js";
 import { JOBS, readDrakGearJson, canTwoWeaponAttack, fullCasterSlots, DRAK_SPELLS, type DrakSpellId, type JobId, type Player, type WorldState } from "@game/shared";
 import { useStore } from "../store";
+import { mobileAbilityIndices } from "./drakMobileCombat";
+import { useCombatPress } from "./useCombatPress";
 
 const WIZARD_SLOTS:Readonly<Record<number,{spellId:DrakSpellId;slot:0|1|2|3;label:string}>>={
  0:{spellId:"fire_bolt",slot:0,label:"Fire Bolt"},1:{spellId:"acid_splash",slot:0,label:"Acid"},2:{spellId:"magic_missile",slot:1,label:"Missile I"},
  5:{spellId:"magic_missile",slot:2,label:"Missile II"},6:{spellId:"magic_missile",slot:3,label:"Missile III"}
 };
-export function Hotbar({ room }: { room: Room<WorldState> }) {
+export function Hotbar({ room, mobileCombat=false, active=true }: { room: Room<WorldState>; mobileCombat?: boolean; active?: boolean }) {
   const [, setTick] = useState(0);
   const targetId = useStore((s) => s.targetMonsterId);
+  const inventoryOpen = useStore(s=>s.inventoryOpen);
   const lastCastRef = useRef<Map<string, number>>(new Map());
   const wizardProfile=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.drakWizardProfile);
   const [wizardReadyAt,setWizardReadyAt]=useState(0);
@@ -18,9 +22,10 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   useEffect(() => {
     // 200ms = 5Hz. Matches other UI panels + CLAUDE.md polling rule.
     // Skill cooldowns 800ms+ still get 4-75 visible frames; sweep stays readable.
+    if(!active)return;
     const id = setInterval(() => setTick((t) => t + 1), 200);
     return () => clearInterval(id);
-  }, []);
+  }, [active]);
 
   useEffect(() => {
     const onCast = (e: Event) => {
@@ -35,9 +40,10 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   const job = me ? JOBS[me.job as JobId] : null;
   const jobId = me?.job;
   const isWizard=!!me?.drakRulesLevel&&jobId==="wizard";
-  useEffect(()=>{setWizardReadyAt(0);lastRequest.current=0;if(isWizard)room.send("drakProfileRequest",{});},[room,isWizard]);
+  useEffect(()=>{setWizardReadyAt(0);lastRequest.current=0;},[room,isWizard]);
+  useEffect(()=>{if(active&&isWizard)room.send("drakProfileRequest",{});},[room,isWizard,active]);
   useEffect(()=>room.onMessage("drakCombatFeedback",v=>{if(v?.kind==="spell"&&Number.isFinite(v.remainingMs))setWizardReadyAt(Date.now()+Math.max(0,v.remainingMs));}),[room]);
-  useEffect(()=>{if(!isWizard||wizardProfile)return;const id=setInterval(()=>room.send("drakProfileRequest",{}),1000);return()=>clearInterval(id);},[room,isWizard,wizardProfile]);
+  useEffect(()=>{if(!active||!isWizard||wizardProfile)return;const id=setInterval(()=>room.send("drakProfileRequest",{}),1000);return()=>clearInterval(id);},[room,isWizard,wizardProfile,active]);
   function wizardSlotReady(idx:number){
     const def=WIZARD_SLOTS[idx];
     if(!def||!wizardProfile||!me||me.dead||me.drakRestKind||!targetId||Date.now()<wizardReadyAt)return false;
@@ -59,6 +65,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
   }, [jobId]);
 
   useEffect(() => {
+    if(!active)return;
     const onKey = (e: KeyboardEvent) => {
       if (["INPUT","TEXTAREA","SELECT"].includes((e.target as HTMLElement)?.tagName)||useStore.getState().inventoryOpen) return;
       if (!job || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
@@ -79,9 +86,9 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [room, job, targetId, me,isWizard,wizardProfile,wizardReadyAt]);
+  }, [room, job, targetId, me,isWizard,wizardProfile,wizardReadyAt,active]);
 
-  if (!me || !job) return null;
+  if (!active || !me || !job) return null;
   const gear=me.drakRulesLevel?readDrakGearJson(me.drakVisualGearJson):null;
   const dual=!!gear&&canTwoWeaponAttack(gear);
   const offHandReady=dual&&me.drakOffHandUntil>Date.now()&&me.drakBonusReadyAt<=Date.now();
@@ -98,8 +105,7 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
     room.send("skill", { skillId, targetId });
   }
 
-  return <div className="drak-slot-row" aria-label="Ability slots">
-    {Array.from({length:12},(_,idx) => {
+  const slots=Array.from({length:12},(_,idx) => {
       if(isWizard){
         const def=WIZARD_SLOTS[idx];
         if(def){
@@ -134,6 +140,35 @@ export function Hotbar({ room }: { room: Room<WorldState> }) {
         <span className="drak-slot-count">{skill.manaCost}</span>
         {remaining>0 && <span className="absolute inset-0 grid place-items-center bg-black/75 text-white text-xs">{(remaining/1000).toFixed(1)}</span>}
       </button>;
-    })}
-  </div>;
+    });
+  // The compact arc is a second projection of the SAME slot elements/handlers,
+  // not a second combat engine or an additional cooldown tracker. Keep the
+  // original scrollable assignments (including rest) and desktop keys intact.
+  const mount=mobileCombat?document.getElementById("game-canvas"):null;
+  const target=targetId?room.state.monsters.get(targetId):undefined;
+  const arc=mount?mobileAbilityIndices(isWizard?"wizard":me.drakRulesLevel?"fighter":"legacy",me.drakRulesLevel,job.skills.map(s=>s.hotkey-1)).map(idx=>{
+    const button=slots[idx];
+    const label=button.props["aria-label"]??button.props.title??"Ability";
+    const needsTarget=isWizard||!me.drakRulesLevel||idx!==0;
+    const remaining=isWizard?Math.max(0,wizardReadyAt-Date.now()):
+      me.drakRulesLevel&&(idx===0||idx===4)?Math.max(0,me.drakBonusReadyAt-Date.now()):0;
+    const blocked=!!button.props.disabled||me.dead||inventoryOpen||!!me.drakRestKind||
+      (needsTarget&&(!target||target.dead));
+    return <MobileCombatAbility key={idx} button={button} index={idx} label={label} blocked={blocked} remaining={remaining}/>;
+  }):null;
+  return <>
+    <div className="drak-slot-row" aria-label="Ability slots">{slots}</div>
+    {mount&&arc?.length?createPortal(<div className="drak-combat-arc" role="group" aria-label="Combat abilities" data-no-screen-joy>{arc}</div>,mount):null}
+  </>;
+}
+
+function MobileCombatAbility({button,index,label,blocked,remaining}:{button:ReactElement<any>;index:number;label:string;blocked:boolean;remaining:number}){
+  // Non-primary touch pointers must work while the other thumb holds the stick.
+  const press=useCombatPress(true,blocked,()=>button.props.onClick?.());
+  return cloneElement(button,{
+    ...press,"aria-label":"Combat: "+label,"data-combat-slot":index,
+    className:button.props.className+" drak-combat-ability",
+    disabled:blocked,
+    children:<>{button.props.children}{remaining>0&&<span className="drak-combat-countdown" aria-label="Recovering">{(remaining/1000).toFixed(1)}</span>}</>
+  });
 }

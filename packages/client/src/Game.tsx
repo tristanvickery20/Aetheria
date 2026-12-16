@@ -277,7 +277,7 @@ return (
       {settings.performanceOverlay&&viewMode==="3d"&&<DrakPerformance key={room.roomId} room={room} readout={perfReadout.current}/>}
       <HUD room={room} />
       <MobileMinimap room={room} mapId={mapId} />
-      <MenuBar />
+      <MenuBar room={room} />
       <TouchControls room={room} />
       <DeathOverlay room={room} />
       <BiomeWidgets room={room} />

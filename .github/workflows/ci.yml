@@ -79,6 +79,8 @@ jobs:
         run: node --test packages/client/drak-websocket-transport.test.mjs
       - name: Test manual mobile mode state
         run: node --experimental-strip-types --test packages/client/drak-mobile-modes.test.mjs
+      - name: Test mobile combat projection
+        run: node --experimental-strip-types --test packages/client/drak-mobile-combat.test.mjs
       - name: Test mobile HUD layout contract
         run: node --test packages/client/drak-mobile-hud.test.mjs
       - name: Test client preview lifecycle
