@@ -1,24 +1,20 @@
-name: CORE-02F focused evidence recheck
+name: CORE-02F wizard chicken recheck
 on:
   push:
-    branches: [drak/core-02f-taming-recheck]
+    branches: [drak/core-02f-wizard-chicken-recheck]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   browser:
-    if: github.ref == 'refs/heads/drak/core-02f-taming-recheck'
+    if: github.ref == 'refs/heads/drak/core-02f-wizard-chicken-recheck'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {class: fighter, suite: taming-chicken-chromium}
-          - {class: fighter, suite: taming-wolf-webkit}
-          - {class: fighter, suite: webkit-single-0}
-          - {class: fighter, suite: construction-chromium-2}
-          - {class: fighter, suite: construction-webkit-0}
+          - {class: wizard, suite: taming-chicken-webkit}
     services:
       postgres:
         image: postgres:16-alpine
