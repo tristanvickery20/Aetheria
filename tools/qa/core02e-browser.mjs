@@ -215,7 +215,7 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(const [w,h,l,r,b] of layouts.slice(group*2,group*2+2))await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
+if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(let i=group*2;i<group*2+2;i++){const spec=process.env.QA_CONSTRUCTION_CASES;const focus=spec?Object.fromEntries(spec.split(',').map(s=>s.split(':')))[i]:'full';if(!focus)continue;process.env.QA_CONSTRUCTION_FOCUS=focus;const [w,h,l,r,b]=layouts[i];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('exploration-')){const engine=suite.endsWith('webkit')?webkit:chromium;await run(engine,suite+'-gather',844,390,true,[47,47,21]);await run(engine,suite+'-npc',667,375,true,[0,0,0]);}
 else if(suite.startsWith('webkit-single-')){const i=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(i)&&i>=0&&i<layouts.length);const [w,h,l,r,b]=layouts[i];await run(webkit,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 else if(diagnostic){for(const [w,h,l,r,b] of layouts.slice(0,2))await run(webkit,process.env.QA_REV+'-webkit-'+w+'x'+h,w,h,true,[l,r,b]);}
