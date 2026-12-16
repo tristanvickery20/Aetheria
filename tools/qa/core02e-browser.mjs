@@ -104,21 +104,33 @@ async function run(engine,name,w,h,touch,notch){
  const tamingCase=name.startsWith('taming-')?name.split('-')[1]:null;
  const craftingCase=name.startsWith('crafting-');
  if(explorationCase)await seedExploration(a,explorationCase);
- if(constructionCase||(touch&&name.startsWith('hud-viewport-')))await seedConstruction(a);
+ if(constructionCase||(touch&&(name.startsWith('hud-viewport-')||name.startsWith('hud-visual-3d-'))))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
- await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async a=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},a);
+ await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')});
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(name.startsWith('hud-visual-3d-')){
+  await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});
+  await page.locator('canvas[data-engine]').waitFor({timeout:60000});await page.waitForTimeout(3000);
+  check(await page.evaluate(()=>window.qaStore.getState().viewMode==='3d'&&!!document.querySelector('canvas[data-engine]')),name+' actual Three.js world canvas');
+  const launcher=page.getByRole('button',{name:'Change mode',exact:true});const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
+  const choose=async mode=>{await launcher.tap({timeout:30000});await dialog.getByRole('button',{name:mode,exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});};
+  const select=async kind=>{await page.evaluate(kind=>{const s=window.qaStore.getState(),room=s.room,me=room.state.players.get(room.sessionId);const m=[...room.state.monsters.values()].filter(m=>!m.dead&&(kind==='resource'?m.id.startsWith('rn1:'):m.kind===kind)).sort((a,b)=>Math.hypot(a.pos.x-me.pos.x,a.pos.z-me.pos.z)-Math.hypot(b.pos.x-me.pos.x,b.pos.z-me.pos.z))[0];if(!m)throw Error('No live '+kind+' target');s.setTarget(m.id);},kind);await page.locator('.drak-target').waitFor();if(kind==='wolf')await page.locator('.drak-target [data-gothic-meter="torpor"]').waitFor();await page.waitForTimeout(350);};
+  const capture=async mode=>{await page.waitForTimeout(300);const m=await measure(page);check(m.slots.filter(x=>x.full).length===4&&m.boxes['.drak-target']&&!overlap(m.boxes['.drak-target'],m.boxes['.drak-player'])&&!overlap(m.boxes['.drak-target'],m.boxes['.drak-rail']),name+' '+mode+' four slots and target clear');await page.screenshot({path:'qa-evidence/'+name+'-'+mode+'.png',timeout:30000});};
+  await select('resource');await capture('exploration');await choose('Combat');await select('wolf');await capture('combat');await choose('Taming');await page.locator('.drak-tame-primary').waitFor();await capture('taming');await choose('Construction');await select('resource');await page.locator('.drak-construction-slot[data-item="timber_foundation_kit"]').tap();await page.locator('.drak-build-arc').waitFor();await capture('construction');await page.getByRole('button',{name:'Cancel',exact:true}).tap();check(errors.length===0,name+' no uncaught 3D exceptions',{errors});return;
+ }
  if(name.startsWith('hud-viewport-')){
   if(!touch){
    const m=await measure(page);
    check(!m.mobile&&m.slots.filter(x=>x.full).length===12,name+' desktop twelve visible assignments');
    check(await page.locator('.drak-mobile-mode-launcher,.drak-mobile-minimap').count()===0,name+' desktop mobile controls absent');
    check(await page.locator('.drak-utility-toggle').count()===1,name+' desktop Tools preserved');
+   if(process.env.QA_SHARED_HUD==='1')check(await page.locator('canvas[data-legacy-minimap="visible"]').count()===1,name+' desktop 2D legacy minimap retained');
    await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();
    await page.getByRole('button',{name:'Auto',exact:true}).click();
+   if(process.env.QA_SHARED_HUD==='1'){check(await page.locator('.drak-compass').isVisible(),name+' desktop compass preserved');check(await page.getByRole('button',{name:'Short rest',exact:true}).isVisible(),name+' desktop short rest preserved');check(await page.getByRole('button',{name:'Long rest',exact:true}).isVisible(),name+' desktop long rest preserved');}
    await page.screenshot({path:'qa-evidence/'+name+'-desktop.png'});
    check(errors.length===0,name+' no uncaught errors',{errors});return;
   }
@@ -138,12 +150,15 @@ async function run(engine,name,w,h,touch,notch){
    check(await page.locator('.drak-utility-toggle,.drak-utility').count()===0,label+' no standalone Tools');
    check(await page.getByRole('button',{name:'Switch (B)',exact:true}).count()===0,label+' no desktop switch');
    check(await launcher.getAttribute('data-mode')==='exploration',label+' confirmed mode preserved across resize');
+   if(process.env.QA_SHARED_HUD==='1')check(await page.locator('canvas[data-legacy-minimap="hidden"]').count()===1,label+' duplicate 2D map drawing disabled');
+   if(process.env.QA_SHARED_HUD==='1'){check(!await page.locator('.drak-compass').isVisible()&&!await page.locator('.drak-player .drak-build-toggle').isVisible()&&!await page.locator('.drak-quests').isVisible(),label+' redundant HUD hidden');check(await page.locator('.drak-actions .drak-mode-switch').count()===0,label+' rest row removed');check(await page.locator('.drak-survival-meter').count()===3,label+' live survival meters retained');}
    for(const selector of ['.drak-mobile-minimap','.drak-menu-launcher','.drak-inventory-launcher','.drak-joystick','.drak-attack']){
     const b=m.boxes[selector];check(b&&b.w>=44&&b.h>=44&&b.x>=notch[0]-.5&&b.right<=w-notch[1]+.5&&b.bottom<=height-notch[2]+.5,label+' visible safe '+selector,{b});
    }
    if(height===250||height===390){
     await page.evaluate(()=>window.qaStore.getState().setWaypoint({x:0,z:0,label:'QA waypoint',icon:'📍'}));
     await page.locator('.drak-minimap-clear').waitFor();
+    if(process.env.QA_SHARED_HUD==='1')check(!await page.locator('.drak-floating-waypoint-cancel').isVisible()&&!await page.locator('.drak-minimap-label').isVisible(),label+' waypoint banner removed but clear retained');
     await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
     await dialog.getByRole('button',{name:'Combat',exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();
     await dialog.waitFor({state:'hidden'});
@@ -181,13 +196,42 @@ async function run(engine,name,w,h,touch,notch){
   const withToast=await measure(page);
   check(withToast.slots.slice(0,4).every(x=>x.hit),name+' all four slots reachable with onboarding visible',withToast.slots.slice(0,4));
   await page.locator('.drak-onboarding-skip').tap();await toast.waitFor({state:'hidden'});
+  let sharedAnchors=null;
+  const readSharedAnchors=()=>page.evaluate(()=>Object.fromEntries(['.drak-joystick','.drak-actions .drak-slot-row','.drak-mobile-mode-launcher','.drak-mobile-minimap','.drak-inventory-launcher','.drak-menu-launcher'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,[r.x,r.y,r.width,r.height]];})));
+  const checkSharedAnchors=async mode=>{const actual=await readSharedAnchors();check(sharedAnchors&&Object.keys(actual).every(k=>actual[k].every((v,i)=>Math.abs(v-sharedAnchors[k][i])<1)),name+' shared anchor geometry '+mode,{actual,expected:sharedAnchors});};
   if(process.env.QA_GOTHIC==='1'){
    await page.setViewportSize({width:w,height:390});await page.waitForTimeout(200);
    const skin=await page.evaluate(async()=>{const b=document.querySelector('.drak-mobile-mode-launcher');const s=getComputedStyle(b.querySelector('span'),'::before');const raw=s.backgroundImage;const url=raw.match(/^url\([\"']?(.*?)[\"']?\)$/)?.[1];if(!url)return {raw,loaded:false};const im=new Image();im.src=url;try{await im.decode();return {raw,loaded:im.naturalWidth===192&&im.naturalHeight===192};}catch{return {raw,loaded:false}}});
    check(skin.loaded,name+' supplied icon atlas decoded',skin);
+   if(process.env.QA_SHARED_HUD==='1'){
+    await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;const m=[...room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead);if(!m)throw Error('No live resource target');s.setTarget(m.id);});await page.locator('.drak-target').waitFor();
+    check(await page.locator('.drak-target .drak-name').innerText()!=='',name+' real exploration target');
+    const m=await measure(page);check(!overlap(m.boxes['.drak-target'],m.boxes['.drak-player'])&&!overlap(m.boxes['.drak-target'],m.boxes['.drak-rail']),name+' selected target clear of navigation');
+    sharedAnchors=await readSharedAnchors();await page.locator('.drak-menu-launcher').tap();const menu=page.getByRole('dialog').filter({has:page.locator('.drak-menu-recovery')});await menu.waitFor();
+    check(await menu.getByRole('button',{name:'Short rest',exact:true}).isVisible()&&await menu.getByRole('button',{name:'Long rest',exact:true}).isVisible(),name+' both rests in menu');
+    await page.screenshot({path:'qa-evidence/'+name+'-rest-menu.png'});
+    await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;window.qaRestCommands=[];const send=room.send;room.send=function(type,...args){if(type==='drakRecovery')window.qaRestCommands.push(args[0]);return send.call(this,type,...args);};});
+    for(const [kind,label] of [['short','Short rest'],['long','Long rest']]){
+     const button=menu.getByRole('button',{name:label,exact:true});await button.scrollIntoViewIfNeeded();
+     const before=await page.evaluate(()=>{const s=window.qaStore.getState(),me=s.room.state.players.get(s.room.sessionId);return {hp:me.hp,maxHp:me.maxHp,rest:me.drakRestKind,x:me.pos.x,z:me.pos.z};});
+     await page.evaluate(()=>{window.qaRestFeedback=[];if(!window.qaRestFeedbackHook){const s=window.qaStore.getState();window.qaRestFeedbackHook=s.room.onMessage('drakRestFeedback',v=>window.qaRestFeedback.push(v.text));}});
+     await button.tap();await page.waitForFunction(kind=>window.qaRestCommands?.includes(kind),kind);check(true,name+' actual '+kind+' rest command routed',before);
+     await page.waitForFunction(kind=>{const s=window.qaStore.getState(),me=s.room.state.players.get(s.room.sessionId);return me.drakRestKind===kind||window.qaRestFeedback.length>0;},kind);
+     const result=await page.evaluate(()=>{const s=window.qaStore.getState(),me=s.room.state.players.get(s.room.sessionId);return {active:me.drakRestKind,feedback:window.qaRestFeedback.slice()};});
+     check(result.active===kind||result.feedback.some(t=>typeof t==='string'&&t.length>0),name+' actual '+kind+' server disposition',result);
+     const cancel=menu.getByRole('button',{name:'Cancel '+label,exact:true});
+     if(result.active===kind||await cancel.isVisible()){await cancel.waitFor();await cancel.tap();await page.waitForFunction(()=>window.qaRestCommands.includes('cancel'));await page.waitForFunction(()=>!window.qaStore.getState().room.state.players.get(window.qaStore.getState().room.sessionId).drakRestKind);check(true,name+' authoritative '+kind+' cancellation');}
+     else check(!result.active,name+' server rejected '+kind+' without phantom rest',result);
+    }
+    await menu.locator('.drak-mobile-menu-scroll > div:first-child button').first().tap();await menu.waitFor({state:'hidden'});
+    await page.evaluate(()=>window.qaStore.getState().setTarget(null));await page.locator('.drak-target').waitFor({state:'hidden'});check(true,name+' no target card with cleared selection');
+    await page.evaluate(()=>{const s=window.qaStore.getState();s.setTarget([...s.room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead).id);});await page.locator('.drak-target').waitFor();
+   }
    await page.screenshot({path:'qa-evidence/'+name+'-exploration-gothic.png'});
-   await launcher.tap();const dlg=page.getByRole('dialog',{name:'Choose gameplay mode'});await dlg.getByRole('button',{name:'Combat',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-combat-arc').waitFor();await page.screenshot({path:'qa-evidence/'+name+'-combat-gothic.png'});
-   await launcher.tap();await dlg.getByRole('button',{name:'Taming',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-tame-arc').waitFor();await page.screenshot({path:'qa-evidence/'+name+'-taming-gothic.png'});
+   await launcher.tap();const dlg=page.getByRole('dialog',{name:'Choose gameplay mode'});await dlg.getByRole('button',{name:'Combat',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-combat-arc').waitFor();if(process.env.QA_SHARED_HUD==='1'){await page.evaluate(()=>{const s=window.qaStore.getState();const m=[...s.room.state.monsters.values()].find(m=>m.kind==='wolf'&&!m.dead);if(!m)throw Error('No live wolf');s.setTarget(m.id);});await page.locator('.drak-target [data-gothic-meter="torpor"]').waitFor();await checkSharedAnchors('combat');check(await page.locator('.drak-actions .drak-slot[title="Rest available in Menu"]').count()===2,name+' combat rest positions empty without remap');check(await page.locator('.drak-target [data-gothic-meter="torpor"]').isVisible(),name+' live wolf target');}
+   await page.screenshot({path:'qa-evidence/'+name+'-combat-gothic.png'});
+   await launcher.tap();await dlg.getByRole('button',{name:'Taming',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-tame-arc').waitFor();if(process.env.QA_SHARED_HUD==='1'){await page.waitForFunction(()=>document.querySelector('.drak-tame-status')?.getAttribute('data-creature')==='Wolf');check(await page.locator('.drak-target').isVisible(),name+' taming selected wolf target');check(await page.locator('.drak-tame-primary[aria-label="Subdue"]').count()===1,name+' awake wolf subdue primary retained');await checkSharedAnchors('taming');}
+   await page.screenshot({path:'qa-evidence/'+name+'-taming-gothic.png'});if(process.env.QA_SHARED_HUD==='1')await page.evaluate(()=>{const s=window.qaStore.getState();s.setTarget([...s.room.state.monsters.values()].find(m=>m.id.startsWith('rn1:')&&!m.dead).id);});
    await page.setViewportSize({width:w,height:250});
   }
   await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
@@ -200,6 +244,7 @@ async function run(engine,name,w,h,touch,notch){
   check(buildButtons.length===6,name+' six compact construction controls at 250px');
   for(const x of buildButtons){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.right<=w-notch[1]+.5&&x.bottom<=250-notch[2]+.5,name+' construction control reachable',x);for(const y of constructionBounds.filter(y=>y!==x))check(!overlap(x,y),name+' construction target clear of '+y.s,{x,y});}
   if(process.env.QA_GOTHIC==='1'){await page.screenshot({path:'qa-evidence/'+name+'-construction-short-gothic.png'});await page.setViewportSize({width:w,height:390});await page.waitForTimeout(200);await page.screenshot({path:'qa-evidence/'+name+'-construction-gothic.png'});}
+  if(process.env.QA_SHARED_HUD==='1'){check(await page.locator('.drak-target').isVisible(),name+' construction target card retained');await checkSharedAnchors('construction');const m=await measure(page);const disabled=await page.locator('.drak-build-button:disabled').first().evaluate(e=>({opacity:Number(getComputedStyle(e).opacity),disabled:e.disabled}));check(disabled.disabled&&disabled.opacity>=.75,name+' disabled construction controls readable');check(m.slots.filter(x=>x.full).length===4&&m.slots.slice(0,4).every(x=>x.hit),name+' construction strip still four reachable slots');}
   await group.getByRole('button',{name:'Cancel',exact:true}).tap();await group.waitFor({state:'hidden'});
   check(await group.count()===0,name+' preview cancellation retained');
   check(errors.length===0,name+' no uncaught errors',{errors});
@@ -318,7 +363,8 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}
+if(suite.startsWith('hud-visual-3d-'))await run(chromium,suite,844,390,true,[47,47,21]);
+else if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}
 else if(suite.startsWith('crafting-')){const engine=suite.includes('webkit')?webkit:chromium;if(suite==='crafting-desktop')await run(engine,suite,1440,900,false,[0,0,0]);else{const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('taming-')){const engine=suite.endsWith('webkit')?webkit:chromium;const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}
 else if(suite.startsWith('construction-')){const engine=suite.includes('webkit')?webkit:chromium;const group=Number(suite.split('-').at(-1));assert.ok(Number.isInteger(group)&&group>=0&&group<=2);for(let i=group*2;i<group*2+2;i++){const spec=process.env.QA_CONSTRUCTION_CASES;const focus=spec?Object.fromEntries(spec.split(',').map(s=>s.split(':')))[i]:'full';if(!focus)continue;process.env.QA_CONSTRUCTION_FOCUS=focus;const [w,h,l,r,b]=layouts[i];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}}

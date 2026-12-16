@@ -10,6 +10,7 @@ import { HUD } from "./ui/HUD";
 import "./ui/DrakHud.css";
 import "./ui/MobileHud.css";
 import "./ui/GothicHud.css";
+import "./ui/SharedMobileHud.css";
 import { MobileMinimap } from "./ui/MobileMinimap";
 import { Chat } from "./ui/Chat";
 import { WorldInventory } from "./ui/WorldInventory";

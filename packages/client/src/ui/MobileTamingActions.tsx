@@ -76,12 +76,12 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  return <><div className="drak-tame-arc" role="group" aria-label="Taming actions" data-no-screen-joy>
   <TameButton label="Cancel target" icon="×" disabled={!id||blocked||modal} activate={cancel}/>
   <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":state.unconscious?"Inspect":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={state.unconscious?!canOpen:!state.available} activate={()=>{if(state.unconscious){if(canOpen&&id)setPanelId(id);}else activate();}}/>
-  <div className="drak-tame-status" role="status" data-creature={state.name} data-unconscious={state.unconscious} data-progress={state.progress} data-food={state.quantity}>
+  <div className="drak-tame-status" role="status" data-creature={state.name} data-targeted={!!state.targetId} data-notice={!!currentNotice} data-unconscious={state.unconscious} data-progress={state.progress} data-food={state.quantity}>
    {state.targetId&&<><strong>{state.name} · {state.unconscious?"Unconscious":state.name==="Wolf"?"Awake":"Passive"}</strong>
     {state.torpor!==null&&<div className="drak-tame-meter"><span>Torpor {state.torpor}%</span><progress aria-label="Torpor" max={100} value={state.torpor}/></div>}
     <div className="drak-tame-meter"><span>Taming {state.progress}%</span><progress aria-label="Taming progress" max={100} value={state.progress}/></div>
-    <span>{state.foodLabel}: {state.quantity} · 1 per feed</span></>}
-   <span>{status}</span>{currentNotice&&<strong data-owned={!!currentNotice.owned}>{currentNotice.text}</strong>}
+    <span className="drak-tame-food">{state.foodLabel}: {state.quantity} · 1 per feed</span></>}
+   <span className="drak-tame-reason">{status}</span>{currentNotice&&<strong data-owned={!!currentNotice.owned}>{currentNotice.text}</strong>}
   </div>
  </div>
  {panelId&&gear&&<DrakTamingPanel key={panelId} gear={gear} food={DRAK_WOLF_TAME_FOOD} name="Wolf" hp={panelTarget&&!panelTarget.dead?panelTarget.hp:null} maxHp={panelTarget?.maxHp??null} unconscious={!!panelTarget?.drakSubdued&&!panelTarget.dead} torpor={panelTarget?.drakTorpor??null} progress={panelState.progress} quantity={gear.bag[DRAK_WOLF_TAME_FOOD]??0} available={panelState.available&&panelState.unconscious&&!panelOwned} status={panelOwned?"Taming complete":pending.current&&now-pending.current.sentAt>10000?"No receipt yet · Reconnect to reconcile":panelState.reason||(!panelState.unconscious?"Wolf awake · Close to subdue again":"Ready to feed")} notice={notice?.id===panelId&&(panelOwned||notice.until>now)?notice.text:""} owned={panelOwned} onFeed={()=>activate(true)} onClose={closePanel}/>}

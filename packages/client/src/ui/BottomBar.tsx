@@ -27,7 +27,7 @@ export function BottomBar({ room }: { room: Room<WorldState> }) {
 
       {/* EXP strip — full width, ultra-thin at the very bottom edge.
           Numeric readout sits ON the right edge (out of the way of the centered item bar). */}
-      <div className="absolute bottom-0 left-0 right-0 z-10 pointer-events-none select-none">
+      <div className="drak-xp-strip absolute bottom-0 left-0 right-0 z-10 pointer-events-none select-none">
         <div className="relative h-2 bg-black/75 border-t border-amber-500/30">
           <div
             className="h-full transition-all"

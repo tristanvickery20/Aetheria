@@ -9,6 +9,9 @@ import type { Room } from "colyseus.js";
 import type { WorldState } from "@game/shared";
 import { useMobileModeLayout } from "./MobileModePicker";
 import { UtilityActions } from "./TouchControls";
+import { BuildModeButton } from "./HUD";
+import { HintSystem } from "./HintSystem";
+import { MobileRestMenu } from "./MobileRestMenu";
 
 /** Tiny icon row top-right (next to map/gold) — opens panels as overlays. */
 export function MenuBar({room}:{room:Room<WorldState>}) {
@@ -97,7 +100,8 @@ if (collapsed) {
           <IconBtn label="❓" name={t("keybinds.title")} title={t("keybinds.title")} onClick={() => setShowKeys(true)} />
           <IconBtn label={showMore ? "▲" : "▼"} name={t(showMore ? "menu.less" : "menu.more")} title={t(showMore ? "menu.less" : "menu.more")} onClick={() => setShowMore((v) => !v)} />
         </div>
-        {mobile&&<UtilityActions room={room} mobileMenu onAction={closeMenu}/>}
+        {mobile&&<><MobileRestMenu room={room}/><UtilityActions room={room} mobileMenu onAction={closeMenu}/></>}
+        {mobile&&showMore&&<div className="drak-menu-legacy drak-frame"><BuildModeButton/><HintSystem room={room} inMenu/></div>}
         {showMore && (
         <div className="grid grid-cols-5 gap-1">
           <IconBtn label="🔨" name={t("menu.crafting")} title="Crafting (K)" onClick={() => window.dispatchEvent(new Event("toggle-craft"))} />
