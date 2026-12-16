@@ -119,6 +119,7 @@ async function run(engine,name,w,h,touch,notch){
    check(await page.locator('.drak-utility-toggle').count()===1,name+' desktop Tools preserved');
    await page.keyboard.press('b');await page.getByRole('button',{name:'Auto',exact:true}).waitFor();
    await page.getByRole('button',{name:'Auto',exact:true}).click();
+   await page.screenshot({path:'qa-evidence/'+name+'-desktop.png'});
    check(errors.length===0,name+' no uncaught errors',{errors});return;
   }
   // Simulate real iPhone safe areas without pretending to emulate browser chrome.
@@ -180,6 +181,15 @@ async function run(engine,name,w,h,touch,notch){
   const withToast=await measure(page);
   check(withToast.slots.slice(0,4).every(x=>x.hit),name+' all four slots reachable with onboarding visible',withToast.slots.slice(0,4));
   await page.locator('.drak-onboarding-skip').tap();await toast.waitFor({state:'hidden'});
+  if(process.env.QA_GOTHIC==='1'){
+   await page.setViewportSize({width:w,height:390});await page.waitForTimeout(200);
+   const skin=await page.evaluate(async()=>{const b=document.querySelector('.drak-mobile-mode-launcher');const s=getComputedStyle(b.querySelector('span'),'::before');const raw=s.backgroundImage;const url=raw.match(/^url\([\"']?(.*?)[\"']?\)$/)?.[1];if(!url)return {raw,loaded:false};const im=new Image();im.src=url;try{await im.decode();return {raw,loaded:im.naturalWidth===192&&im.naturalHeight===192};}catch{return {raw,loaded:false}}});
+   check(skin.loaded,name+' supplied icon atlas decoded',skin);
+   await page.screenshot({path:'qa-evidence/'+name+'-exploration-gothic.png'});
+   await launcher.tap();const dlg=page.getByRole('dialog',{name:'Choose gameplay mode'});await dlg.getByRole('button',{name:'Combat',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-combat-arc').waitFor();await page.screenshot({path:'qa-evidence/'+name+'-combat-gothic.png'});
+   await launcher.tap();await dlg.getByRole('button',{name:'Taming',exact:true}).tap();await dlg.getByRole('button',{name:'Confirm mode'}).tap();await dlg.waitFor({state:'hidden'});await page.locator('.drak-tame-arc').waitFor();await page.screenshot({path:'qa-evidence/'+name+'-taming-gothic.png'});
+   await page.setViewportSize({width:w,height:250});
+  }
   await launcher.tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});
   await dialog.getByRole('button',{name:'Construction',exact:true}).tap();
   await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});
@@ -189,6 +199,7 @@ async function run(engine,name,w,h,touch,notch){
   const buildButtons=constructionBounds.filter(x=>x.s==='.drak-build-button');
   check(buildButtons.length===6,name+' six compact construction controls at 250px');
   for(const x of buildButtons){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.right<=w-notch[1]+.5&&x.bottom<=250-notch[2]+.5,name+' construction control reachable',x);for(const y of constructionBounds.filter(y=>y!==x))check(!overlap(x,y),name+' construction target clear of '+y.s,{x,y});}
+  if(process.env.QA_GOTHIC==='1'){await page.screenshot({path:'qa-evidence/'+name+'-construction-short-gothic.png'});await page.setViewportSize({width:w,height:390});await page.waitForTimeout(200);await page.screenshot({path:'qa-evidence/'+name+'-construction-gothic.png'});}
   await group.getByRole('button',{name:'Cancel',exact:true}).tap();await group.waitFor({state:'hidden'});
   check(await group.count()===0,name+' preview cancellation retained');
   check(errors.length===0,name+' no uncaught errors',{errors});
