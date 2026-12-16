@@ -1,0 +1,120 @@
+name: CORE-02E final focused preview fixtures
+on:
+  push:
+    branches: [drak/core-02e-final-fixtures]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {class: fighter, suite: construction-chromium-1, cases: '2:preview'}
+          - {class: wizard, suite: construction-chromium-0, cases: '1:preview'}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      QA_DISPOSABLE: '1'
+      QA_DIAGNOSTIC: '0'
+      DEBUG: pw:browser
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      PORT: '2567'
+      ENFORCE_HTTPS: 'false'
+      DEV_BOTS: '0'
+      QA_REV: candidate
+      QA_CLASS: ${{ matrix.class }}
+      QA_SUITE: ${{ matrix.suite }}
+      QA_CONSTRUCTION_CASES: ${{ matrix.cases }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Record exact candidate
+        run: git rev-parse HEAD
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @game/shared build
+      - run: pnpm --filter @game/server exec prisma generate
+      - run: pnpm --filter @game/server exec prisma migrate deploy
+      - run: pnpm --filter @game/server build
+      - run: pnpm --filter @game/client exec tsc --noEmit
+      - run: pnpm --filter @game/client exec vite build
+      - name: Install pinned browser engines
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1
+          # Runner-only: Microsoft's unrelated package feed returned 403.
+          # Keep all Ubuntu signed repositories and Playwright dependency checks.
+          for f in /etc/apt/sources.list.d/*; do
+            [ -f "$f" ] || continue
+            if grep -q 'packages.microsoft.com/ubuntu/24.04/prod' "$f" && ! grep -Eq 'archive.ubuntu.com|security.ubuntu.com|azure.archive.ubuntu.com' "$f"; then
+              sudo mv "$f" "$f.core02b-disabled"
+            fi
+          done
+          case "$QA_SUITE" in *webkit*) engine=webkit ;; *) engine=chromium ;; esac
+          "$RUNNER_TEMP/qa-browser/node_modules/.bin/playwright" install --with-deps "$engine"
+      - name: Render actual game client and verify geometry and touch interactions
+        run: |
+          set -euo pipefail
+          export JWT_SECRET="$(openssl rand -hex 48)"
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          NODE_ENV=production node --import ./tools/qa/core02e-preview-fixture.mjs packages/server/dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          spid=$!
+          pnpm --filter @game/client exec vite --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          vpid=$!
+          trap 'kill "$spid" "$vpid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS --max-time 2 http://127.0.0.1:2567/health >/dev/null && curl -fsS --max-time 2 http://127.0.0.1:5173 >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:2567/health
+          curl -fsS http://127.0.0.1:5173 >/dev/null
+          export QA_BROWSER_PACKAGE="$RUNNER_TEMP/qa-browser/package.json"
+          # The accepted CORE-02A harness calls its mobile layout target candidate.
+          # Application revision was already pinned and verified above.
+          export QA_REV=candidate
+          free -m
+          cat /sys/fs/cgroup/memory.events || true
+          set +e
+          node tools/qa/core02e-browser.mjs | tee qa-browser-results.jsonl
+          status=${PIPESTATUS[0]}
+          free -m
+          cat /sys/fs/cgroup/memory.events || true
+          sudo dmesg | tail -100 || true
+          exit "$status"
+        
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-core02e-${{ matrix.class }}-${{ matrix.suite }}
+          path: |
+            qa-evidence/
+            qa-browser-results.jsonl
+            ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/vite.log
+          retention-days: 7
