@@ -32,12 +32,22 @@ async function approach(page,id){
    const p=room.state.players.get(room.sessionId),m=room.state.monsters.get(id);
    if(!p||!m||p.dead||m.dead)throw Error('actor or target unavailable');
    const dx=m.pos.x-p.pos.x,dz=m.pos.z-p.pos.z,d=Math.hypot(dx,dz);
-   if(d<1.7)return;
+   if(d<1.1)return;
    room.send('input',{mx:dx/d,mz:dz/d,rotY:p.rotY,seq:++seq});
    await new Promise(r=>setTimeout(r,100));
   }throw Error('could not approach tame target');}
   finally{room.send('input',{mx:0,mz:0,rotY:0,seq:++seq});}
  },id);
+}
+async function readyFeed(page,id){
+ const until=Date.now()+15000;
+ while(Date.now()<until){
+  await approach(page,id);
+  const b=page.locator('.drak-tame-primary');
+  if(await b.getAttribute('aria-label')==='Feed'&&await b.isEnabled())return;
+  await page.waitForTimeout(150);
+ }
+ throw Error('real target never became eligible for Feed: '+await page.locator('.drak-tame-status').innerText());
 }
 export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
  await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;window.qaTameCommands=[];window.qaTameReceipts=[];const send=room.send;room.send=function(type,...args){window.qaTameCommands.push({type,payload:args[0]});return send.call(this,type,...args);};room.onMessage('drakSubdueResult',value=>window.qaTameReceipts.push({kind:'strike',value}));room.onMessage('drakTameResult',value=>window.qaTameReceipts.push({kind:'feed',value}));s.setTarget(null);});
@@ -85,17 +95,35 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
   await page.screenshot({path:'qa-evidence/'+name+'-unconscious.png'});
  }
  for(let n=0;n<3;n++){
-  await approach(page,id);
-  await page.waitForFunction(()=>{const b=document.querySelector('.drak-tame-primary');return b?.getAttribute('aria-label')==='Feed'&&!b.disabled;});
-  const before=await receiptCount(page,'feed'),commands=await actionCount(page);
+  await readyFeed(page,id);
+  const commands=await actionCount(page);
   if(n===0){
    await button('Feed').evaluate(e=>{const r=e.getBoundingClientRect(),p={pointerId:701,pointerType:'touch',button:0,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2};e.dispatchEvent(new PointerEvent('pointerdown',p));e.dispatchEvent(new PointerEvent('pointercancel',p));e.dispatchEvent(new PointerEvent('pointerup',p));});
    check(await actionCount(page)===commands,name+' cancelled touch sends nothing');
    await page.waitForTimeout(750);
   }
-  await button('Feed').tap();
-  const v=await receipt(page,'feed',before);
-  assert.ok(v.ok,JSON.stringify(v));check(await actionCount(page)===commands+1,name+' explicit feed dispatches once');
+  let v;
+  for(let attempt=0;attempt<5;attempt++){
+   // The real chicken can wander while digestion or the cancelled touch
+   // is being checked. Reapproach, rather than waiting stationary in range
+   // of its former position. Never retry an accepted or uncertain debit.
+   await readyFeed(page,id);
+   const before=await receiptCount(page,'feed'),sent=await actionCount(page);
+   try{await button('Feed').tap({timeout:1500});}
+   catch(e){
+    const moved=await page.evaluate(id=>{const room=window.qaStore.getState().room,p=room.state.players.get(room.sessionId),m=room.state.monsters.get(id);return !!p&&!!m&&!p.dead&&!m.dead&&Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>2.5;},id);
+    if(kind==='chicken'&&moved&&await actionCount(page)===sent)continue;
+    throw e;
+   }
+   v=await receipt(page,'feed',before);
+   check(await actionCount(page)===sent+1,name+' explicit feed dispatches once');
+   if(v.ok)break;
+   if(kind!=='chicken'||!['range','unavailable'].includes(v.reason))throw Error(JSON.stringify(v));
+   const unchanged=await saved(a);
+   assert.equal(unchanged.bag[food],5-n);assert.equal(unchanged.revision,initial.revision+n);
+   await page.waitForTimeout(1100);
+  }
+  assert.ok(v?.ok,JSON.stringify(v));
   await page.waitForFunction(({food,qty,rev})=>{const s=window.qaStore.getState(),gear=s.characters.find(c=>c.id===s.characterId).drakGear;return gear.bag[food]===qty&&gear.revision===rev;},{food,qty:4-n,rev:initial.revision+n+1});
   const gear=await saved(a);check(gear.bag[food]===4-n&&gear.revision===initial.revision+n+1,name+' one saved food consumed per accepted feed');
   if(n<2){
