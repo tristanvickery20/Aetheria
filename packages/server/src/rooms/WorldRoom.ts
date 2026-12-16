@@ -2749,7 +2749,7 @@ export class WorldRoom extends Room<WorldState> {
       avg: Math.round(sum / samples.length),
       p50: Math.round(pct(0.5)),
       p95: Math.round(pct(0.95)),
-      max: Math.round(Math.max(...this.tickTimes)),
+      max: Math.round(sorted[sorted.length-1]),
     };
   }
 
