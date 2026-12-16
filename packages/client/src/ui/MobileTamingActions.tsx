@@ -19,8 +19,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  const [waiting,setWaiting]=useState(false),[revision,setRevision]=useState<number|null>(null);
  const [digest,setDigest]=useState<{id:string;until:number}|null>(null),[recover,setRecover]=useState(0);
  const pending=useRef<Pending|null>(null);
- const [tick,setTick]=useState(0);
- useEffect(()=>{if(!active)return;const timer=setInterval(()=>setTick(n=>n+1),200);return()=>clearInterval(timer);},[active]);
+ // The existing ContextBar refresh supplies the live creature projection.
  useEffect(()=>{
   pending.current=null;setWaiting(false);setRevision(null);setNotice(null);setDigest(null);setRecover(0);
   const receive=(action:TameAction,v:any)=>{
@@ -61,7 +60,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  if(!active)return null;
  // A pending command is never replayed or locally refunded. Only its matching
  // server receipt (or reconnect) releases the command lock.
- const status=pending.current&&now-pending.current.sentAt>10000?"No receipt yet · Reconnect to reconcile":state.reason|| (state.action==="subdue"?"Ready to Subdue":"Ready to feed");
+ const status=pending.current&&now-pending.current.sentAt>10000?"No receipt yet · Reconnect to reconcile":currentNotice?.owned?"Taming complete":state.reason|| (state.action==="subdue"?"Ready to Subdue":"Ready to feed");
  return <div className="drak-tame-arc" role="group" aria-label="Taming actions" data-no-screen-joy>
   <TameButton label="Cancel target" icon="×" disabled={!id||blocked||modal} activate={cancel}/>
   <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={!state.available} activate={activate}/>

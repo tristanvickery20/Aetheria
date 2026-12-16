@@ -261,6 +261,7 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const gather=node&&target&&me?gatherAvailability(node,target,me,gear,inventoryOpen):null;
   const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead||!!gather&&!gather.available);
   function sendAttack(){
+    if(mobile&&document.querySelector(".drak-tame-arc"))return;
     if(!room.state.players.get(room.sessionId))return;
     const tid=useStore.getState().targetMonsterId;
     if(mobile&&gather){

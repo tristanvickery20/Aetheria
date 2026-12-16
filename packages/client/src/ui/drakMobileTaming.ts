@@ -5,7 +5,7 @@ type Target={id:string;kind:string;dead:boolean;hp:number;pos:Pos;drakSubdued:bo
 export type TameAction="subdue"|"feed";
 export function tameInteraction(actor:Actor|undefined,target:Target|undefined,gear:GearStateV1|undefined|null,map:string,blocked:boolean,waiting:boolean,digesting:boolean,recovering:boolean){
  const eligible=target&&!target.dead&&target.hp>0&&(target.kind==="chicken"||target.kind==="wolf")?target:null;
- const wolf=eligible?.kind==="wolf",action:TameAction=wolf&&!eligible.drakSubdued?"subdue":"feed";
+ const wolf=eligible?.kind==="wolf",action:TameAction=wolf&&!eligible?.drakSubdued?"subdue":"feed";
  const food=wolf?DRAK_WOLF_TAME_FOOD:"berry";
  const quantity=eligible?(gear?.bag[food]??0):0;
  let reason="";
