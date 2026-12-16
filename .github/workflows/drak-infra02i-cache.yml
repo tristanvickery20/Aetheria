@@ -41,9 +41,14 @@ jobs:
           const root=await get('/');
           const paths=[...new Set([...root.bytes.toString().matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g)].map(m=>m[1]))];
           assert.ok(paths.some(x=>x.endsWith('.js'))&&paths.some(x=>x.endsWith('.css')));
+          assert.ok(paths.includes('/assets/index-CTqT3Yiq.js')&&paths.includes('/assets/index-C2VmQlWX.css'),'expected corrected assets, not previous deployment');
+          assert.equal(sha(root.bytes),'59a8a5ccffe729aae5efee6b9cb73c8a71afcf13721aca2597d907bf8224e196');
           const sw=await get('/sw.js');
+          assert.equal(sha(sw.bytes),'f5defc2125f986c07265ebff510f420e49592200e34fb118934ba078bb60359c');
           const expected=new Map();
           for(const path of paths){const a=await get(path);expected.set(path,sha(a.bytes));assert.ok(sw.bytes.toString().includes(path.slice(1)));console.log(JSON.stringify({publicAsset:path,sha256:sha(a.bytes),cache:a.cache,etag:a.etag}));}
+          assert.equal(expected.get('/assets/index-CTqT3Yiq.js'),'4bc5c531d3ca28ad1dee12e47d5cf393d3cb0e79e11e1af7f9a1444fbe97e43d');
+          assert.equal(expected.get('/assets/index-C2VmQlWX.css'),'f8a12682f36ed6e5c259bc3cc8b4d5d11b508d86a8e52eb448b22b2801259693');
           console.log(JSON.stringify({publicSW:sha(sw.bytes),index:sha(root.bytes),cache:sw.cache}));
           const browser=await chromium.launch({headless:true});
           try{
