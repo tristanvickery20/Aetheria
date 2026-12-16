@@ -282,6 +282,7 @@ export class WorldRoom extends Room<WorldState> {
     return home?{kind:m.kind,homeX:home.x,homeZ:home.z,x:m.pos.x,z:m.pos.z,hp:m.hp}:undefined;
   },this.fieldLease);
   private projectWolf(m:Monster){
+    if(m.kind==="chicken"){m.drakTameProgress=Math.round(100*this.drakTaming.passiveProgress(m));return;}
     if(m.kind!=="wolf")return;
     const state=this.drakTaming.wolfState(m);
     m.drakSubdued=state?.subdued??false;
@@ -2925,7 +2926,7 @@ export class WorldRoom extends Room<WorldState> {
     }
 
     // Project actual torpor before AI and combat-mode calculation.
-    for(const m of this.state.monsters.values())if(m.kind==="wolf")this.projectWolf(m);
+    for(const m of this.state.monsters.values())if(m.kind==="wolf"||m.kind==="chicken")this.projectWolf(m);
     // Monster AI: passive wander/flee + hostile chase/attack
     this.combatService.tickMonsters(
       dt,

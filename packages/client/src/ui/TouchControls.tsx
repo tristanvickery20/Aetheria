@@ -386,10 +386,10 @@ export function UtilityActions({room,mobileMenu=false,onAction}:{room:Room<World
             onClick={wrap(() => room.send("mount", {}))}
           />
         )}
-        {me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
+        {!mobileMenu&&me?.drakRulesLevel&&me.job==="fighter"&&targetId&&room.state.monsters.get(targetId)?.kind==="wolf"&&!room.state.monsters.get(targetId)?.drakSubdued&&!room.state.monsters.get(targetId)?.dead&&(
           <ActionBtn label="✊" name="Subdue" hint="Nonlethal melee strike" size="sm" onClick={wrap(()=>room.send("drakSubdue",{monsterId:targetId}))}/>
         )}
-        {nearAnimalId && (
+        {nearAnimalId && (!mobileMenu||!me?.drakRulesLevel) && (
           <ActionBtn
             label={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"🍖":"🌾"} name={room.state.monsters.get(nearAnimalId)?.kind==="wolf"?"Feed meat":t('touch.feed')} hint={t('touch.feedHint')}
             size="sm" variant="bot-on"
