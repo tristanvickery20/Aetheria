@@ -10,8 +10,10 @@ import {DrakStoragePanel} from "./DrakStoragePanel";
 import {DrakFoodControls} from "./DrakFoodControls";
 import {DrakQuickbarAssign} from "./DrakQuickbarAssign";
 import type {Room} from "colyseus.js";
-import {drakCraftRecipe,drakWoodworkingNearby,planDrakCraft,drakFixtureNearby,readBuildProjection,drakHasStation,type DrakStationAccess,type BuildPiece,type WorldState} from "@game/shared";
-import {DRAK_ENGRAMS,drakEngram,knowsDrakRecipe,readDrakKnowledge,knowledgeEntitlement,knowledgeSpent,learnDrakEngram,type DrakKnowledge} from "@game/shared";
+import {drakWoodworkingNearby,planDrakCraft,drakFixtureNearby,readBuildProjection,type DrakStationAccess,type BuildPiece,type WorldState} from "@game/shared";
+import {readDrakKnowledge,knowledgeEntitlement,knowledgeSpent,learnDrakEngram,type DrakKnowledge} from "@game/shared";
+import {DrakCraftingView} from "./DrakCraftingView";
+import {craftFailure} from "./drakCraftingView";
 
 const label=(s:string)=>s.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase());
 const left:DrakEquipmentSlot[]=["head","chest","hands","main_hand","off_hand","legs","wrists"];
@@ -34,6 +36,10 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const knowledgeLatest=useRef(-1);
  const knowledgeEpoch=useRef(0);
  const [knowledgeError,setKnowledgeError]=useState("");
+ const [refreshKnowledge,setRefreshKnowledge]=useState(0);
+ const [knowledgeLoading,setKnowledgeLoading]=useState(false);
+ const [craftRevision,setCraftRevision]=useState<number|null>(null);
+ const [craftUncertain,setCraftUncertain]=useState(false);
  const [craftNotice,setCraftNotice]=useState("");
  const [craftBusy,setCraftBusy]=useState(false);
  const craftPending=useRef<string|null>(null);
@@ -45,8 +51,9 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
   const off=room.onMessage("drakCraftResult",v=>{
    if(!v||v.requestId!==craftPending.current)return;
    craftPending.current=null;if(craftTimer.current)clearTimeout(craftTimer.current);craftTimer.current=null;setCraftBusy(false);
-   const reasons:Record<string,string>={station:"Visit Bren or your woodworking bench to use woodworking.",materials:"Not enough materials.",not_learned:"Learn this recipe first.",stale:"Inventory or knowledge changed. Reopen the crafting tab.",conflict:"Inventory changed. Try again.",capacity:"Inventory full.",busy:"Another action is pending.",unavailable:"Crafting unavailable."};
-   setCraftNotice(v.ok?"Crafted "+(drakItem(v.output?.itemId)?.name??"item")+" ×"+v.output?.qty:reasons[v.reason]??"Craft failed.");
+   if(v.ok&&Number.isSafeInteger(v.gearRevision))setCraftRevision(v.gearRevision);
+   setCraftNotice(v.ok?"Crafted "+(drakItem(v.output?.itemId)?.name??"item")+" ×"+v.output?.qty:craftFailure(String(v.reason)));
+   if(!v.ok&&["stale","conflict"].includes(v.reason)){setCraftUncertain(true);setCraftNotice(craftFailure(String(v.reason))+" Use Refresh to reconcile saved state.");}
   });
   return()=>{off?.();if(craftTimer.current)clearTimeout(craftTimer.current);craftTimer.current=null;craftPending.current=null;};
  },[room]);
@@ -58,15 +65,15 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
   return {woodworking,leatherworking:woodworking,cooking:near("campfire"),smithing:near("forge")};
  }
  function craftRecipe(recipeId:string){
-  if(!room||!knowledge||craftPending.current||knowledgePending.current||busy)return;
+  if(!room||!knowledge||craftPending.current||knowledgePending.current||busy||knowledgeLoading||craftUncertain||craftRevision!==null&&gear.revision<craftRevision)return;
   const p=room.state.players.get(room.sessionId);
-  if(!p||p.dead||p.drakRestKind)return;
+  if(!p||p.dead||p.hp<=0||p.drakRestKind||p.mounted||p.flying)return;
   const cmd={recipeId,gearRevision:gear.revision,knowledgeRevision:knowledge.state.revision};
   const preview=planDrakCraft(gear,knowledge.state,knowledge.level,cmd,stationAccess());
   if(!preview.ok)return;
   const requestId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
   craftPending.current=requestId;setCraftBusy(true);setCraftNotice("Crafting…");
-  craftTimer.current=setTimeout(()=>{if(craftPending.current===requestId){craftPending.current=null;setCraftBusy(false);setCraftNotice("Result unavailable. Reopen inventory to check saved materials before retrying.");}},10000);
+  craftTimer.current=setTimeout(()=>{if(craftPending.current===requestId){craftPending.current=null;setCraftBusy(false);setCraftUncertain(true);setCraftNotice("Result unavailable. Refresh saved inventory before retrying.");}},10000);
   room.send("craft",{...cmd,requestId});
  }
  const [busy,setBusy]=useState(true);
@@ -98,15 +105,15 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  useEffect(()=>{
   if(tab!=="crafting")return;
   let active=true;const epoch=knowledgeEpoch.current;
-  setKnowledgeError("");
-  fetch(knowledgeEndpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved recipe knowledge");return r.json();}).then(d=>{if(active&&epoch===knowledgeEpoch.current)acceptKnowledge(d);}).catch(e=>{if(active&&epoch===knowledgeEpoch.current)setKnowledgeError(e.message);});
+  setKnowledgeError("");setKnowledgeLoading(true);
+  fetch(knowledgeEndpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved recipe knowledge");return r.json();}).then(d=>{if(active&&epoch===knowledgeEpoch.current)acceptKnowledge(d);}).catch(e=>{if(active&&epoch===knowledgeEpoch.current)setKnowledgeError(e.message);}).finally(()=>{if(active&&epoch===knowledgeEpoch.current)setKnowledgeLoading(false);});
   return()=>{active=false;};
- },[tab,knowledgeEndpoint,token,profile.level]);
+ },[tab,knowledgeEndpoint,token,profile.level,refreshKnowledge]);
  async function learnRecipe(id:string){
-  if(!knowledge||knowledgePending.current||craftPending.current)return;
+  if(!knowledge||knowledgePending.current||craftPending.current||knowledgeLoading||busy||craftUncertain||craftRevision!==null&&gear.revision<craftRevision)return;
   const preview=learnDrakEngram(knowledge.state,knowledge.level,{recipeId:id,revision:knowledge.state.revision});
   if(!preview.ok)return;
-  const def=drakEngram(id);if(!def||!window.confirm("Permanently learn "+def.name+" for "+def.cost+" recipe point"+(def.cost===1?"":"s")+"?"))return;
+
   knowledgePending.current=true;setKnowledgeBusy(true);setKnowledgeError("");
   const epoch=knowledgeEpoch.current;
   try{
@@ -119,8 +126,14 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
    if(epoch!==knowledgeEpoch.current)return;
    acceptKnowledge(saved);
    if(!r.ok)throw Error(result.error==="stale"||result.error==="conflict"?"Knowledge changed. Review the refreshed recipes.":String(result.error??"Unable to learn recipe"));
+   setCraftNotice("Recipe learned permanently.");
   }catch(e){if(epoch===knowledgeEpoch.current)setKnowledgeError(e instanceof Error?e.message:"Unable to learn recipe");}
   finally{if(epoch===knowledgeEpoch.current){knowledgePending.current=false;setKnowledgeBusy(false);}}
+ }
+ async function refreshCraft(){
+  if(busy||craftPending.current||knowledgePending.current||knowledgeLoading)return;
+  setBusy(true);setKnowledgeError("");
+  try{const r=await fetch(endpoint,{headers});if(!r.ok)throw Error("Unable to refresh saved inventory");accept((await r.json()).gear);setCraftUncertain(false);setRefreshKnowledge(n=>n+1);setCraftNotice("Saved inventory refreshed.");}catch(e){setKnowledgeError(e instanceof Error?e.message:"Refresh failed.");}finally{setBusy(false);}
  }
  function accept(value:unknown){const state=readDrakGear(value);if(!state)throw Error("Invalid gear response");if(state.revision<revision.current)return;revision.current=state.revision;setGear(state);onUpdate(state);}
  useEffect(()=>{let active=true;fetch(endpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved gear");return r.json();}).then(d=>{if(active)accept(d.gear);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[endpoint,token]);
@@ -147,6 +160,8 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const possible=selected?DRAK_EQUIPMENT_SLOTS.filter(s=>changeDrakGear(gear,gear.revision,{kind:"equip",slot:s,itemId:selected}).ok):[];
  const main=drakItem(gear.slots.main_hand);
  function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
+ const live=room?.state.players.get(room.sessionId);
+ if(tab==="crafting")return <DrakCraftingView gear={gear} knowledge={knowledge} access={stationAccess()} actorReady={!!live&&!live.dead&&live.hp>0&&!live.drakRestKind&&!live.mounted&&!live.flying} busy={busy||craftBusy||knowledgeBusy||knowledgeLoading||!!knowledgeError||craftUncertain||craftRevision!==null&&gear.revision<craftRevision} notice={craftNotice} refreshBlocked={busy||craftBusy||knowledgeBusy||knowledgeLoading} error={knowledgeError} onCraft={craftRecipe} onLearn={id=>void learnRecipe(id)} onRefresh={()=>void refreshCraft()} onInventory={()=>setTab("inventory")} onClose={onClose}/>;
  return <main className="di-screen">
   <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
   <p className="di-notice">Saved Drak equipment, wolf loot and gathered materials · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
@@ -189,25 +204,11 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
    {slot&&<div className="di-inspect"><strong>{label(slot)}</strong><p>{drakItem(gear.slots[slot])?.name??"Empty slot"}</p><button disabled={busy||!gear.slots[slot]} onClick={()=>command({kind:"unequip",slot})}>Unequip</button></div>}
    </section>
    <section className="di-panel di-bag">
-    <div className="di-tabs"><button className={tab==="inventory"?"chosen":""} onClick={()=>setTab("inventory")}>Inventory</button><button className={tab==="crafting"?"chosen":""} onClick={()=>setTab("crafting")}>Crafting</button></div>
-    {tab==="inventory"?<><div className="di-tools"><input placeholder="Search items…" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>setView(v=>v==="grid"?"list":"grid")}>{view==="grid"?"List":"Grid"}</button></div>
+    <div className="di-tabs"><button className="chosen" onClick={()=>setTab("inventory")}>Inventory</button><button onClick={()=>setTab("crafting")}>Crafting</button></div>
+    <div className="di-tools"><input placeholder="Search items…" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>setView(v=>v==="grid"?"list":"grid")}>{view==="grid"?"List":"Grid"}</button></div>
     <div className="di-filters">{["all","weapon","armor","shield","held","wearable","supply"].map(x=><button className={filter===x?"chosen":""} key={x} onClick={()=>setFilter(x)}>{label(x)}</button>)}</div>
     <DrakBagItems items={items} selected={selected} view={view} onSelect={id=>{setSelected(id);setSlot(null);}}/>
-    {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}{room&&selected&&<DrakQuickbarAssign key={"assign-"+selected} id={character.id} gear={gear} itemId={selected}/>}{selectedItem.kind==="weapon"&&<button disabled={busy} onClick={()=>command({kind:"prefer_weapon",itemId:selected})}>{gear.preferredWeapon===selected?"Preferred weapon":"Set preferred combat weapon"}</button>}{room&&selected&&<DrakFoodControls key={"food-"+selected} room={room} gear={gear} itemId={selected}/>}{room&&selected&&<DrakBuildControls key={selected} room={room} gear={gear} itemId={selected} ownerId={character.id}/>}</div>}</>:<div className="di-knowledge">
-      <h2>Recipe knowledge</h2>
-      <p className="di-muted">Learn permanent recipes with level-earned points. Craft tools, ammunition, shelter kits, stations and smithing supplies. Select a kit to place it. Eat cooked meat or wild berries from your inventory to restore hunger.</p>
-      {knowledge?<><p><strong>{knowledge.points} recipe points</strong> · Level {knowledge.level}</p>
-      {DRAK_ENGRAMS.map(def=>{
-       const known=knowsDrakRecipe(knowledge.state,def.id);
-       const preview=learnDrakEngram(knowledge.state,knowledge.level,{recipeId:def.id,revision:knowledge.state.revision});
-       const missing=def.requires.filter(id=>!knowsDrakRecipe(knowledge.state,id)).map(id=>drakEngram(id)?.name??id);
-       const recipe=drakCraftRecipe(def.id);
-       const canCraft=recipe&&planDrakCraft(gear,knowledge.state,knowledge.level,{recipeId:def.id,gearRevision:gear.revision,knowledgeRevision:knowledge.state.revision},stationAccess()).ok;
-       return <div key={def.id} className="di-engramentry"><div><strong>{def.name}</strong><p>{label(def.discipline)} · Level {def.level}{known?" · Learned":" · "+def.cost+" points"}</p>{!known&&missing.length>0&&<p className="di-muted">Requires {missing.join(", ")}</p>}</div>
-       <div>{!known&&<button disabled={knowledgeBusy||craftBusy||!preview.ok} onClick={()=>void learnRecipe(def.id)}>Learn</button>}{known&&recipe&&<button disabled={!room||busy||craftBusy||knowledgeBusy||!canCraft} onClick={()=>craftRecipe(def.id)}>Craft ×{recipe.output.qty}</button>}{known&&!recipe&&<p className="di-muted">Craft pending</p>}</div>{recipe&&<div><p>{recipe.inputs.map(x=>(drakItem(x.itemId)?.name??x.itemId)+" "+(gear.bag[x.itemId]??0)+"/"+x.qty).join(" · ")}</p><p>{recipe.station==="hand"?"Hand craft":drakHasStation(recipe.station,stationAccess())?label(recipe.station)+" access":recipe.station==="cooking"?"Requires your campfire":recipe.station==="smithing"?"Requires your forge":"Requires Bren or your woodworking bench"}</p></div>}</div>;
-      })}</>:<p role="status">{knowledgeError?"Recipe knowledge unavailable":"Loading recipe knowledge…"}</p>}
-      {knowledgeError&&<p role="alert" className="di-error">{knowledgeError}</p>}
-     </div>}
+    {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}{room&&selected&&<DrakQuickbarAssign key={"assign-"+selected} id={character.id} gear={gear} itemId={selected}/>}{selectedItem.kind==="weapon"&&<button disabled={busy} onClick={()=>command({kind:"prefer_weapon",itemId:selected})}>{gear.preferredWeapon===selected?"Preferred weapon":"Set preferred combat weapon"}</button>}{room&&selected&&<DrakFoodControls key={"food-"+selected} room={room} gear={gear} itemId={selected}/>}{room&&selected&&<DrakBuildControls key={selected} room={room} gear={gear} itemId={selected} ownerId={character.id}/>}</div>}
     {room&&tab==="inventory"&&<DrakStoragePanel room={room} ownerId={character.id} gear={gear}/>}
     <div className="di-queue"><h2>Crafting status</h2><p role="status">{craftNotice||"Single-batch crafting. Timed queues pending."}</p></div><footer>{gold!==undefined&&<strong>{gold.toLocaleString()} gold · </strong>}{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer>
    </section>
