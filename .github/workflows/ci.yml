@@ -85,6 +85,8 @@ jobs:
         run: node --experimental-strip-types --test packages/client/drak-mobile-exploration.test.mjs packages/client/drak-mobile-construction.test.mjs
       - name: Test mobile taming projection
         run: node --experimental-strip-types --test packages/client/drak-mobile-taming.test.mjs
+      - name: Test gothic crafting projection
+        run: node --experimental-strip-types --test packages/client/drak-crafting-view.test.mjs
       - name: Test mobile HUD layout contract
         run: node --test packages/client/drak-mobile-hud.test.mjs
       - name: Test client preview lifecycle
