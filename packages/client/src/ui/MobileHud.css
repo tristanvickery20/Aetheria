@@ -154,6 +154,8 @@
 @media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) and (max-height: 299px) {
  #game-canvas :is(.drak-combat-ability,.drak-build-button):nth-child(4){right:144px;bottom:96px}
  #game-canvas :is(.drak-combat-ability,.drak-build-button):nth-child(5){right:144px;bottom:48px}
+ /* The relocated buttons extend to right:188px; keep placement feedback clear. */
+ #game-canvas .drak-build-status{right:196px}
  #game-canvas .drak-quests{max-height:24px}
  /* The normal tutorial tip starts 96px down and can cover slot hit areas
     on a short viewport. Keep its existing controls above the action strip. */
