@@ -58,23 +58,23 @@ export function Onboarding({ room }: { room: Room<WorldState> }) {
   const s = STEPS[step];
   return (
     <div
-      className="fixed top-[5rem] left-1/2 -translate-x-1/2 z-[100] pointer-events-auto select-none"
+      className="drak-onboarding-toast fixed top-[5rem] left-1/2 -translate-x-1/2 z-[100] pointer-events-auto select-none"
       style={{ maxWidth: "min(320px, 90vw)" }}
     >
       <div
-        className="rounded-xl px-3 py-2 backdrop-blur-md flex items-start gap-2"
+        className="drak-onboarding-card rounded-xl px-3 py-2 backdrop-blur-md flex items-start gap-2"
         style={{
           background: "linear-gradient(180deg, rgba(15,23,42,0.92), rgba(2,6,23,0.96))",
           border: "1px solid rgba(34, 211, 238, 0.5)",
           boxShadow: "0 6px 18px rgba(0,0,0,0.6), 0 0 12px rgba(34,211,238,0.25)",
         }}
       >
-        <div className="flex-1">
+        <div className="drak-onboarding-copy flex-1">
           <div className="text-cyan-300 font-bold text-xs mb-0.5">{t(s.titleKey)}</div>
           <div className="text-white/85 text-[11px] leading-relaxed">{t(s.bodyKey)}</div>
           <div className="text-[9px] text-slate-400 mt-1">{step + 1} / {STEPS.length}</div>
         </div>
-        <button onClick={skip} className="text-rose-300/80 hover:text-rose-300 leading-none text-sm">✕</button>
+        <button onClick={skip} className="drak-onboarding-skip text-rose-300/80 hover:text-rose-300 leading-none text-sm">✕</button>
       </div>
     </div>
   );
