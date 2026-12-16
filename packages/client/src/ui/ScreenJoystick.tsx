@@ -97,6 +97,7 @@ export function ScreenJoystick() {
     };
     const onVisibility=()=>{if(document.hidden)onBlur();};
     const onTouchEnd=(e:TouchEvent)=>{if(e.touches.length===0)onBlur();};
+    window.addEventListener("drak-taming-open", onBlur);
     window.addEventListener("blur", onBlur);
     window.addEventListener("pagehide",onBlur);
     window.addEventListener("touchend",onTouchEnd,true);
@@ -115,6 +116,7 @@ export function ScreenJoystick() {
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
+      window.removeEventListener("drak-taming-open", onBlur);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("pagehide",onBlur);
       window.removeEventListener("touchend",onTouchEnd,true);

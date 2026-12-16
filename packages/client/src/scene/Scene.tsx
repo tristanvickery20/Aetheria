@@ -264,11 +264,13 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     };
     const onVisibility=()=>{if(document.hidden)stop();};
     window.addEventListener("virtual-stick", onStick);
+    window.addEventListener("drak-taming-open",stop);
     window.addEventListener("blur",stop);
     window.addEventListener("pagehide",stop);
     document.addEventListener("visibilitychange",onVisibility);
     return ()=>{
       window.removeEventListener("virtual-stick", onStick);
+      window.removeEventListener("drak-taming-open",stop);
       window.removeEventListener("blur",stop);
       window.removeEventListener("pagehide",stop);
       document.removeEventListener("visibilitychange",onVisibility);
@@ -281,6 +283,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const me = room.state.players.get(sessionId);
       if (!me) return;
       if(document.hidden||me.dead){stick.current={x:0,y:0};keys.current.clear();walkTarget.current=null;walkProgress.current.at=0;return;}
+      if(document.querySelector(".drak-taming-dialog:modal")){stick.current={x:0,y:0};keys.current.clear();walkTarget.current=null;walkProgress.current.at=0;return;}
       const k = keys.current;
       let fwd = 0, right = 0;
       if (k.has("w") || k.has("arrowup")) fwd -= 1;

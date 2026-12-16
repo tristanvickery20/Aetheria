@@ -1,9 +1,10 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {Room} from "colyseus.js";
-import {DRAK_TAME_FEED_MS,type WorldState} from "@game/shared";
+import {DRAK_TAME_FEED_MS,DRAK_WOLF_TAME_FOOD,type WorldState} from "@game/shared";
 import {useStore} from "../store";
 import {useCombatPress} from "./useCombatPress";
-import {tameInteraction,tameFailure,type TameAction} from "./drakMobileTaming";
+import {tameInteraction,tameFailure,canOpenTamingPanel,type TameAction} from "./drakMobileTaming";
+import {DrakTamingPanel} from "./DrakTamingPanel";
 
 function TameButton({label,icon,primary=false,disabled=false,activate}:{label:string;icon:string;primary?:boolean;disabled?:boolean;activate:()=>void}){
  const press=useCombatPress(true,disabled,activate);
@@ -16,12 +17,13 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  const gear=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.drakGear);
  const modal=useStore(s=>!!s.activeModal||!!s.activeNpcId||s.inventoryOpen);
  const [notice,setNotice]=useState<Notice|null>(null);
+ const [panelId,setPanelId]=useState<string|null>(null);
  const [waiting,setWaiting]=useState(false),[revision,setRevision]=useState<number|null>(null);
  const [digest,setDigest]=useState<{id:string;until:number}|null>(null),[recover,setRecover]=useState(0);
  const pending=useRef<Pending|null>(null);
  // The existing ContextBar refresh supplies the live creature projection.
  useEffect(()=>{
-  pending.current=null;setWaiting(false);setRevision(null);setNotice(null);setDigest(null);setRecover(0);
+  pending.current=null;setWaiting(false);setRevision(null);setNotice(null);setDigest(null);setRecover(0);setPanelId(null);
   const receive=(action:TameAction,v:any)=>{
    const p=pending.current;
    if(!p||p.action!==action||v?.monsterId!==p.id)return;
@@ -47,23 +49,33 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  const actor=room.state.players.get(room.sessionId),target=id?room.state.monsters.get(id):undefined;
  const state=tameInteraction(actor,target,gear,room.state.mapId,blocked||modal,waiting||syncing,!!digest&&digest.id===id&&digest.until>now,recover>now);
  const currentNotice=notice&&notice.until>now&&(notice.owned||notice.id===id)?notice:null;
- function activate(){
+ const canOpen=active&&canOpenTamingPanel(actor,target,gear,room.state.mapId,blocked||modal);
+ useLayoutEffect(()=>{
+  if(!active||blocked||modal||!actor||actor.dead){if(panelId)setPanelId(null);return;}
+  if(panelId&&id&&id!==panelId){setPanelId(null);return;}
+  if(!panelId&&canOpen&&id)setPanelId(id);
+ },[active,blocked,modal,!!actor,actor?.dead,panelId,id,canOpen]);
+ function closePanel(){setPanelId(null);const s=useStore.getState();if(s.targetMonsterId===panelId)s.setTarget(null);}
+ const panelTarget=panelId?room.state.monsters.get(panelId):undefined;
+ const panelOwned=!!(panelId&&notice?.id===panelId&&notice.owned);
+ const panelState=tameInteraction(actor,panelTarget,gear,room.state.mapId,blocked||modal||id!==panelId,waiting||syncing,!!digest&&digest.id===panelId&&digest.until>now,recover>now);
+ function activate(fromPanel=false){
   const s=useStore.getState(),liveGear=s.characters?.find(c=>c.id===s.characterId)?.drakGear,me=room.state.players.get(room.sessionId),targetId=s.targetMonsterId;
   if(!active||blocked||s.inventoryOpen||s.activeModal||s.activeNpcId||pending.current||!liveGear||!targetId||targetId!==state.targetId||document.querySelector(".drak-mode-dialog:modal"))return;
   const fresh=tameInteraction(me,room.state.monsters.get(targetId),liveGear,room.state.mapId,false,revision!==null&&liveGear.revision<revision,!!digest&&digest.id===targetId&&digest.until>Date.now(),recover>Date.now());
-  if(!fresh.available||fresh.action!==state.action)return;
+  if(!fresh.available||fresh.action!==state.action||fromPanel&&(targetId!==panelId||fresh.action!=="feed")||!fromPanel&&fresh.unconscious)return;
   pending.current={id:targetId,action:fresh.action,name:fresh.name,sentAt:Date.now()};setWaiting(true);setNotice(null);
   if(fresh.action==="subdue")room.send("drakSubdue",{monsterId:targetId});
   else room.send("feedAnimal",{monsterId:targetId,gearRevision:liveGear.revision});
  }
- function cancel(){useStore.getState().setTarget(null);setNotice(null);}
+ function cancel(){useStore.getState().setTarget(null);setNotice(null);setPanelId(null);}
  if(!active)return null;
  // A pending command is never replayed or locally refunded. Only its matching
  // server receipt (or reconnect) releases the command lock.
  const status=pending.current&&now-pending.current.sentAt>10000?"No receipt yet · Reconnect to reconcile":currentNotice?.owned?"Taming complete":state.reason|| (state.action==="subdue"?"Ready to Subdue":"Ready to feed");
- return <div className="drak-tame-arc" role="group" aria-label="Taming actions" data-no-screen-joy>
+ return <><div className="drak-tame-arc" role="group" aria-label="Taming actions" data-no-screen-joy>
   <TameButton label="Cancel target" icon="×" disabled={!id||blocked||modal} activate={cancel}/>
-  <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={!state.available} activate={activate}/>
+  <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":state.unconscious?"Inspect":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={state.unconscious?!canOpen:!state.available} activate={()=>{if(state.unconscious){if(canOpen&&id)setPanelId(id);}else activate();}}/>
   <div className="drak-tame-status" role="status" data-creature={state.name} data-unconscious={state.unconscious} data-progress={state.progress} data-food={state.quantity}>
    {state.targetId&&<><strong>{state.name} · {state.unconscious?"Unconscious":state.name==="Wolf"?"Awake":"Passive"}</strong>
     {state.torpor!==null&&<div className="drak-tame-meter"><span>Torpor {state.torpor}%</span><progress aria-label="Torpor" max={100} value={state.torpor}/></div>}
@@ -71,5 +83,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
     <span>{state.foodLabel}: {state.quantity} · 1 per feed</span></>}
    <span>{status}</span>{currentNotice&&<strong data-owned={!!currentNotice.owned}>{currentNotice.text}</strong>}
   </div>
- </div>;
+ </div>
+ {panelId&&gear&&<DrakTamingPanel key={panelId} gear={gear} food={DRAK_WOLF_TAME_FOOD} name="Wolf" hp={panelTarget&&!panelTarget.dead?panelTarget.hp:null} maxHp={panelTarget?.maxHp??null} unconscious={!!panelTarget?.drakSubdued&&!panelTarget.dead} torpor={panelTarget?.drakTorpor??null} progress={panelState.progress} quantity={gear.bag[DRAK_WOLF_TAME_FOOD]??0} available={panelState.available&&panelState.unconscious&&!panelOwned} status={panelOwned?"Taming complete":pending.current&&now-pending.current.sentAt>10000?"No receipt yet · Reconnect to reconcile":panelState.reason||(!panelState.unconscious?"Wolf awake · Close to subdue again":"Ready to feed")} notice={notice?.id===panelId&&(panelOwned||notice.until>now)?notice.text:""} owned={panelOwned} onFeed={()=>activate(true)} onClose={closePanel}/>}
+ </>;
 }
