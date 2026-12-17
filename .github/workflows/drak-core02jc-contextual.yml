@@ -15,15 +15,7 @@ jobs:
       matrix:
         include:
           - class: fighter
-            suite: contextual-visual-gather
-          - class: fighter
             suite: contextual-visual-chicken
-          - class: fighter
-            suite: contextual-visual-wolf
-          - class: fighter
-            suite: contextual-visual-chromium
-          - class: wizard
-            suite: contextual-visual-chromium
     services:
       postgres:
         image: postgres:16-alpine

@@ -54,16 +54,34 @@ export async function exerciseContextual(page,a,name,check,w,h,notch,touch){
   }
   // Real world state, not a fabricated enabled state. The nearby CI animal
   // may roam; use the existing movement event, not a schema/position patch.
-  if(kind!=='gather'){
-   await page.evaluate(async()=>{const s=window.qaStore.getState(),room=s.room,id=s.targetMonsterId;const until=Date.now()+8000;let seq=1000000;try{while(Date.now()<until){const p=room.state.players.get(room.sessionId),m=room.state.monsters.get(id);if(!p||!m||p.dead||m.dead)throw Error('actor or target unavailable');const dx=m.pos.x-p.pos.x,dz=m.pos.z-p.pos.z,d=Math.hypot(dx,dz);if(d<1.7)return;room.send('input',{mx:dx/d,mz:dz/d,rotY:p.rotY,seq:++seq});await new Promise(r=>setTimeout(r,100));}}finally{room.send('input',{mx:0,mz:0,rotY:0,seq:++seq});}});
-  }
+  // Reapproach the roaming creature before both capture and tap. Use the
+  // actual server input path; no position/eligibility mutation or fake receipt.
+  const approach=async()=>{
+   if(kind==='gather')return;
+   const result=await page.evaluate(async()=>{
+    const s=window.qaStore.getState(),room=s.room,id=s.targetMonsterId,until=Date.now()+20000;
+    let seq=window.qaFollowSeq??1000000;
+    const send=(mx,mz,rotY)=>room.send('input',{mx,mz,rotY,seq:++seq});
+    try{while(Date.now()<until){
+     const p=room.state.players.get(room.sessionId),m=room.state.monsters.get(id);
+     if(!p||!m||p.dead||m.dead)throw Error('actor or target unavailable');
+     const dx=m.pos.x-p.pos.x,dz=m.pos.z-p.pos.z,d=Math.hypot(dx,dz),b=document.querySelector('.drak-context-primary');
+     if(d<1.2&&b&&!b.disabled)return {distance:d,ready:true};
+     if(d>0.8)send(dx/d,dz/d,p.rotY);else send(0,0,p.rotY);
+     await new Promise(r=>setTimeout(r,80));
+    }throw Error('Could not approach live '+id);
+    }finally{send(0,0,0);window.qaFollowSeq=seq;}
+   });check(result.ready&&result.distance<1.2,name+' live animal in range',result);
+  };
+  await approach();
   await page.waitForFunction(label=>{const b=document.querySelector('.drak-context-primary');return b?.getAttribute('aria-label')===label&&!b.disabled;},label);
   const art=await primary.evaluate(e=>({label:e.getAttribute('aria-label'),disabled:e.disabled,icon:getComputedStyle(e.querySelector('.drak-action-art')).backgroundPosition,background:getComputedStyle(e).backgroundImage}));
   check(!art.disabled&&art.icon===(kind==='gather'?'40% 20%':kind==='chicken'?'60% 80%':'100% 40%'),name+' active primary and correct Gothic glyph',art);
   await page.screenshot({path:'qa-evidence/active-'+kind+'.png',timeout:30000});
   const before=await saved(a),count=await page.evaluate(()=>window.qaActionCommands.length);
   if(kind!=='gather')await page.evaluate(()=>{const s=window.qaStore.getState();window.qaContextualReceipt=[];s.room.onMessage('drakSubdueResult',v=>window.qaContextualReceipt.push(v));s.room.onMessage('drakTameResult',v=>window.qaContextualReceipt.push(v));});
-  await primary.tap();
+  await approach();
+  await primary.tap({timeout:5000});
   if(kind==='gather'){
    await page.waitForFunction(q=>{const s=window.qaStore.getState();return (s.characters.find(c=>c.id===s.characterId).drakGear.bag.wood_log??0)>q;},before.bag.wood_log??0);
    const after=await saved(a);check(after.bag.wood_log===(before.bag.wood_log??0)+3,name+' actual saved axe yield');

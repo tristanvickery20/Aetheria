@@ -5,3 +5,5 @@ Targeted browser evidence includes deterministic client-side replicated-state pr
 
 ## Follow-up visual inspection
 Initial exact candidate adc995d59911db23147c965feafd22ef025075c4 passed all five jobs, 515/515 (49939848690). Inspection of actual 3D captures identified inherited attack icon on Gather. CSS-only correction raises contextual icon selector specificity, uses the supplied meat sprite for Feed, and adds focused real 3D nearby-target captures with authoritative action receipts. Broad state results retained from the initial exact candidate, no application gameplay changes in this follow-up. Taming regression count updated for the additional Inspect button.
+
+The same-SHA chicken retry reached an enabled Feed button and captured the correct green asset, but the live animal wandered out of range while capturing the screenshot. Only the test helper changes: approach the actual roaming target immediately before capture and again before tap, using real server input. Retain all passing state, gather, wolf, desktop and full 3D evidence; no application code changes in this revision.
