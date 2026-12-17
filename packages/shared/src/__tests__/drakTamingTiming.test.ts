@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {emptyDrakGear} from "../drakEquipment.js";
-import {planDrakPassiveFeed,planDrakWolfStrike,planDrakWolfFeed,advanceDrakWolfAttempt} from "../drakTaming.js";
+import {planDrakPassiveFeed,planDrakWolfStrike,planDrakWolfFeed,advanceDrakWolfAttempt,stepDrakChickenWander} from "../drakTaming.js";
 const actor={id:"owner",alive:true,x:0,z:0}, wolf={id:"wolf",kind:"wolf",alive:true,x:1,z:0};
 describe("INT-01 native taming timing",()=>{
  it("does not lose affinity during digestion, loses it when hungry, and drops the claim on waking",()=>{
@@ -20,4 +20,11 @@ describe("INT-01 native taming timing",()=>{
   expect(planDrakPassiveFeed({...input,actor:{...actor,id:"other"},attempt:first.attempt,now:59999})).toEqual({ok:false,reason:"busy"});
   expect(planDrakPassiveFeed({...input,actor:{...actor,id:"other"},attempt:first.attempt,now:60000})).toMatchObject({ok:true,progress:1/3});
  });
+});
+
+it("walks the same idle chicken stride without a range-breaking teleport",()=>{
+ let pos={x:0,z:0};const target={x:6,z:0};
+ const first=stepDrakChickenWander(pos,target,10,10);expect(first.x).toBeCloseTo(.12);expect(first.done).toBe(false);
+ for(let i=0;i<100;i++){const next=stepDrakChickenWander(pos,target,.05,2);expect(Math.hypot(next.x-pos.x,next.z-pos.z)).toBeLessThanOrEqual(.060001);pos=next;}
+ expect(pos.x).toBeCloseTo(6);expect(stepDrakChickenWander(pos,target,.05,2).done).toBe(true);
 });

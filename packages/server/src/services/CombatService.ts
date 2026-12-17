@@ -3,11 +3,12 @@
  * Handles PvP attack and monster AI tick logic.
  */
 import {
-  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,drakEnemyAttack,resolveFighterIncoming,resolveDrakIncoming,deriveDrakArmor,type WizardProfileV1,type FighterProfileV1,type GearStateV1,
+  Player, Monster, MonsterKind, MONSTERS, GAME_CONFIG, HOUSE_SLOTS,drakEnemyAttack,resolveFighterIncoming,resolveDrakIncoming,deriveDrakArmor,stepDrakChickenWander,type WizardProfileV1,type FighterProfileV1,type GearStateV1,
 } from "@game/shared";
 import { estimateHeight, clamp } from "./MovementService.js";
 
 export class CombatService {
+  private chickenWander=new WeakMap<Monster,{x:number;z:number}>();
   constructor(
     private state: { players: Map<string, Player>; monsters: Map<string, Monster>; isNight: boolean },
     private lastAttack: Map<string, number>,
@@ -89,7 +90,7 @@ export class CombatService {
 
     for (const [, m] of this.state.monsters) {
       if (m.dead) continue;
-      if(m.drakSubdued||this.callbacks.tamingLocked?.(m)){m.targetId="";continue;}
+      if(m.drakSubdued||this.callbacks.tamingLocked?.(m)){this.chickenWander.delete(m);m.targetId="";continue;}
       const cfg = (MONSTERS as any)[m.kind];
       if (!cfg || cfg.aggroRange === 0) continue;
       const def = MONSTERS[m.kind as MonsterKind];
@@ -107,6 +108,7 @@ export class CombatService {
         }
         const speed = def.speed * speedMultOf(m);
         if (threat) {
+          this.chickenWander.delete(m);
           const dx = m.pos.x - threat.pos.x;
           const dz = m.pos.z - threat.pos.z;
           const d = Math.hypot(dx, dz) || 1;
@@ -114,7 +116,22 @@ export class CombatService {
           m.pos.z += (dz / d) * speed * 1.4 * dt;
         } else {
           // A feeding creature settles while digesting; damage/flee remains live.
-          if(this.callbacks.tamingSettled?.(m))continue;
+          if(this.callbacks.tamingSettled?.(m)){this.chickenWander.delete(m);continue;}
+          if(m.kind==="chicken"){
+            const key="wander:"+m.id;
+            let target=this.chickenWander.get(m);
+            if(!target&&now>=(this.lastAttack.get(key)??0)){
+              const a=Math.random()*Math.PI*2,stride=2+Math.random()*4;
+              target={x:clamp(m.pos.x+Math.cos(a)*stride,-world,world),z:clamp(m.pos.z+Math.sin(a)*stride,-world,world)};
+              this.chickenWander.set(m,target);
+            }
+            if(target){
+              const next=stepDrakChickenWander(m.pos,target,dt,speed);
+              m.pos.x=next.x;m.pos.z=next.z;
+              if(next.done){this.chickenWander.delete(m);this.lastAttack.set(key,now+3000+Math.random()*5000);}
+            }
+            continue;
+          }
           const key = "wander:" + m.id;
           const nextAt = this.lastAttack.get(key as any) ?? 0;
           if (now >= nextAt) {

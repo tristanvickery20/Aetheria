@@ -24,3 +24,9 @@
 .drak-taming-dialog .dt-feedback[data-owned=true]{color:#cfe5aa}
 .drak-taming-dialog .dt-footer{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid #675044;padding-top:3px}
 .drak-taming-dialog .dt-feed{min-width:44%;font:bold 12px Georgia,serif;white-space:normal;background:linear-gradient(#4e603b,#222c1d);border-color:#a9c88a;touch-action:none}
+
+#game-canvas .drak-taming-dialog{max-width:680px;max-height:350px;height:calc(100% - var(--mh-top,8px) - var(--mh-bottom,10px) - 12px);width:calc(100% - var(--mh-left,10px) - var(--mh-right,10px) - 16px)}
+#game-canvas .drak-taming-dialog::backdrop{background:#08050678}
+.drak-taming-dialog .dt-screen{width:100%;height:100%;background:linear-gradient(150deg,#252019,#110e0d);border:0;border-radius:0}
+.drak-taming-dialog .dt-meter progress{height:10px}.drak-taming-dialog .dt-meter progress[aria-label="Creature health"]{accent-color:#b54f48}.drak-taming-dialog .dt-meter progress[aria-label="Creature torpor"]{accent-color:#9271be}.drak-taming-dialog .dt-meter progress[aria-label="Creature taming progress"]{accent-color:#b79c51}
+.drak-taming-dialog .dt-feed:disabled{opacity:.78!important;color:#dfd0ba}

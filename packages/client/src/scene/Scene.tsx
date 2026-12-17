@@ -2331,6 +2331,8 @@ const MonsterView = React.memo(function MonsterView({ m, room,selected, onClick,
           modelGroup.current.rotation.y = 0;
         }
       }
+      // Unconscious pose only; no damage or AI change.
+      if(m.kind==="wolf"&&modelGroup.current){modelGroup.current.rotation.z=m.drakSubdued?Math.PI/2:0;modelGroup.current.position.y=m.drakSubdued?.28:0;}
       // Distance-based LOD: model hides at MOB_MODEL_RADIUS, billboard at
       // MOB_BILLBOARD_RADIUS. Selected target overrides both so the player
       // can keep tracking it from far away. Throttled to ~5Hz to avoid
@@ -2356,7 +2358,7 @@ const MonsterView = React.memo(function MonsterView({ m, room,selected, onClick,
     }
   });
   return (
-    <group ref={ref}>
+    <group ref={ref} name={"drak-creature-"+m.id}>
       <group
         ref={modelGroup}
         onClick={(e) => { e.stopPropagation(); if(e.delta<=6&&!m.dead)onClick(); }}
@@ -2412,6 +2414,7 @@ const MonsterView = React.memo(function MonsterView({ m, room,selected, onClick,
         {m.kind === "banshee" && <BansheeModel isDead={() => m.dead} isAttacking={() => { const t = attackPulses.get(m.id); return !!t && performance.now() - t < 60; }} />}
         {m.kind === "skeleton_captain" && <SkeletonCaptainModel isMoving={() => performance.now() - lastMoveAt.current < 200} isDead={() => m.dead} isAttacking={() => { const t = attackPulses.get(m.id); return !!t && performance.now() - t < 60; }} />}
       </group>
+      {!m.dead&&["chicken","wolf"].includes(m.kind)&&<mesh position={[0,m.kind==="wolf"?.45:.35,0]} onClick={e=>{e.stopPropagation();if(e.delta<=6&&!m.dead)onClick();}}><sphereGeometry args={[m.kind==="wolf"?.9:.55,8,6]}/><meshBasicMaterial transparent opacity={0} depthWrite={false}/></mesh>}
       <mesh ref={selectionRing} position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
         <ringGeometry args={[0.7, 0.85, 24]} />
         <meshBasicMaterial color="#fde047" transparent opacity={0.8} />
