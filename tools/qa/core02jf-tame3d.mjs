@@ -33,7 +33,7 @@ export async function exerciseTame3D(page,a,createActor,kind,name,check,w,h,notc
  await until(()=>observer.state?.players?.get(observer.sessionId));check(observer.roomId===state.roomId,name+' same room authenticated observer');
  await mode();
  check(await primary.isDisabled()&&await group.count()===1,name+' no target no action');
- await approach();await face();
+ await approach(1.15);
  await button('Target nearby').tap({timeout:30000});
  const id=await page.evaluate(()=>window.qaStore.getState().targetMonsterId);
  check(!!id&&id===(await snap()).m.id,name+' explicit nearby targeting selects real 3D creature');
@@ -50,7 +50,7 @@ export async function exerciseTame3D(page,a,createActor,kind,name,check,w,h,notc
  check((await snap()).target===id&&(await snap()).commands===0,name+' inspection close retains selection, no action');
  await button('Cancel target').tap();await page.waitForFunction(()=>!window.qaStore.getState().targetMonsterId);
  check(JSON.stringify(await saved(a))===JSON.stringify(initial)&&(await snap()).commands===0,name+' cancel target no debit');
- await approach();await button('Target nearby').tap();await page.waitForFunction(id=>window.qaStore.getState().targetMonsterId===id,id);
+ await approach(1.15);await button('Target nearby').tap();await page.waitForFunction(id=>window.qaStore.getState().targetMonsterId===id,id);
  if(kind==='wolf'){
   const hp=(await snap()).m.hp;
   for(let n=0;n<25;n++){
@@ -71,7 +71,7 @@ export async function exerciseTame3D(page,a,createActor,kind,name,check,w,h,notc
   await face();await pic('02-unconscious');
  }
  // Wrong food must never send. Cancel a touch gesture on valid primary.
- await approach();
+ await approach(1.15);
  await button('Inspect').tap();await panel.waitFor();
  const feed=panel.getByRole('button',{name:'Feed selected creature'});
  const wrong=kind==='wolf'?'berry':'wolf_meat';
@@ -100,7 +100,7 @@ export async function exerciseTame3D(page,a,createActor,kind,name,check,w,h,notc
   if(n<2){const remote=await until(()=>{const m=observer.state.monsters.get(id);return m?.drakTameProgress>n*30?m:null;});
    check(!v.petId&&v.progress>0&&v.progress<1&&remote.drakTameProgress>0,name+' progress replicated to observer '+(n+1),{progress:v.progress,remote:remote.drakTameProgress});
    check(await button('Feed').isDisabled(),name+' digestion blocks immediate replay');
-   if(n===0){await face();await pic('03-feeding-progress');}
+   if(n===0){await pic('03-feeding-progress');}
   }else{petId=v.petId;check(!!petId&&v.progress===1,name+' ownership receipt',v);}
  }
  await panel.locator('[data-owned=true]').waitFor({timeout:30000});

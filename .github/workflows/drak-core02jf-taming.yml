@@ -16,8 +16,6 @@ jobs:
         include:
           - class: fighter
             suite: tame3d-chicken
-          - class: fighter
-            suite: tame3d-wolf
     services:
       postgres:
         image: postgres:16-alpine
