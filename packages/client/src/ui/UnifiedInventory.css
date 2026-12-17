@@ -1,0 +1,94 @@
+.di-art.du-atlas{display:inline-block;background-image:url("../assets/drak-gothic/hud-atlas.png");background-size:600% 600%;background-repeat:no-repeat;flex-shrink:0}
+.du-world{background:#08070688;display:grid;place-items:center;padding:8px;box-sizing:border-box;touch-action:auto}
+.du-world .du-screen{height:min(90%,760px);width:min(94%,1140px);padding:8px;box-sizing:border-box;border:1px solid #a58b60;border-radius:8px;background:linear-gradient(150deg,#252019f5,#110e0df5);box-shadow:0 4px 24px #000b;overflow:hidden}
+.du-screen .di-nav{flex:none;gap:4px;flex-wrap:nowrap}.du-screen .di-nav button{min-height:44px;min-width:44px}
+.du-screen .di-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);min-height:0;flex:1;gap:7px;overflow:hidden}
+.du-screen .du-character{display:flex;flex-direction:column;gap:5px;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+.du-screen .di-center{order:-1;flex:none;overflow:visible;padding:6px}
+.du-screen .di-sheet{flex:none;overflow:visible;padding:6px}
+.du-screen .di-sheet h1,.du-screen .di-sheet .di-subtitle{display:none}
+.du-screen .di-doll{min-height:0;height:auto;flex:none;grid-template-columns:62px minmax(0,1fr) 62px}
+.du-screen .di-slots{gap:3px}.du-screen .di-slot{min-height:44px!important;position:relative;background:transparent url("../assets/drak-gothic/slot-normal.svg") center/100% 100% no-repeat;border:0}
+.du-screen .di-model{min-height:160px;height:100%;background:#171512}.du-screen .di-slot>span:first-child{font-size:8px}.du-screen .di-slot small{font-size:9px}
+.du-screen .di-bag{display:flex;flex-direction:column;overflow:auto;min-height:0;padding:6px;overscroll-behavior:contain;touch-action:pan-y}
+.du-screen .di-tabs{position:sticky;top:0;z-index:3;background:#181411;padding:0 0 4px;flex:none}.du-screen .di-tabs button,.du-screen .di-tools button,.du-screen .di-inspect button,.du-screen .di-filters button,.du-screen input,.du-screen select{min-height:44px}
+.du-screen .di-items.grid{grid-template-columns:repeat(auto-fill,minmax(52px,1fr))}
+.du-screen .di-items button,.du-screen .di-placeholder,.du-assign-slot{background:transparent url("../assets/drak-gothic/slot-normal.svg") center/100% 100% no-repeat;border:0}
+.du-screen .di-items button{min-height:44px;min-width:44px}.du-screen .di-items button.chosen,.du-screen .di-slot.chosen,.du-screen .du-assign-slot.chosen{background:transparent url("../assets/drak-gothic/slot-selected.svg") center/100% 100% no-repeat}
+.du-screen .di-items .di-qty{color:#f8e4b8;text-shadow:0 1px 3px black;font-size:11px}
+.du-screen .di-items small{font-size:9px;line-height:1.1;padding-bottom:6px}
+.du-potion{display:flex;align-items:center;gap:6px;min-height:44px!important;flex:none}
+.du-screen .du-crafting{height:auto;min-height:0;flex:1;padding:0;border:0;background:transparent;overflow:visible;touch-action:pan-y}
+.du-crafting .dc-columns{grid-template-columns:minmax(0,1fr);flex:none;overflow:visible}.du-crafting .dc-columns .di-panel{overflow:visible;min-height:0}
+.du-crafting .dc-list{max-height:176px;overflow:auto;flex:none}.du-crafting .dc-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.du-crafting .dc-filters .di-tools{grid-column:1/-1}
+.du-crafting .dc-footer{flex-wrap:wrap;position:sticky;bottom:0;background:#181411;z-index:2}.du-crafting .dc-actions{max-width:100%;flex-wrap:wrap}.du-crafting .dc-summary{flex-wrap:wrap;height:auto}
+.du-folders{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:5px;flex:none}.du-folders button{display:grid;justify-items:center;gap:2px;min-height:66px}.du-folders button span{font-size:22px;color:#c0a06e}.du-folders small{font-size:10px}
+.du-quickbar{display:flex;flex-direction:column;flex:none;gap:3px;align-items:center;border-top:1px solid #78644b;padding-top:3px;min-width:0}
+.du-assign-help{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;width:100%}.du-assign-help span{font:10px/1.15 Georgia,serif;flex:1;min-width:0;max-width:230px;overflow-wrap:anywhere}.du-assign-help button,.du-page{min-height:44px!important;min-width:44px;font-size:10px;white-space:nowrap}
+.du-drag-handle{touch-action:none}.du-bar-wrap{display:flex;align-items:center;gap:4px;max-width:100%}
+.du-slot-row{display:grid;grid-auto-flow:column;grid-auto-columns:48px;gap:4px;width:calc(12 * 48px + 11 * 4px);max-width:100%;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scroll-snap-type:x mandatory;scrollbar-width:none}
+.du-slot-row::-webkit-scrollbar{display:none}.du-screen .du-assign-slot{position:relative;width:48px;height:48px;min-width:48px;min-height:48px;padding:3px;display:grid;place-items:center;scroll-snap-align:start}
+.du-assign-slot small{position:absolute;top:2px;left:4px;font-size:9px;color:#e4d6c2}.du-slot-qty{position:absolute;right:3px;bottom:2px;font-size:10px;color:#f3dbb6;text-shadow:0 1px 3px black}
+.du-drag-ghost{position:fixed;z-index:150;pointer-events:none;transform:translate(-50%,-50%);padding:5px;background:#20190f;border:1px solid #b59863;border-radius:4px}
+.du-screen button:disabled{opacity:.72}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){
+ #game-canvas .du-world{padding:var(--mh-top) var(--mh-right) var(--mh-bottom) var(--mh-left)}
+ #game-canvas .du-world .du-screen{height:100%;width:min(100%,900px);padding:4px;gap:3px}
+ .du-screen .di-layout{gap:4px;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+ .du-screen .di-center,.du-screen .di-sheet,.du-screen .di-bag{padding:4px}
+ .du-screen .di-doll{grid-template-columns:48px minmax(0,1fr) 48px;align-items:start}
+ .du-screen .di-model{height:150px;min-height:150px}
+ .du-screen .di-slots{gap:2px}.du-screen .di-slot{height:44px;padding:1px!important}.du-screen .di-slot .di-art{width:23px;height:23px}.du-screen .di-slot small{display:none}
+ .du-screen .di-attributes{margin:4px 0}.du-screen .di-attributes div,.du-screen .di-statline div{padding:3px}.du-screen .di-statline{margin:3px 0}
+ .du-screen .di-items.grid{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}.du-screen .di-items button{min-height:44px}.du-screen .di-items .di-art{width:25px;height:25px}
+ .du-screen .du-quickbar{flex-direction:row;justify-content:space-between;gap:4px}.du-assign-help{flex:1;flex-wrap:wrap;justify-content:flex-start;gap:2px}.du-assign-help span{flex-basis:100%;max-width:none}
+ .du-bar-wrap{flex:none}.du-slot-row{width:calc(4 * 44px + 3 * 4px);grid-auto-columns:44px}.du-screen .du-assign-slot{width:44px;height:44px;min-width:44px;min-height:44px}
+ .du-screen .du-page{display:none}
+ .du-screen .di-nav strong{font-size:11px}
+}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px) and (max-height:300px){.du-screen .du-assign-help span{display:none}.du-screen .di-nav{padding-bottom:1px}.du-screen .di-nav button{min-height:44px}.du-screen .di-tabs{margin-bottom:2px}.du-screen .di-tools input{min-height:44px}}
+@media(max-width:567px){.du-world .du-screen{height:96%;width:100%}.du-screen .di-layout{grid-template-columns:1fr 1fr}.du-screen .di-doll{grid-template-columns:44px minmax(0,1fr) 44px}.du-screen .di-model{min-height:120px}.du-slot-row{width:188px;grid-auto-columns:44px}.du-screen .du-assign-slot{width:44px;height:44px;min-width:44px;min-height:44px}}
+/* Outside the world keep the existing character-selection three-column layout. */
+.di-screen:not(.du-screen) .du-character{display:contents}
+
+.du-essential{display:flex;flex-wrap:wrap;gap:2px 6px;font:10px/1.2 Georgia,serif;color:#d5c6aa;margin-bottom:2px}.du-essential b{color:#fff1d6}
+.du-screen .di-bag>.di-tabs{order:-5}.du-screen .di-bag>.di-tools{order:-4}.du-filter{order:-3;display:flex;align-items:center;gap:6px;font:11px Georgia,serif;margin:3px 0;flex:none}.du-filter select{flex:1;background:#191511;color:#e4d6c2;border:1px solid #796653}
+.du-screen .di-bag>.du-selection{order:-2;flex:none;margin:3px 0}.du-screen .di-bag>.di-items{flex:none}.du-screen .di-bag>.du-potion{order:-1}
+.du-screen .di-bag>.di-tools input{font-size:11px}.du-screen .di-bag>.di-tools button{font-size:10px}.du-screen .di-slot>span:first-child{overflow-wrap:anywhere}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){#game-canvas .du-world .du-screen{height:calc(100% - 4px);width:min(calc(100% - 8px),900px)}.du-screen .di-bag>.du-filter{display:none}.du-screen .di-bag>.di-tools{margin:0 0 3px}.du-screen .di-bag>.di-tools input{min-height:44px}.du-screen .di-center h2{margin:0 0 3px}.du-screen .di-doll{grid-template-columns:48px minmax(0,1fr) 48px}.du-screen .di-bag>.du-potion{order:0}.du-screen .di-bag>.du-selection{scroll-margin-top:48px}.du-screen .di-items small{font-size:8px}}
+@media(max-width:567px){.du-screen .di-layout{display:flex;flex-direction:column;overflow-y:auto}.du-screen .du-character,.du-screen .di-bag{overflow:visible;flex:none}.du-screen .di-doll{grid-template-columns:52px minmax(0,1fr) 52px}.du-screen .du-quickbar{position:sticky;bottom:0;background:#181411}.du-screen .du-assign-help{flex-wrap:wrap}}
+
+/* Revision 2: real screenshot review. Center the assignment row; keep the
+   controls in a separate lane, and make legacy potion a real grid entry. */
+.du-screen .du-assign-slot{background:transparent url("../assets/drak-gothic/slot-normal.svg") center/100% 100% no-repeat;border:0}
+.du-screen .du-assign-slot.chosen{background:transparent url("../assets/drak-gothic/slot-selected.svg") center/100% 100% no-repeat;border:0}
+.du-screen .di-tools .du-category{min-width:62px;max-width:95px;flex:none;padding:3px;background:#1b1713;color:#e4d6c2;border:1px solid #796653;font:11px Georgia,serif}
+.du-screen .di-tools input{flex:1;min-width:0}
+.du-screen .di-items.grid small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding-bottom:7px}
+.du-screen .di-items.grid button{padding:3px 3px 6px}
+.du-crafting .dc-filters select{background:#1b1713!important;color:#e4d6c2!important;border:1px solid #796653}
+.du-crafting .dc-filters label{display:grid;min-width:0;font:10px Georgia,serif}
+.du-crafting .dc-filters{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:end}
+.du-crafting .dc-filters .di-tools{grid-column:auto}
+.du-crafting .dc-filters:has(label+label){grid-template-columns:minmax(0,1fr) minmax(0,.85fr) minmax(0,.85fr)}
+.du-folders{grid-template-columns:repeat(auto-fit,minmax(82px,1fr))}
+.du-folders button{min-height:60px;min-width:0;font:11px/1.15 Georgia,serif;overflow-wrap:anywhere;padding:4px}
+.du-folders svg{width:27px;height:23px;color:#b89964}
+.du-folders small{font:9px Georgia,serif}
+.du-crafting .dc-footer{position:static}
+@media(min-width:780px){.du-crafting .dc-columns{grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);align-items:start}.du-crafting .dc-list{max-height:176px}.du-crafting .dc-columns .di-panel{padding:5px}}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){
+ .du-screen .du-quickbar{display:grid;grid-template-columns:minmax(0,1fr) 188px minmax(0,1fr);align-items:center;justify-content:normal}
+ .du-screen .du-quickbar::after{content:"";grid-column:3}
+ .du-screen .du-assign-help{grid-column:1;min-width:0;gap:2px}
+ .du-screen .du-assign-help button{padding:2px;min-width:44px;font-size:10px}
+ .du-screen .du-bar-wrap{grid-column:2;justify-content:center}
+ .du-screen .di-items.grid{grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
+ .du-screen .di-items.grid .di-art{width:29px;height:29px}
+ .du-screen .di-items.grid small{font-size:9px}
+ .du-screen .di-bag>.di-tools{margin-bottom:3px}
+}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px) and (max-height:300px){
+ .du-screen .di-bag>.di-tabs{position:static}
+ .du-screen .du-assign-help span{display:none}
+}

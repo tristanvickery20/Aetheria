@@ -4,7 +4,7 @@ import {createPortal} from "react-dom";
 import {MobileExplorationActions,ActionButtons} from "./TouchControls";
 import {GothicActionButton} from "./GothicActionButton";
 import {MobileTamingActions} from "./MobileTamingActions";
-import {explorationSlotState} from "./drakMobileExploration";
+import {explorationSlotState,potionQuantity} from "./drakMobileExploration";
 import {drakItem,drakQuickAction,readDrakGear,drakDisplayedMode,type DrakBarMode,type DrakItemId,type GearStateV1,type WorldState} from "@game/shared";
 import {useStore} from "../store";
 import {Hotbar} from "./Hotbar";
@@ -66,7 +66,9 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  },[room]);
  function toggle(){setOverride(mode==="combat"?"exploration":"combat");setPlacing(null);}
  const activate=useCallback(async(i:number)=>{
-  const itemId=slots[i],action=drakQuickAction(itemId);
+  const itemId=slots[i];
+  if(itemId==="hp_potion"){const s=useStore.getState(),p=room.state.players.get(room.sessionId);if(dead||inventoryOpen||s.inventoryOpen||s.activeModal||s.activeNpcId||pending.current||!p||p.dead||p.drakRestKind||p.hp>=p.maxHp||constructing||taming||mobileMode.draft!==null)return;const invIndex=Array.from(p.inventory).findIndex(v=>v.itemId==="hp_potion"&&v.qty>0);if(invIndex>=0)room.send("useItem",{invIndex});return;}
+  const action=drakQuickAction(itemId);
   if(!itemId||!action||dead||inventoryOpen||pending.current||(mobile&&mobileMode.draft!==null))return;
   const me=room.state.players.get(room.sessionId);if(!me||me.drakRestKind)return;
   const owned=(gear.bag[itemId]??0)>0;
@@ -104,13 +106,15 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  // The expensive equipment validation and its JSX depend only on semantic
  // slot inputs, not the actor's continuously changing position or hunger.
  const hungerFull=(me?.hunger??100)>=100;
+ const potions=me?potionQuantity(me.inventory):0,healthFull=!me||me.hp>=me.maxHp;
  const explorationRow=useMemo(()=>exploring?<div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
+  if(itemId==="hp_potion")return <button key={i} type="button" className="drak-slot drak-quick-slot drak-explore-slot" disabled={blocked||busy||!potions||healthFull} data-item="hp_potion" aria-label={"Slot "+(i+1)+": Healing potion · Quantity "+potions} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span className="drak-explore-item">Healing potion</span><span className="drak-slot-count">{potions}</span></button>;
   const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId);
      const state=explorationSlotState(itemId,gear,{blocked,busy,combat,hunger:hungerFull?100:0});
      const buildKit=drakQuickAction(itemId)?.kind==="place";
      if(buildKit){state.available=false;state.status="blocked";state.short="Build mode";state.label=(item?.name??"Kit")+" · Switch to Construction · Quantity "+state.total;}
      return <button key={i} type="button" className={"drak-slot drak-quick-slot drak-explore-slot "+(!item?"drak-empty":equipped||placing===itemId?"drak-quick-active":"")} disabled={!state.available} data-item={itemId??""} data-slot-state={state.status} aria-label={"Slot "+(i+1)+": "+state.label} title={state.label} onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span className="drak-explore-item">{item?.name??"Empty"}</span><span className="drak-explore-state">{state.short}</span>{item&&<span className="drak-slot-count">{state.total}</span>}</button>;
- })}</div>:null,[exploring,slots,gear,blocked,busy,combat,hungerFull,placing,activate]);
+ })}</div>:null,[exploring,slots,gear,blocked,busy,combat,hungerFull,placing,activate,potions,healthFull]);
  const mount=mobile?document.getElementById("game-canvas"):null;
  return <>
   {mount&&exploring&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
@@ -126,6 +130,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
   {(mobile||mode==="combat")&&<Hotbar room={room} mobileLayout={mobile} mobileBlocked={blocked} mobileCombat={mobile&&mode==="combat"} active={mode==="combat"}/>}
   {mode!=="combat"&&<>
    {explorationRow??<div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
+    if(itemId==="hp_potion")return <button key={i} type="button" className="drak-slot drak-quick-slot" disabled={constructing||taming||blocked||busy||!potions||healthFull} data-item="hp_potion" title="Healing potion" onClick={()=>void activate(i)}><span className="drak-slot-key">{keys[i]}</span><span>Healing potion</span><span className="drak-slot-count">{potions}</span></button>;
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
     if(constructing){
      const kit=drakQuickAction(itemId)?.kind==="place",selected=!!itemId&&placing===itemId;
