@@ -39,14 +39,18 @@ jobs:
             return {bytes:Buffer.from(await r.arrayBuffer()),cache:r.headers.get('cache-control'),etag:r.headers.get('etag')};
           };
           let root;
-          for(let i=0;i<30;i++){try{const a=await get('/');if(a.bytes.toString().includes('index-BcZbsfON.js')&&a.bytes.toString().includes('index-BZ8kEzHl.css')){root=a;break;}}catch{}await new Promise(r=>setTimeout(r,5000));}
+          for(let i=0;i<50;i++){try{const a=await get('/');if(a.bytes.toString().includes('index-BcZbsfON.js')&&a.bytes.toString().includes('index-BZ8kEzHl.css')){root=a;break;}}catch{}await new Promise(r=>setTimeout(r,5000));}
           assert.ok(root,'corrected build did not reach public origin');
           const paths=[...new Set([...root.bytes.toString().matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g)].map(m=>m[1]))];
           assert.ok(paths.some(x=>x.endsWith('.js'))&&paths.some(x=>x.endsWith('.css')));
           assert.ok(paths.includes('/assets/index-BcZbsfON.js')&&paths.includes('/assets/index-BZ8kEzHl.css'),'expected corrected assets, not previous deployment');
+          assert.equal(sha(root.bytes),'2185ac7f56b93556bdd2f326e930b65d3a05d08ada980bf4f96f330386aa9112');
           const sw=await get('/sw.js');
+          assert.equal(sha(sw.bytes),'ea86d03874f117ca93ec7d7b74665ef82ceb0d11e3ad31774e09dfe26af3fff9');
           const expected=new Map();
           for(const path of paths){const a=await get(path);expected.set(path,sha(a.bytes));assert.ok(sw.bytes.toString().includes(path.slice(1)));console.log(JSON.stringify({publicAsset:path,sha256:sha(a.bytes),cache:a.cache,etag:a.etag}));}
+          assert.equal(expected.get('/assets/index-BcZbsfON.js'),'f2b604895ae169b3289c53ed5c57163f546a42ed41d1933eb5ab01e5495467d6');
+          assert.equal(expected.get('/assets/index-BZ8kEzHl.css'),'d80e0f554e716f3597f9461f4737eca4ffaacae4fd3c52530f0eb5ddc697cfc3');
           console.log(JSON.stringify({publicSW:sha(sw.bytes),index:sha(root.bytes),cache:sw.cache}));
           const browser=await chromium.launch({headless:true});
           try{
