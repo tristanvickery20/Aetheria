@@ -361,7 +361,7 @@ async function wolfMain(){
 
 async function rangeMain(){
  assert.equal(fixture,"chicken");
- const a=await account("range"),b=await account("peer");
+ const a=await account("a"),b=await account("b");
  const peer=await connect(b);
  const m=await waitFor("living chicken",()=>Array.from(peer.state.monsters.values()).find(m=>m.kind==="chicken"&&!m.dead));
  const id=m.id,initial={x:m.pos.x,z:m.pos.z};
