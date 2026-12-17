@@ -40,7 +40,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
  const manualPlacement=kind==="foundation"&&!base?{kind,ix:Math.round(position.x/DRAK_BUILD_GRID)+dx,iz:Math.round(position.z/DRAK_BUILD_GRID)+dz}:{kind,supportId:base?.id??"",edge};
  // Local validation is advisory; server owns position, occupancy and terrain.
  const world=drakBuildWorldContext(ownerId,room.state.mapId,position);
- const ctx=compact?{...world,actorBlocked:(piece:Omit<BuildPiece,"id">)=>drakBuildObstacles(piece).some(o=>Array.from(room.state.players.values()).some(a=>!a.dead&&Math.hypot(a.pos.x-o.x,a.pos.z-o.z)<o.r+.3))}:world;
+ const ctx={...world,actorBlocked:(piece:Omit<BuildPiece,"id">)=>drakBuildObstacles(piece).some(o=>Array.from(room.state.players.values()).some(a=>!a.dead&&Math.hypot(a.pos.x-o.x,a.pos.z-o.z)<o.r+.3))};
  const direction=getBuildAimDirection()??{x:Math.sin(me?.rotY??0),z:Math.cos(me?.rotY??0)};
  const aimPoint={x:position.x+direction.x*distance,z:position.z+direction.z*distance};
  const aim=kind&&aiming?drakAimPlacement(kind,compact&&locked?locked:aimPoint,pieces,ctx,rotation):null;
@@ -72,7 +72,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
  if(compact){
   const qty=gear.bag[itemId]??0,rotate=kind==="wall"||kind==="doorway";
   const valid=available&&!unavailable&&!waiting&&plan.ok;
-  const feedback=waiting?"Waiting for saved placement":unavailable?(me?.drakInCombat?"Combat · placement paused":"Building unavailable"):!available?"Field only":qty===0?"No kits left":!plan.ok?buildPlacementReason(plan.reason):"Ready to place";
+  const feedback=waiting?"Waiting for saved placement":unavailable?(me?.drakInCombat?"Combat · placement paused":"Building unavailable"):!available?"Field only":qty===0?"No kits left":!aim?"Aim at a nearby owned support":!plan.ok?buildPlacementReason(plan.reason):"Ready to place";
   const disabled=!!waiting||!!unavailable||!available||qty===0;
   return <div className="drak-build-arc" role="group" aria-label="Construction placement" data-no-screen-joy>
    <BuildButton label="Rotate" icon="↻" disabled={disabled||!rotate} action={()=>setRotation(r=>(r+1)%4)}/>
@@ -81,7 +81,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
    <BuildButton label="Far" icon="+" disabled={disabled||distance>=6} action={()=>{setLocked(null);setDistance(d=>Math.min(6,d+1));}}/>
    <BuildButton label="Cancel" icon="×" action={()=>onCancel?.()}/>
    <BuildButton label="Place" icon="✓" primary disabled={!valid} action={confirm}/>
-   <div className="drak-build-status" role="status" data-valid={valid?"true":"false"} data-kind={kind} data-distance={distance} data-rotation={rotation} data-locked={!!locked}><strong>{kind} · {qty} left · {distance}m</strong><span>{feedback}{notice&&notice!=="Placing…"?" · "+notice:""}</span></div>
+   <div className="drak-build-status" role="status" data-valid={valid?"true":"false"} data-kind={kind} data-distance={distance} data-rotation={rotation} data-locked={!!locked} data-reason={valid?"ready":unavailable?"unavailable":waiting?"waiting":!available?"map":qty===0?"kit_required":!aim?"support":!plan.ok?plan.reason:"unavailable"}><strong>{kind==="roof"?"Ceiling / roof":kind} · {qty} left · {distance}m</strong><span>{feedback}{notice&&notice!=="Placing…"?" · "+notice:""}</span></div>
   </div>;
  }
  if(!available||!me)return <p>Building is available in the field.</p>;

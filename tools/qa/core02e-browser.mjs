@@ -8,6 +8,7 @@ import {seedTaming,exerciseTaming} from './core02f-taming.mjs';
 import {seedCrafting,exerciseCrafting} from './core02h-crafting.mjs';
 import {seedContextual,exerciseContextual} from './core02jc-actions.mjs';
 import {seedUnified,exerciseUnified,exercisePlaceArtwork} from './core02jd-inventory.mjs';
+import {seedBuild3D,exerciseBuild3D} from './core02je-build3d.mjs';
 const {chromium,webkit}=createRequire(process.env.QA_BROWSER_PACKAGE)('playwright');
 const base='http://127.0.0.1:2567',ui='http://127.0.0.1:5173';
 const diagnostic=process.env.QA_DIAGNOSTIC==='1';
@@ -107,16 +108,19 @@ async function run(engine,name,w,h,touch,notch){
  const craftingCase=name.startsWith('crafting-');
  const contextualCase=name.startsWith('contextual-');
  const unifiedCase=name.startsWith('unified-');
+ const build3dCase=name==='build3d-chromium';
  if(explorationCase)await seedExploration(a,explorationCase);
  if(constructionCase||(touch&&(name.startsWith('hud-viewport-')||name.startsWith('hud-visual-3d-'))))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
  if(contextualCase&&touch)await seedContextual(a,name);
  if(unifiedCase){if(name==='unified-place')await seedConstruction(a);else await seedUnified(a,name);}
+ if(build3dCase)await seedBuild3D(a);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
- await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')||name.startsWith('contextual-visual-')});
+ await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')||name.startsWith('contextual-visual-')||build3dCase});
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(build3dCase){await exerciseBuild3D(page,a,actor,name,check,w,h,notch,context);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(unifiedCase){if(name==='unified-place')await exercisePlaceArtwork(page,a,name,check,w,h,notch);else await exerciseUnified(page,a,name,check,w,h,notch,touch,context,engine===chromium);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(contextualCase){await exerciseContextual(page,a,name,check,w,h,notch,touch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(name.startsWith('hud-visual-3d-')){
@@ -371,7 +375,8 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('unified-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,390,true,[47,47,21]);}
+if(suite==='build3d-chromium')await run(chromium,suite,844,390,true,[47,47,21]);
+else if(suite.startsWith('unified-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,390,true,[47,47,21]);}
 else if(suite.startsWith('contextual-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,390,true,[47,47,21]);}
 else if(suite.startsWith('hud-visual-3d-'))await run(chromium,suite,844,390,true,[47,47,21]);
 else if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}

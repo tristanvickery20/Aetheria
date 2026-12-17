@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {planDrakBuild,drakAimPlacement,drakBuildTransform,drakEdgeSlot,type BuildPiece,type BuildContext} from "../drakBuilding.js";
+import {planDrakBuild,drakAimPlacement,drakBuildTransform,drakEdgeSlot,drakFoundationProfile,drakFoundationDepth,drakFoundationSurface,DRAK_FOUNDATION_MAX_RISE,drakBuildWorldContext,type BuildPiece,type BuildContext} from "../drakBuilding.js";
 const ctx:BuildContext={ownerId:"a",mapId:"field",position:{x:32,z:32},halfExtent:100,ground:()=>0,blocked:()=>false};
 function place(cmd:unknown,placed:BuildPiece[]=[],context=ctx):BuildPiece{
  const p=planDrakBuild(cmd,placed,context);if(!p.ok)throw Error(p.reason);
@@ -62,5 +62,58 @@ describe("camera aim socket selection",()=>{
   expect(drakAimPlacement("door",{x:80,z:80},[a,d],ctx)).toBeNull();
   const roof=drakAimPlacement("roof",{x:32,z:32},[a],ctx)!;
   expect(planDrakBuild(roof.command,[a],ctx)).toMatchObject({ok:false,reason:"support"});
+ });
+});
+
+ describe("bounded foundations on actual sloping terrain",()=>{
+ it("supports one terrain step with a plinth, not a floating or buried deck",()=>{
+  const ground=(x:number)=>.3*(x-30);
+  const local={...ctx,ground};
+  const p=place({kind:"foundation",ix:8,iz:8},[],local);
+  expect(p.y).toBeCloseTo(1.2);expect(drakFoundationDepth(8,8,p.y,ground)).toBeCloseTo(1.36);
+  expect(DRAK_FOUNDATION_MAX_RISE).toBe(1.2);
+  expect(planDrakBuild({kind:"foundation",ix:8,iz:8},[],{...ctx,ground:x=>.31*(x-30)})).toMatchObject({ok:false,reason:"terrain"});
+  expect(planDrakBuild({kind:"foundation",ix:8,iz:8},[],{...ctx,ground:(x,z)=>x===32&&z===30?2:0})).toMatchObject({ok:false,reason:"terrain"});
+  expect(drakFoundationProfile(8,8,()=>NaN)).toBeNull();
+ });
+ it("snap stays exactly level, rejects buried decks and unsupported drops",()=>{
+  const a=place({kind:"foundation",ix:8,iz:8},[],{...ctx,ground:()=>1.2});
+  const b=place({kind:"foundation",supportId:a.id,edge:"east"},[a],{...ctx,ground:()=>.3});
+  expect(b.y).toBe(a.y);
+  expect(planDrakBuild({kind:"foundation",supportId:a.id,edge:"east"},[a],{...ctx,ground:()=>1.21})).toMatchObject({ok:false,reason:"terrain_level"});
+  expect(planDrakBuild({kind:"foundation",supportId:a.id,edge:"east"},[a],{...ctx,ground:()=>-.01})).toMatchObject({ok:false,reason:"terrain_level"});
+  expect(planDrakBuild({kind:"foundation",supportId:a.id,edge:"east"},[a],{...ctx,ground:()=>.3,blocked:()=>true})).toMatchObject({ok:false,reason:"blocked"});
+ });
+ it("uses a compatible support on the same cell, never relocates the aim",()=>{
+  const a={...place({kind:"foundation",ix:8,iz:8}),id:"a",y:0};
+  const b={...a,id:"b",ix:9,iz:9,y:1.2,slot:"foundation:9:9"};
+  const c={...ctx,ground:()=>.6};
+  const target=drakAimPlacement("foundation",{x:36,z:32},[a,b],c)!;
+  expect(target.command).toEqual({kind:"foundation",supportId:"b",edge:"north"});
+  expect(target.ghost).toMatchObject({ix:9,iz:8,y:1.2});
+  expect(planDrakBuild(target.command,[a,b],c).ok).toBe(true);
+ });
+ it("uses deck elevation only inside a persisted footprint",()=>{
+  const decks=new Map([["8:8",1.2]]);
+  expect(drakFoundationSurface(decks,32,32,.4)).toBe(1.2);
+  expect(drakFoundationSurface(decks,34.01,32,.4)).toBe(.4);
+  expect(drakFoundationSurface(decks,32,32,2)).toBe(2);
+ });
+ it("measures actual field cells against original support rule and preserves exclusions",()=>{
+  let clear=0,oldValid=0,newValid=0,oldTerrain=0,blocked=0;
+  for(let ix=-18;ix<=18;ix++)for(let iz=-18;iz<=18;iz++){
+   const x=ix*4,z=iz*4,c=drakBuildWorldContext("owner","field",{x,z});
+   if(Math.hypot(x,z)<20||Math.abs(x)+2>c.halfExtent||Math.abs(z)+2>c.halfExtent)continue;
+   const excluded=c.blocked(x,z,Math.hypot(2,2));
+   const result=planDrakBuild({kind:"foundation",ix,iz},[],c);
+   if(excluded){blocked++;expect(result.ok).toBe(false);continue;}
+   clear++;
+   const samples=[c.ground(x,z),...[-2,2].flatMap(dx=>[-2,2].map(dz=>c.ground(x+dx,z+dz)))];
+   const before=Math.max(...samples)-Math.min(...samples)<=.4;
+   if(before)oldValid++;else oldTerrain++;
+   if(result.ok)newValid++;
+  }
+  console.log(JSON.stringify({constructionTerrainSurvey:{grid:"-18..18 (4m cells)",clear,blocked,oldValid,oldTerrain,newValid}}));
+  expect(oldTerrain).toBeGreaterThan(0);expect(newValid).toBeGreaterThan(oldValid);
  });
 });
