@@ -8,7 +8,7 @@ import {DrakTamingPanel} from "./DrakTamingPanel";
 
 function TameButton({label,icon,primary=false,disabled=false,activate}:{label:string;icon:string;primary?:boolean;disabled?:boolean;activate:()=>void}){
  const art:GothicActionIcon=label==="Subdue"?"subdue":label==="Feed"?"feed":label==="Inspect"||label==="Target nearby"?"inspect":"cancel";
- return <GothicActionButton primary={primary} label={label} icon={art} disabled={disabled} onAction={activate} className={"drak-tame-button"+(primary?" drak-tame-primary":"")}/>;
+ return <GothicActionButton primary={primary} label={label} caption={label==="Target nearby"?"Target":label==="Cancel target"?"Cancel":label} icon={art} disabled={disabled} onAction={activate} className={"drak-tame-button"+(primary?" drak-tame-primary":"")}/>;
 }
 type Pending={id:string;action:TameAction;name:string;sentAt:number};
 type Notice={id:string;text:string;owned?:boolean;until:number};
@@ -34,7 +34,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
    const now=Date.now();
    if(!v.ok){
     if(v.reason==="digesting")setDigest({id:p.id,until:now+DRAK_TAME_FEED_MS});
-    setNotice({id:p.id,text:tameFailure(String(v.reason))+(v.reason==="range"&&Number.isFinite(v.distance)?" · "+v.distance.toFixed(1)+"m":""),until:now+5500});return;
+    setNotice({id:p.id,text:tameFailure(String(v.reason))+(v.reason==="range"&&Number.isFinite(v.distance)?" · "+v.distance.toFixed(2)+"m":""),until:now+5500});return;
    }
    if(action==="subdue"){
     if(Number.isFinite(v.remainingMs))setRecover(now+Math.max(0,v.remainingMs));
@@ -83,7 +83,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
   <TameButton label="Inspect" icon="⌕" disabled={!canOpen} activate={()=>{if(canOpen&&id){setPanelKind(state.name==="Chicken"?"Chicken":"Wolf");setPanelId(id);}}}/>
   <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={!state.available} activate={()=>activate()}/>
   <div className="drak-tame-status" role="status" data-creature={state.name} data-targeted={!!state.targetId} data-notice={!!currentNotice} data-unconscious={state.unconscious} data-progress={state.progress} data-food={state.quantity} data-in-range={state.inRange} data-distance={state.distance??""}>
-   {state.targetId&&<><span className="drak-tame-food">{state.foodLabel}: {state.quantity} · 1/feed</span><span className="drak-tame-distance" data-in-range={state.inRange}>{state.distance?.toFixed(1)??"—"} / {DRAK_TAME_REACH}m{state.inRange&&state.action==="feed"&&state.name==="Chicken"&&(state.distance??0)>2?" · approach closer":""}</span></>}
+   {state.targetId&&<><span className="drak-tame-food">{state.foodLabel}: {state.quantity} · 1/feed</span><span className="drak-tame-distance" data-in-range={state.inRange}>{state.distance?.toFixed(2)??"—"} / {DRAK_TAME_REACH}m{state.inRange&&state.action==="feed"&&state.name==="Chicken"&&(state.distance??0)>2?" · approach closer":""}</span></>}
    <span className="drak-tame-reason">{status}</span>{currentNotice&&<strong data-owned={!!currentNotice.owned}>{currentNotice.text}</strong>}
   </div>
  </div>

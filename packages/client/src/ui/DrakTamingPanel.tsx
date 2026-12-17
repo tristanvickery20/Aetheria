@@ -36,7 +36,7 @@ export function DrakTamingPanel({gear,food,name,hp,maxHp,unconscious,passive,dis
      <div className="dt-meter"><span>Health <b>{hp===null?"—":hp+" / "+maxHp}</b></span><progress aria-label="Creature health" max={Math.max(1,maxHp??1)} value={hp??0}/></div>
      {!passive&&<div className="dt-meter"><span>Torpor <b>{torpor===null?"—":torpor+"%"}</b></span><progress aria-label="Creature torpor" max={100} value={torpor??0}/></div>}
      <div className="dt-meter"><span>Taming <b>{owned?100:progress}%</b></span><progress aria-label="Creature taming progress" max={100} value={owned?100:progress}/></div>
-     <div className="di-inspect dt-requirement"><strong>Required: {foodName}</strong><p>1 per feed · Available: <b data-food-count={quantity}>{quantity}</b></p>{distance!==null&&<p>Distance: {distance.toFixed(1)} / 2.5m</p>}</div>
+     <div className="di-inspect dt-requirement"><strong>Required: {foodName}</strong><p>1 per feed · Available: <b data-food-count={quantity}>{quantity}</b></p>{distance!==null&&<p>Distance: {distance.toFixed(2)} / 2.5m</p>}</div>
      <div className="dt-feedback" role="status" aria-live="polite" data-owned={owned}><strong>{owned?"Taming complete":!quantity?"Suitable food missing":!suitable?"Select the required food":status}</strong>{notice&&<span>{notice}</span>}</div>
     </section>
    </div>

@@ -125,3 +125,13 @@ export function planDrakWolfFeed(input:FeedInput<DrakWolfAttempt>):DrakWolfFeedR
   const next:DrakWolfAttempt={...current.attempt,affinity,penalty,digestUntil:now+DRAK_TAME_FEED_MS};
   return {ok:true,gear:data.gear,petsJson:input.petsJson,attempt:next,progress:affinity/WOLF_AFFINITY,pet:null};
 }
+
+/** Idle chicken roaming formerly teleported 2–6m each interval. Advance the
+ * same chosen stride gradually; capped dt prevents catch-up leaps on stalls.
+ * Flee, locks, reservations and feed reach remain separate unchanged rules. */
+export function stepDrakChickenWander(pos:{x:number;z:number},target:{x:number;z:number},dt:number,speed:number){
+ const dx=target.x-pos.x,dz=target.z-pos.z,d=Math.hypot(dx,dz);
+ const stride=Math.min(d,Math.max(0,Math.min(1.2,speed))*Math.max(0,Math.min(.1,dt)));
+ if(!Number.isFinite(d)||!Number.isFinite(stride)||d===0)return {...pos,done:true};
+ return {x:pos.x+dx/d*stride,z:pos.z+dz/d*stride,done:d-stride<.001};
+}
