@@ -1,18 +1,18 @@
 /* CORE-02J-C: reuse shared atlas, one 68px primary footprint and 44px satellites. */
 @media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) {
  #game-canvas{--drak-primary-size:68px}
- #game-canvas [data-action-icon="attack"]{--gh-icon-pos:0% 0%}
- #game-canvas [data-action-icon="gather"]{--gh-icon-pos:40% 20%}
- #game-canvas [data-action-icon="interact"]{--gh-icon-pos:80% 20%}
- #game-canvas [data-action-icon="use"]{--gh-icon-pos:60% 60%}
- #game-canvas [data-action-icon="place"]{--gh-icon-pos:40% 40%}
- #game-canvas [data-action-icon="rotate"]{--gh-icon-pos:60% 40%}
- #game-canvas [data-action-icon="snap"]{--gh-icon-pos:80% 40%}
- #game-canvas [data-action-icon="near-far"]{--gh-icon-pos:0% 40%}
- #game-canvas [data-action-icon="cancel"]{--gh-icon-pos:40% 0%}
- #game-canvas [data-action-icon="subdue"]{--gh-icon-pos:100% 40%}
- #game-canvas [data-action-icon="feed"]{--gh-icon-pos:20% 20%}
- #game-canvas [data-action-icon="inspect"]{--gh-icon-pos:60% 20%}
+ #game-canvas .drak-gothic-action[data-action-icon="attack"]{--gh-icon-pos:0% 0%}
+ #game-canvas .drak-gothic-action[data-action-icon="gather"]{--gh-icon-pos:40% 20%}
+ #game-canvas .drak-gothic-action[data-action-icon="interact"]{--gh-icon-pos:80% 20%}
+ #game-canvas .drak-gothic-action[data-action-icon="use"]{--gh-icon-pos:60% 60%}
+ #game-canvas .drak-gothic-action[data-action-icon="place"]{--gh-icon-pos:40% 40%}
+ #game-canvas .drak-gothic-action[data-action-icon="rotate"]{--gh-icon-pos:60% 40%}
+ #game-canvas .drak-gothic-action[data-action-icon="snap"]{--gh-icon-pos:80% 40%}
+ #game-canvas .drak-gothic-action[data-action-icon="near-far"]{--gh-icon-pos:0% 40%}
+ #game-canvas .drak-gothic-action[data-action-icon="cancel"]{--gh-icon-pos:40% 0%}
+ #game-canvas .drak-gothic-action[data-action-icon="subdue"]{--gh-icon-pos:100% 40%}
+ #game-canvas .drak-gothic-action[data-action-icon="feed"]{--gh-icon-pos:60% 80%}
+ #game-canvas .drak-gothic-action[data-action-icon="inspect"]{--gh-icon-pos:60% 20%}
  #game-canvas .drak-gothic-action{position:absolute;display:grid;align-content:center;justify-items:center;gap:0;box-sizing:border-box;border:0!important;border-radius:50%;background:transparent var(--gh-circle) center/100% 100% no-repeat!important;box-shadow:none!important;color:var(--gh-ink);width:44px;height:44px;min-width:44px;min-height:44px;padding:0;pointer-events:auto;touch-action:none}
  #game-canvas .drak-attack:has(.drak-context-primary){width:var(--drak-primary-size);height:var(--drak-primary-size)}
  #game-canvas .drak-gothic-action.drak-context-primary{right:0;bottom:0;width:var(--drak-primary-size)!important;height:var(--drak-primary-size)!important;min-width:var(--drak-primary-size);min-height:var(--drak-primary-size);background:transparent var(--gh-primary) center/100% 100% no-repeat!important}

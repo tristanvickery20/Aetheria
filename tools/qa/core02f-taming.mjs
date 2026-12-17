@@ -57,7 +57,7 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
  check(await panel.count()===0,name+' awake or passive target does not auto-open knockout interface');
  check((await status.innerText()).includes(kind==='wolf'?'Raw wolf meat':'Berries'),name+' correct food requirement');
  const boxes=await page.evaluate(()=>['.drak-tame-button','.drak-mobile-mode-launcher','.drak-actions .drak-slot-row','.drak-joystick','.drak-menu-launcher','.drak-inventory-launcher','.drak-mobile-minimap'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>{const r=e.getBoundingClientRect();return {s,x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})));
- const buttons=boxes.filter(x=>x.s==='.drak-tame-button');check(buttons.length===2,name+' two compact action targets');
+ const buttons=boxes.filter(x=>x.s==='.drak-tame-button');check(buttons.length===3,name+' three compact action targets');
  for(const x of buttons){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]&&x.right<=w-notch[1]+.5&&x.bottom<=h-notch[2]+.5,name+' reachable safe-area control',x);for(const y of boxes.filter(y=>y!==x))check(!(Math.min(x.right,y.right)-Math.max(x.x,y.x)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.y,y.y)>1),name+' nonoverlap '+y.s,{x,y});}
  check(!await page.locator('.drak-attack .drak-primary').isVisible(),name+' lethal primary hidden in Taming');
  await page.screenshot({path:'qa-evidence/'+name+'-selected.png'});
@@ -68,7 +68,7 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
  if(kind==='wolf'&&a.character.job==='wizard'){
   await button('Subdue').waitFor();check(await button('Subdue').isDisabled(),name+' Wizard cannot subdue awake wolf');
   check(await button('Feed').count()===0,name+' awake wolf has no Feed action');
-  await mode(page,'Exploration');check(await group.count()===0&&await page.locator('.drak-attack .drak-primary').isVisible(),name+' exiting restores lethal primary');
+  await mode(page,'Exploration');check(await group.count()===0&&await page.locator('.drak-attack .drak-primary').isVisible(),name+' exiting restores exploration primary');
   check(await actionCount(page)===0,name+' ineligible action sends nothing');return;
  }
  if(kind==='wolf'){

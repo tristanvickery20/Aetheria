@@ -109,7 +109,7 @@ async function run(engine,name,w,h,touch,notch){
  if(constructionCase||(touch&&(name.startsWith('hud-viewport-')||name.startsWith('hud-visual-3d-'))))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
- if(contextualCase&&touch)await seedContextual(a,name.includes('visual'));
+ if(contextualCase&&touch)await seedContextual(a,name);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
  await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')||name.startsWith('contextual-visual-')});
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});

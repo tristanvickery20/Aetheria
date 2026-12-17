@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {seedConstruction} from './core02e-construction.mjs';
+import {seedExploration} from './core02d-exploration.mjs';
+import {seedTaming} from './core02f-taming.mjs';
 const base='http://127.0.0.1:2567';
 const requireServer=createRequire(new URL('../../packages/server/package.json',import.meta.url));
-export async function seedContextual(a,visual){
+export async function seedContextual(a,name){
+ if(name.endsWith('-gather')){await seedExploration(a,'gather');return;}
+ if(name.endsWith('-chicken')||name.endsWith('-wolf')){await seedTaming(a,name.endsWith('-wolf')?'wolf':'chicken');return;}
  await seedConstruction(a);
  assert.equal(process.env.QA_DISPOSABLE,'1');
  assert.equal(process.env.DATABASE_URL,'postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public');
@@ -36,6 +40,42 @@ export async function exerciseContextual(page,a,name,check,w,h,notch,touch){
  const mode=async label=>{await launch.tap({timeout:30000});await dialog.getByRole('button',{name:label,exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});await page.waitForFunction(label=>document.querySelector('.drak-mobile-mode-launcher')?.getAttribute('data-mode')===label.toLowerCase(),label);};
  const select=async kind=>{const id=await page.evaluate(kind=>{const s=window.qaStore.getState(),room=s.room,p=room.state.players.get(room.sessionId);const m=[...room.state.monsters.values()].filter(m=>!m.dead&&(kind==='resource'?m.id.startsWith('rn1:'):m.kind===kind)).sort((a,b)=>Math.hypot(a.pos.x-p.pos.x,a.pos.z-p.pos.z)-Math.hypot(b.pos.x-p.pos.x,b.pos.z-p.pos.z))[0];if(!m)throw Error('No '+kind+' target');s.setTarget(m.id);return m.id;},kind);await page.locator('.drak-target').waitFor();await page.waitForTimeout(250);return id;};
  const modeIs=async value=>await launch.getAttribute('data-mode')===value;
+ if(visual&&(/-(gather|chicken|wolf)$/.test(name))){
+  const kind=name.split('-').at(-1);
+  const label=kind==='gather'?'Gather':kind==='chicken'?'Feed':'Subdue';
+  if(kind==='gather'){
+   await page.locator('.drak-explore-slot[data-item="wood_axe"]').first().tap();
+   await page.waitForFunction(()=>{const s=window.qaStore.getState();return s.characters.find(c=>c.id===s.characterId).drakGear.slots.main_hand==='wood_axe';});
+   const node='rn1:field:tree_node:160:-20';
+   await page.waitForFunction(id=>{const s=window.qaStore.getState(),m=s.room.state.monsters.get(id);return m&&m.resourceRevision>=0&&!m.dead;},node);
+   await page.evaluate(id=>window.qaStore.getState().setTarget(id),node);
+  }else{
+   await mode('Taming');await select(kind);
+  }
+  // Real world state, not a fabricated enabled state. The nearby CI animal
+  // may roam; use the existing movement event, not a schema/position patch.
+  if(kind!=='gather'){
+   await page.evaluate(async()=>{const s=window.qaStore.getState(),room=s.room,id=s.targetMonsterId;const until=Date.now()+8000;let seq=1000000;try{while(Date.now()<until){const p=room.state.players.get(room.sessionId),m=room.state.monsters.get(id);if(!p||!m||p.dead||m.dead)throw Error('actor or target unavailable');const dx=m.pos.x-p.pos.x,dz=m.pos.z-p.pos.z,d=Math.hypot(dx,dz);if(d<1.7)return;room.send('input',{mx:dx/d,mz:dz/d,rotY:p.rotY,seq:++seq});await new Promise(r=>setTimeout(r,100));}}finally{room.send('input',{mx:0,mz:0,rotY:0,seq:++seq});}});
+  }
+  await page.waitForFunction(label=>{const b=document.querySelector('.drak-context-primary');return b?.getAttribute('aria-label')===label&&!b.disabled;},label);
+  const art=await primary.evaluate(e=>({label:e.getAttribute('aria-label'),disabled:e.disabled,icon:getComputedStyle(e.querySelector('.drak-action-art')).backgroundPosition,background:getComputedStyle(e).backgroundImage}));
+  check(!art.disabled&&art.icon===(kind==='gather'?'40% 20%':kind==='chicken'?'60% 80%':'100% 40%'),name+' active primary and correct Gothic glyph',art);
+  await page.screenshot({path:'qa-evidence/active-'+kind+'.png',timeout:30000});
+  const before=await saved(a),count=await page.evaluate(()=>window.qaActionCommands.length);
+  if(kind!=='gather')await page.evaluate(()=>{const s=window.qaStore.getState();window.qaContextualReceipt=[];s.room.onMessage('drakSubdueResult',v=>window.qaContextualReceipt.push(v));s.room.onMessage('drakTameResult',v=>window.qaContextualReceipt.push(v));});
+  await primary.tap();
+  if(kind==='gather'){
+   await page.waitForFunction(q=>{const s=window.qaStore.getState();return (s.characters.find(c=>c.id===s.characterId).drakGear.bag.wood_log??0)>q;},before.bag.wood_log??0);
+   const after=await saved(a);check(after.bag.wood_log===(before.bag.wood_log??0)+3,name+' actual saved axe yield');
+  }else{
+   await page.waitForFunction(()=>window.qaContextualReceipt.length>0);
+   const v=await page.evaluate(()=>window.qaContextualReceipt[0]);check(v.ok===true,name+' authoritative '+label+' receipt',v);
+   if(kind==='chicken'){await page.waitForFunction(q=>{const s=window.qaStore.getState();return s.characters.find(c=>c.id===s.characterId).drakGear.bag.berry===q;},before.bag.berry-1);check((await saved(a)).bag.berry===before.bag.berry-1,name+' exactly one saved food consumed');}
+   if(kind==='wolf')check(Number.isInteger(v.natural)&&v.natural>=1&&v.natural<=20,name+' actual D20 result retained');
+  }
+  const commands=await page.evaluate(()=>window.qaActionCommands);check(commands.length===count+1&&commands.at(-1).type===(kind==='gather'?'attack':kind==='chicken'?'feedAnimal':'drakSubdue'),name+' one original command from active primary');
+  return;
+ }
  const snapshot=async(label,enabled)=>{const p=await primary.evaluate(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,disabled:e.disabled,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),opacity:Number(getComputedStyle(e).opacity),label:e.getAttribute('aria-label')};});check(await primary.count()===1&&p.label===label,name+' exactly one '+label+' primary',p);check(p.w===68&&p.h===68&&Math.abs(p.x-(w-notch[1]-68))<1&&Math.abs(p.y-(h-10-notch[2]-68))<1,name+' identical primary anchor '+label,p);check(p.hit,name+' '+label+' primary reachable',p);if(enabled!==undefined)check(p.disabled!==enabled,name+' '+label+' eligibility',p);if(p.disabled)check(p.opacity>=.75,name+' disabled primary legible',p);return p;};
  const circleGeometry=async label=>{const xs=await page.evaluate(()=>[...document.querySelectorAll('.drak-gothic-action,.drak-combat-ability')].filter(e=>e.getBoundingClientRect().width>0).map(e=>{const r=e.getBoundingClientRect();return {label:e.getAttribute('aria-label'),x:r.x,y:r.y,r:r.right,b:r.bottom,w:r.width,h:r.height,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};}));for(const x of xs){check(x.w>=44&&x.h>=44&&x.hit&&x.x>=notch[0]-.5&&x.r<=w-notch[1]+.5&&x.b<=h-notch[2]+.5,name+' '+label+' reachable '+x.label,x);for(const y of xs.filter(z=>z!==x))check(Math.min(x.r,y.r)-Math.max(x.x,y.x)<=1||Math.min(x.b,y.b)-Math.max(x.y,y.y)<=1,name+' '+label+' no overlap '+x.label+' / '+y.label);}};
  const screenshot=async label=>{if(visual)await page.screenshot({path:'qa-evidence/'+a.character.job+'-'+label+'.png',timeout:30000});};
