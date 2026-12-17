@@ -18,6 +18,7 @@ import { DamageNumbers } from "./DamageNumbers";
 import { SkillEffects } from "./SkillEffects";
 import { DrakProjectiles } from "./DrakProjectiles";
 import { DrakStructures } from "./DrakStructures";
+import {buildingSurfaceHeight} from "./drakFoundationSurface";
 import {isBuildAiming,setBuildAimDirection} from "./drakBuildPreview";
 import { Environment } from "./Environment";
 import { DistantMountains } from "./DistantMountains";
@@ -427,7 +428,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       const dz = me.pos.z - selfRef.current.position.z;
       if (Math.hypot(dx, dz) > 30) {
         jumpY.current = 0; jumpVy.current = 0;
-        lastGroundY.current = groundHeight(room.state.mapId,me.pos.x, me.pos.z);
+        lastGroundY.current = buildingSurfaceHeight(room,me.pos.x,me.pos.z);
         // Snap visual position so the camera doesn't lurch
         selfRef.current.position.set(me.pos.x, lastGroundY.current, me.pos.z);
       }
@@ -452,7 +453,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     } else {
       // Step-down: if we walked off a ledge (terrain dropped), feel gravity.
       // Compare last frame's terrainY vs now; if dropped, give us a gentle fall.
-      const groundY = groundHeight(room.state.mapId,me.pos.x, me.pos.z);
+      const groundY = buildingSurfaceHeight(room,me.pos.x,me.pos.z);
       if (lastGroundY.current > groundY + 0.9) {
         jumpY.current = lastGroundY.current - groundY;
         jumpVy.current = 0;
@@ -470,7 +471,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       // Interpolating Y independently cuts through uphill triangles.
       const pos=selfRef.current.position;
       pos.x+=(me.pos.x-pos.x)*alpha;pos.z+=(me.pos.z-pos.z)*alpha;
-      pos.y=me.flying?flyAlt.current:groundHeight(room.state.mapId,pos.x,pos.z)+jumpY.current;
+      pos.y=me.flying?flyAlt.current:buildingSurfaceHeight(room,pos.x,pos.z)+jumpY.current;
       // rotation: shortest-path lerp
       const cur = selfRef.current.rotation.y;
       let delta = me.rotY - cur;
@@ -485,7 +486,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     // Camera follows visual (smoothed) position + terrain Y + altitude.
     const visualX = selfRef.current?.position.x ?? me.pos.x;
     const visualZ = selfRef.current?.position.z ?? me.pos.z;
-    const camY=(selfRef.current?.position.y??groundHeight(room.state.mapId,visualX,visualZ))+1.3;
+    const camY=(selfRef.current?.position.y??buildingSurfaceHeight(room,visualX,visualZ))+1.3;
     if(!cameraInitialized.current)cam.current.yaw=me.rotY+Math.PI;
     const { yaw, pitch, dist } = cam.current;
     const target = tmpVec.current.set(visualX, camY, visualZ);
@@ -563,7 +564,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
         <DropView
           key={g.id}
           g={g}
-          mapId={room.state.mapId}
+          room={room}
           onClick={() => { room.send("pickup",{dropId:g.id}); setTarget(null); walkTarget.current = null; }}
           onHoverIn={() => setCursor("grab")}
           onHoverOut={() => setCursor("auto")}
@@ -1909,13 +1910,13 @@ const PlayerView = React.memo(function PlayerView({ room, p, self, selfRef, atta
   // Same origin-pop fix as MonsterView — a remote player's group otherwise
   // defaults to (0,0,0) and lerps in from there on mount.
   useLayoutEffect(() => {
-    if (!self && ref.current) ref.current.position.set(p.pos.x, groundHeight(room.state.mapId,p.pos.x,p.pos.z), p.pos.z);
+    if (!self && ref.current) ref.current.position.set(p.pos.x, buildingSurfaceHeight(room,p.pos.x,p.pos.z), p.pos.z);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useFrame((_, dt) => {
     if (!self && ref.current) {
       const alpha = 1 - Math.exp(-dt * 18);
-      const pos=ref.current.position;pos.x+=(p.pos.x-pos.x)*alpha;pos.z+=(p.pos.z-pos.z)*alpha;pos.y=groundHeight(room.state.mapId,pos.x,pos.z);
+      const pos=ref.current.position;pos.x+=(p.pos.x-pos.x)*alpha;pos.z+=(p.pos.z-pos.z)*alpha;pos.y=buildingSurfaceHeight(room,pos.x,pos.z);
       // shortest-path rotation
       const cur = ref.current.rotation.y;
       let delta = p.rotY - cur;
@@ -2255,12 +2256,12 @@ function NearbyMonsters({room,selectedId,attackPulses,onSelect,onHoverIn,onHover
  },[room]);
  useEffect(()=>{refresh();const timer=window.setInterval(refresh,150);return()=>window.clearInterval(timer);},[refresh]);
  useEffect(()=>{if(selectedId)refresh();},[selectedId,refresh]);
- return <>{resident.map(m=><MonsterView key={m.id} m={m} mapId={room.state.mapId}
+ return <>{resident.map(m=><MonsterView key={m.id} m={m} room={room}
     selected={selectedId===m.id} onClick={()=>onSelect(m.id)}
     onHoverIn={onHoverIn} onHoverOut={onHoverOut} attackPulses={attackPulses}/>)}</>;
 }
 
-const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;mapId:string; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
+const MonsterView = React.memo(function MonsterView({ m, room,selected, onClick, onHoverIn, onHoverOut, attackPulses }: { m: Monster;room:Room<WorldState>; selected: boolean; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void; attackPulses: Map<string, number> }) {
   const ref = useRef<THREE.Group>(null);
   const modelGroup = useRef<THREE.Group>(null);
   const billboardRef = useRef<THREE.Group>(null);
@@ -2283,7 +2284,7 @@ const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick
   // mount only, unaffected by re-renders from e.g. `selected` toggling)
   // eliminates the pop-in entirely.
   useLayoutEffect(() => {
-    if (ref.current) ref.current.position.set(m.pos.x, groundHeight(mapId,m.pos.x,m.pos.z), m.pos.z);
+    if (ref.current) ref.current.position.set(m.pos.x, buildingSurfaceHeight(room,m.pos.x,m.pos.z), m.pos.z);
     const d=(m.pos.x-sharedSelfPos.x)**2+(m.pos.z-sharedSelfPos.z)**2;
     if(modelGroup.current)modelGroup.current.visible=selected||d<=MOB_MODEL_RADIUS*MOB_MODEL_RADIUS;
     if(billboardRef.current)billboardRef.current.visible=selected||d<=MOB_BILLBOARD_RADIUS*MOB_BILLBOARD_RADIUS;
@@ -2292,7 +2293,7 @@ const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick
   useFrame((_, dt) => {
     if (ref.current) {
       const alpha = 1 - Math.exp(-dt * 18);
-      const pos=ref.current.position;pos.x+=(m.pos.x-pos.x)*alpha;pos.z+=(m.pos.z-pos.z)*alpha;pos.y=groundHeight(mapId,pos.x,pos.z);
+      const pos=ref.current.position;pos.x+=(m.pos.x-pos.x)*alpha;pos.z+=(m.pos.z-pos.z)*alpha;pos.y=buildingSurfaceHeight(room,pos.x,pos.z);
       const dx = m.pos.x - lastPos.current.x;
       const dz = m.pos.z - lastPos.current.z;
       if (Math.hypot(dx, dz) > 0.001) {
@@ -2425,7 +2426,7 @@ const MonsterView = React.memo(function MonsterView({ m, mapId,selected, onClick
   );
 }, (a, b) => a.m === b.m && a.selected === b.selected);
 
-function DropView({ g,mapId, onClick, onHoverIn, onHoverOut }: { g: GroundItem;mapId:string; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void }) {
+function DropView({ g,room, onClick, onHoverIn, onHoverOut }: { g: GroundItem;room:Room<WorldState>; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void }) {
   const ref = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     if (!ref.current) return;
@@ -2435,7 +2436,7 @@ function DropView({ g,mapId, onClick, onHoverIn, onHoverOut }: { g: GroundItem;m
   const def = ITEMS[g.itemId];
   const personal=g.id.startsWith("dl_")?drakItem(g.itemId):undefined;
   const color = def?.color ?? "#fbbf24";
-  const baseY = groundHeight(mapId,g.pos.x,g.pos.z);
+  const baseY = buildingSurfaceHeight(room,g.pos.x,g.pos.z);
   return (
     <group position={[g.pos.x, baseY, g.pos.z]}>
       {/* larger invisible click target so tiny drops are easy to grab */}

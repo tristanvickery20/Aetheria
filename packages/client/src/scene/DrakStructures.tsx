@@ -1,12 +1,13 @@
 import {useEffect,useState,useRef,useSyncExternalStore} from "react";
 import type {Room} from "colyseus.js";
-import {readBuildProjection,drakBuildTransform,DRAK_BUILD_GRID,DRAK_BUILD_HEIGHT,type BuildPiece,type WorldState} from "@game/shared";
+import {readBuildProjection,drakBuildTransform,DRAK_BUILD_GRID,DRAK_BUILD_HEIGHT,drakFoundationDepth,drakTerrain,type BuildPiece,type WorldState} from "@game/shared";
 import {getBuildPreview,subscribeBuildPreview} from "./drakBuildPreview";
 function PieceMesh({piece:p,ghost=false,valid=true,onDoor}:{piece:Omit<BuildPiece,"id">;ghost?:boolean;valid?:boolean;onDoor?:()=>void}){
  const t=drakBuildTransform(p),w=DRAK_BUILD_GRID,h=DRAK_BUILD_HEIGHT;
+ const depth=p.kind==="foundation"?drakFoundationDepth(p.ix,p.iz,p.y,(x,z)=>drakTerrain.groundHeight("field",x,z)):.16;
  const material=(color:string)=><meshStandardMaterial color={ghost?(valid?"#55d688":"#e85a54"):color} transparent={ghost} opacity={ghost?.45:1} depthWrite={!ghost}/>;
- return <group position={[t.x,t.y,t.z]} rotation={[0,t.yaw,0]}>
- {(p.kind==="foundation"||p.kind==="roof")?<mesh position={[0,-.08,0]}><boxGeometry args={[w,.16,w]}/>{material("#735134")}</mesh>:
+ return <group name={ghost?"drak-build-ghost":("drak-structure-"+p.slot)} position={[t.x,t.y,t.z]} rotation={[0,t.yaw,0]}>
+ {(p.kind==="foundation"||p.kind==="roof")?<mesh position={[0,-depth/2,0]}><boxGeometry args={[w,depth,w]}/>{material("#735134")}</mesh>:
  p.kind==="wall"?<mesh position={[0,h/2,0]}><boxGeometry args={[w,h,.18]}/>{material("#8b6846")}</mesh>:
  p.kind==="doorway"?<>{[-1.4,1.4].map(x=><mesh key={x} position={[x,h/2,0]}><boxGeometry args={[1.2,h,.18]}/>{material("#8b6846")}</mesh>)}<mesh position={[0,h-.2,0]}><boxGeometry args={[1.6,.4,.18]}/>{material("#8b6846")}</mesh></>:
  p.kind==="workbench"?<><mesh position={[0,.82,0]}><boxGeometry args={[1.4,.18,.75]}/>{material("#755031")}</mesh>{[-.55,.55].flatMap(x=>[-.25,.25].map(z=><mesh key={x+":"+z} position={[x,.38,z]}><boxGeometry args={[.13,.76,.13]}/>{material("#4d3323")}</mesh>))}</>:

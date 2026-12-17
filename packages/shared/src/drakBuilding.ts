@@ -15,6 +15,32 @@ import * as terrain from "./drakTerrain.js";
 
 export const DRAK_BUILD_GRID=4;
 export const DRAK_BUILD_HEIGHT=2.6;
+// One authored terrain height step of supported plinth, not terrain flattening.
+export const DRAK_FOUNDATION_MAX_RISE=terrain.STEP;
+export const DRAK_FOUNDATION_DECK_THICKNESS=.16;
+const FOUNDATION_EPSILON=1e-6;
+/** A 4m foundation spans four half-cells of the 4m terrain mesh. The 3×3
+ * sample grid includes corners, center, edge midpoints and diagonal crossings:
+ * extrema of the piecewise planar terrain over the footprint. */
+export function drakFoundationProfile(ix:number,iz:number,ground:BuildContext["ground"]){
+ const x=ix*DRAK_BUILD_GRID,z=iz*DRAK_BUILD_GRID,half=DRAK_BUILD_GRID/2;
+ const heights=[-half,0,half].flatMap(dx=>[-half,0,half].map(dz=>ground(x+dx,z+dz)));
+ if(heights.some(h=>!Number.isFinite(h)))return null;
+ return {low:Math.min(...heights),high:Math.max(...heights)};
+}
+/** No deck may float above unsupported terrain or bury itself uphill. */
+export function drakFoundationSupported(profile:{low:number;high:number},deck:number){
+ return Number.isFinite(deck)&&deck>=profile.high-FOUNDATION_EPSILON&&deck-profile.low<=DRAK_FOUNDATION_MAX_RISE+FOUNDATION_EPSILON;
+}
+export function drakFoundationDepth(ix:number,iz:number,y:number,ground:BuildContext["ground"]){
+ const p=drakFoundationProfile(ix,iz,ground);
+ return DRAK_FOUNDATION_DECK_THICKNESS+(p?Math.max(0,Math.min(DRAK_FOUNDATION_MAX_RISE,y-p.low)):0);
+}
+/** Index immutable persisted decks; X/Z authority and terrain stay unchanged. */
+export function drakFoundationSurface(decks:ReadonlyMap<string,number>,x:number,z:number,ground:number){
+ const ix=Math.round(x/DRAK_BUILD_GRID),iz=Math.round(z/DRAK_BUILD_GRID);
+ const y=decks.get(ix+":"+iz);return y===undefined?ground:Math.max(ground,y);
+}
 export const DRAK_BUILD_REACH=6;
 export const DRAK_BUILD_CAP=80;
 export const DRAK_BUILD_WORLD_CAP=480;
@@ -39,7 +65,7 @@ export function drakBuildTransform(p:Pick<BuildPiece,"kind"|"ix"|"iz"|"y"|"edge"
  return {x:p.ix*DRAK_BUILD_GRID+(onEdge?dx*DRAK_BUILD_GRID/2:0),z:p.iz*DRAK_BUILD_GRID+(onEdge?dz*DRAK_BUILD_GRID/2:0),
  y:p.y+(p.kind==="roof"?DRAK_BUILD_HEIGHT:0),yaw:onEdge&&dx!==0?Math.PI/2:0};
 }
-type PlanResult={ok:true;piece:Omit<BuildPiece,"id">}|{ok:false;reason:"invalid"|"map"|"range"|"bounds"|"terrain"|"blocked"|"occupied"|"support"|"permission"|"capacity"};
+type PlanResult={ok:true;piece:Omit<BuildPiece,"id">}|{ok:false;reason:"invalid"|"map"|"range"|"bounds"|"terrain"|"terrain_level"|"blocked"|"occupied"|"support"|"permission"|"capacity"};
 /** Pure planner, not a placement endpoint. Only server-loaded pieces and
  * authenticated context may be passed by the future transactional adapter. */
 export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:BuildContext):PlanResult{
@@ -73,15 +99,14 @@ export function planDrakBuild(input:unknown,placed:readonly BuildPiece[],ctx:Bui
  const x=ix*DRAK_BUILD_GRID,z=iz*DRAK_BUILD_GRID,half=DRAK_BUILD_GRID/2;
  if(Math.abs(x)+half>ctx.halfExtent||Math.abs(z)+half>ctx.halfExtent||Math.hypot(x,z)<20)return fail("bounds");
  if(kind==="foundation"){
-  const heights=[ctx.ground(x,z),...[-half,half].flatMap(dx=>[-half,half].map(dz=>ctx.ground(x+dx,z+dz)))];
-  if(heights.some(h=>!Number.isFinite(h))||Math.max(...heights)-Math.min(...heights)>.4)return fail("terrain");
-  const high=Math.max(...heights);
-  if(supportId&&Math.abs(y-high)>.2)return fail("terrain");
-  if(!supportId)y=high;
-  // Conservative footprint circle; future adapter supplies static obstacles,
-  // water, authored nodes, portals and other exclusion volumes.
-  if(ctx.blocked(x,z,Math.hypot(half,half)))return fail("blocked");
   slot="foundation:"+key(ix,iz);
+  if(placed.some(p=>p.slot===slot))return fail("occupied");
+  // Keep every existing authored exclusion. Report it separately from slope.
+  if(ctx.blocked(x,z,Math.hypot(half,half)))return fail("blocked");
+  const profile=drakFoundationProfile(ix,iz,ctx.ground);
+  if(!profile||!drakFoundationSupported(profile,profile.high))return fail("terrain");
+  if(!supportId)y=profile.high;
+  else if(!drakFoundationSupported(profile,y))return fail("terrain_level");
  }else if(kind==="roof"){
   // At least two opposite structural edges on this platform must exist.
   const has=(e:BuildEdge)=>placed.some(p=>p.ownerId===ctx.ownerId&&(p.kind==="wall"||p.kind==="doorway")&&p.slot==="edge:"+drakEdgeSlot(ix,iz,e)&&Math.abs(p.y-y)<.01);
@@ -194,11 +219,15 @@ export function drakAimPlacement(kind:BuildKind,aim:{x:number;z:number},placed:r
  const make=(kind:BuildKind,ix:number,iz:number,y:number,edge?:BuildEdge,supportId?:string):Omit<BuildPiece,"id">=>({kind,ix,iz,y,ownerId:ctx.ownerId,slot:"preview",...(edge?{edge}:{}),...(supportId?{supportId}:{}),...(kind==="door"?{doorOpen:true,revision:0}:{})});
  if(kind==="foundation"){
   const ix=Math.round(aim.x/grid),iz=Math.round(aim.z/grid);
-  for(const p of owned.filter(p=>p.kind==="foundation").sort((a,b)=>a.id.localeCompare(b.id))){
+  const profile=drakFoundationProfile(ix,iz,ctx.ground);
+  const adjacent=owned.filter(p=>p.kind==="foundation").flatMap(p=>{
    const edge=edges.find(e=>p.ix+offsets[e][0]===ix&&p.iz+offsets[e][1]===iz);
-   if(edge)return {command:{kind,supportId:p.id,edge},ghost:make(kind,ix,iz,p.y,undefined,p.id)};
-  }
-  const y=ctx.ground(ix*grid,iz*grid);
+   return edge?[{p,edge}]:[];
+  }).sort((a,b)=>Number(!!profile&&drakFoundationSupported(profile,b.p.y))-Number(!!profile&&drakFoundationSupported(profile,a.p.y))||a.p.id.localeCompare(b.p.id));
+  // Resolve compatible supports on the SAME aimed cell; never move a red
+  // ghost to a different grid cell or silently detach from the platform.
+  if(adjacent.length){const {p,edge}=adjacent[0];return {command:{kind,supportId:p.id,edge},ghost:make(kind,ix,iz,p.y,undefined,p.id)};}
+  const y=profile?.high??ctx.ground(ix*grid,iz*grid);
   return {command:{kind,ix,iz},ghost:make(kind,ix,iz,Number.isFinite(y)?y:0)};
  }
  const candidates:{base:BuildPiece;edge?:BuildEdge;distance:number}[]=[];
