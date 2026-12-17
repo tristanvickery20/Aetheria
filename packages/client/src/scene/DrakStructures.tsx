@@ -5,7 +5,7 @@ import {getBuildPreview,subscribeBuildPreview} from "./drakBuildPreview";
 function PieceMesh({piece:p,ghost=false,valid=true,onDoor}:{piece:Omit<BuildPiece,"id">;ghost?:boolean;valid?:boolean;onDoor?:()=>void}){
  const t=drakBuildTransform(p),w=DRAK_BUILD_GRID,h=DRAK_BUILD_HEIGHT;
  const depth=p.kind==="foundation"?drakFoundationDepth(p.ix,p.iz,p.y,(x,z)=>drakTerrain.groundHeight("field",x,z)):.16;
- const material=(color:string)=><meshStandardMaterial color={ghost?(valid?"#55d688":"#e85a54"):color} transparent={ghost} opacity={ghost?.45:1} depthWrite={!ghost}/>;
+ const material=(color:string)=><meshStandardMaterial color={ghost?(valid?"#55d688":"#e85a54"):color} transparent={ghost} opacity={ghost?.55:1} depthWrite={!ghost} emissive={ghost?(valid?"#187e40":"#9c1717"):"#000000"} emissiveIntensity={ghost?.5:0} polygonOffset={ghost} polygonOffsetFactor={ghost?-2:0}/>;
  return <group name={ghost?"drak-build-ghost":("drak-structure-"+p.slot)} position={[t.x,t.y,t.z]} rotation={[0,t.yaw,0]}>
  {(p.kind==="foundation"||p.kind==="roof")?<mesh position={[0,-depth/2,0]}><boxGeometry args={[w,depth,w]}/>{material("#735134")}</mesh>:
  p.kind==="wall"?<mesh position={[0,h/2,0]}><boxGeometry args={[w,h,.18]}/>{material("#8b6846")}</mesh>:

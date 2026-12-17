@@ -81,7 +81,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
    <BuildButton label="Far" icon="+" disabled={disabled||distance>=6} action={()=>{setLocked(null);setDistance(d=>Math.min(6,d+1));}}/>
    <BuildButton label="Cancel" icon="×" action={()=>onCancel?.()}/>
    <BuildButton label="Place" icon="✓" primary disabled={!valid} action={confirm}/>
-   <div className="drak-build-status" role="status" data-valid={valid?"true":"false"} data-kind={kind} data-distance={distance} data-rotation={rotation} data-locked={!!locked} data-reason={valid?"ready":unavailable?"unavailable":waiting?"waiting":!aim?"support":!plan.ok?plan.reason:"unavailable"}><strong>{kind==="roof"?"Ceiling / roof":kind} · {qty} left · {distance}m</strong><span>{feedback}{notice&&notice!=="Placing…"?" · "+notice:""}</span></div>
+   <div className="drak-build-status" role="status" data-valid={valid?"true":"false"} data-kind={kind} data-distance={distance} data-rotation={rotation} data-locked={!!locked} data-reason={valid?"ready":unavailable?"unavailable":waiting?"waiting":!available?"map":qty===0?"kit_required":!aim?"support":!plan.ok?plan.reason:"unavailable"}><strong>{kind==="roof"?"Ceiling / roof":kind} · {qty} left · {distance}m</strong><span>{feedback}{notice&&notice!=="Placing…"?" · "+notice:""}</span></div>
   </div>;
  }
  if(!available||!me)return <p>Building is available in the field.</p>;
