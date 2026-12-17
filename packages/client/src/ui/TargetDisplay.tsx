@@ -42,7 +42,7 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
         level: (m as any).level ?? cfg?.level ?? 1,
         hp: m.hp,
         resource:m.id.startsWith("rn1:"),
-        ...(m.kind==="wolf"&&room.state.players.get(room.sessionId)?.drakRulesLevel?{torpor:m.drakTorpor,subdued:m.drakSubdued,affinity:m.drakTameProgress}:{}),
+        ...(["wolf","chicken"].includes(m.kind)&&room.state.players.get(room.sessionId)?.drakRulesLevel?{...(m.kind==="wolf"?{torpor:m.drakTorpor,subdued:m.drakSubdued}:{}),affinity:m.drakTameProgress}:{}),
         maxHp: m.maxHp,
         icon: cfg?.icon ?? "👾",
       };
@@ -90,10 +90,11 @@ export function TargetDisplay({ room }: { room: Room<WorldState> }) {
             <span>{Math.floor(info.hp)} / {info.maxHp}</span>
           </div>}
           {info.kind==="mob"&&info.torpor!==undefined&&<>
-            <div className="drak-detail">{info.subdued?"Unconscious · Feed raw meat":"Torpor"} </div>
+            <div className="drak-detail">{info.subdued?"Unconscious":"Torpor"} </div>
             <div className="drak-vital" data-gothic-meter="torpor"><i style={{width:`${Math.max(0,Math.min(100,info.torpor))}%`,background:"#8873ad"}}/><span>{info.torpor}%</span></div>
-            {info.subdued&&<div className="drak-vital" data-gothic-meter="taming"><i style={{width:`${Math.max(0,Math.min(100,info.affinity??0))}%`,background:"#59885a"}}/><span>Taming {info.affinity??0}%</span></div>}
+
           </>}
+            {info.kind==="mob"&&info.affinity!==undefined&&(info.torpor===undefined||info.subdued)&&<div className="drak-vital" data-gothic-meter="taming"><i style={{width:`${Math.max(0,Math.min(100,info.affinity??0))}%`,background:"#59885a"}}/><span>Taming {info.affinity??0}%</span></div>}
         </div>
       </div>
     </div>

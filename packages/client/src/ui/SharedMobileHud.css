@@ -58,3 +58,5 @@
 @media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 700px) {
  #game-canvas .drak-target{left:50%;right:auto;transform:translateX(-50%);width:clamp(126px,19vw,164px);margin:0}
 }
+
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){#game-canvas .drak-tame-status{width:148px;max-width:28vw;line-height:1.2}#game-canvas .drak-tame-distance[data-in-range=false]{color:#ffb5a1}#game-canvas .drak-tame-distance[data-in-range=true]{color:#c7dfa1}}

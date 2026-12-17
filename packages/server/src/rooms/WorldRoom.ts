@@ -298,7 +298,8 @@ export class WorldRoom extends Room<WorldState> {
     const m=this.state.monsters.get(id);
     if(!m||m.kind!=="wolf"||m.dead||m.hp<=0||m.drakSubdued)return fail("ineligible");
     if(!this.checkRateLimit(sid,"drak-subdue",4,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid)||this.drawingWeapon.has(p)||this.drakTaming.isLocked(m))return fail("busy");
-    if(Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>2.5||!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,m.pos.x,m.pos.z))return fail("range");
+    if(Math.hypot(p.pos.x-m.pos.x,p.pos.z-m.pos.z)>2.5)return fail("range");
+    if(!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,m.pos.x,m.pos.z))return fail("line_of_sight");
     if(!p.drakInCombat&&this.pendingPreferredWeapon.has(p)){this.recordEngagement(p,m);return fail("draw_weapon");}
     this.rangedPending.add(sid);
     try{
@@ -313,7 +314,7 @@ export class WorldRoom extends Room<WorldState> {
     const sid=client.sessionId,p=this.state.players.get(sid),cid=this.playerCharId.get(sid),uid=this.playerUserId.get(sid);
     const cmd=input&&typeof input==="object"&&!Array.isArray(input)?input as Record<string,unknown>:null;
     const targetId=cmd?.monsterId,revision=cmd?.gearRevision;
-    const fail=(reason:string)=>{client.send("drakTameResult",{ok:false,monsterId:typeof targetId==="string"?targetId:"",reason});client.send("system",{text:"Taming: "+(({busy:"Creature or character is busy.",digesting:"Wait for the creature to digest its food.",food:"You need suitable raw food.",awake:"The wolf is awake.",full:"Your pet roster is full.",range:"Move closer.",stale:"Inventory changed; try again.",consumed:"This animal has already been tamed."} as Record<string,string>)[reason]||"Unavailable.")});};
+    const fail=(reason:string)=>{const target=typeof targetId==="string"?this.state.monsters.get(targetId):undefined;const distance=p&&target?Math.hypot(p.pos.x-target.pos.x,p.pos.z-target.pos.z):null;client.send("drakTameResult",{ok:false,monsterId:typeof targetId==="string"?targetId:"",reason,...(distance!==null&&Number.isFinite(distance)?{distance}: {})});client.send("system",{text:"Taming: "+(({busy:"Creature or character is busy.",digesting:"Wait for the creature to digest its food.",food:"You need suitable raw food.",awake:"The wolf is awake.",full:"Your pet roster is full.",range:"Move closer.",line_of_sight:"Find a clear line of sight.",stale:"Inventory changed; try again.",consumed:"This animal has already been tamed."} as Record<string,string>)[reason]||"Unavailable.")});};
     if(!p||!cid||!uid||typeof targetId!=="string"||targetId.length>80||typeof revision!=="number"||!Number.isSafeInteger(revision))return fail("invalid");
     const animal=this.state.monsters.get(targetId);
     if(!animal||!["chicken","wolf"].includes(animal.kind))return fail("ineligible");
@@ -322,6 +323,7 @@ export class WorldRoom extends Room<WorldState> {
     if(!this.checkRateLimit(sid,"drak-feed",2,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid)||this.drawingWeapon.has(p))return fail("busy");
     const access=()=>this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&this.playerUserId.get(sid)===uid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.drakInCombat&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p))&&this.state.monsters.get(targetId)===animal&&!animal.dead&&animal.hp>0&&this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,animal.pos.x,animal.pos.z)
       ?{actor:{id:cid,alive:true,x:p.pos.x,z:p.pos.z},target:{id:targetId,kind:animal.kind,alive:true,x:animal.pos.x,z:animal.pos.z}}:null;
+    if(!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,animal.pos.x,animal.pos.z))return fail("line_of_sight");
     if(!access())return fail("unavailable");
     this.rangedPending.add(sid);
     try{
