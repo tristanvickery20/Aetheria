@@ -40,7 +40,7 @@ export async function exerciseContextual(page,a,name,check,w,h,notch,touch){
  const mode=async label=>{await launch.tap({timeout:30000});await dialog.getByRole('button',{name:label,exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});await page.waitForFunction(label=>document.querySelector('.drak-mobile-mode-launcher')?.getAttribute('data-mode')===label.toLowerCase(),label);};
  const select=async kind=>{const id=await page.evaluate(kind=>{const s=window.qaStore.getState(),room=s.room,p=room.state.players.get(room.sessionId);const m=[...room.state.monsters.values()].filter(m=>!m.dead&&(kind==='resource'?m.id.startsWith('rn1:'):m.kind===kind)).sort((a,b)=>Math.hypot(a.pos.x-p.pos.x,a.pos.z-p.pos.z)-Math.hypot(b.pos.x-p.pos.x,b.pos.z-p.pos.z))[0];if(!m)throw Error('No '+kind+' target');s.setTarget(m.id);return m.id;},kind);await page.locator('.drak-target').waitFor();await page.waitForTimeout(250);return id;};
  const modeIs=async value=>await launch.getAttribute('data-mode')===value;
- if(visual&&(/-(gather|chicken|wolf)$/.test(name))){
+ if((visual||name==='contextual-transaction-chicken')&&(/-(gather|chicken|wolf)$/.test(name))){
   const kind=name.split('-').at(-1);
   const label=kind==='gather'?'Gather':kind==='chicken'?'Feed':'Subdue';
   if(kind==='gather'){
@@ -77,7 +77,7 @@ export async function exerciseContextual(page,a,name,check,w,h,notch,touch){
   await page.waitForFunction(label=>{const b=document.querySelector('.drak-context-primary');return b?.getAttribute('aria-label')===label&&!b.disabled;},label);
   const art=await primary.evaluate(e=>({label:e.getAttribute('aria-label'),disabled:e.disabled,icon:getComputedStyle(e.querySelector('.drak-action-art')).backgroundPosition,background:getComputedStyle(e).backgroundImage}));
   check(!art.disabled&&art.icon===(kind==='gather'?'40% 20%':kind==='chicken'?'60% 80%':'100% 40%'),name+' active primary and correct Gothic glyph',art);
-  await page.screenshot({path:'qa-evidence/active-'+kind+'.png',timeout:30000});
+  if(visual)await page.screenshot({path:'qa-evidence/active-'+kind+'.png',timeout:30000});
   const before=await saved(a),count=await page.evaluate(()=>window.qaActionCommands.length);
   if(kind!=='gather')await page.evaluate(()=>{const s=window.qaStore.getState();window.qaContextualReceipt=[];s.room.onMessage('drakSubdueResult',v=>window.qaContextualReceipt.push(v));s.room.onMessage('drakTameResult',v=>window.qaContextualReceipt.push(v));});
   await approach();
@@ -87,7 +87,7 @@ export async function exerciseContextual(page,a,name,check,w,h,notch,touch){
    const after=await saved(a);check(after.bag.wood_log===(before.bag.wood_log??0)+3,name+' actual saved axe yield');
   }else{
    await page.waitForFunction(()=>window.qaContextualReceipt.length>0);
-   const v=await page.evaluate(()=>window.qaContextualReceipt[0]);check(v.ok===true,name+' authoritative '+label+' receipt',v);
+   const v=await page.evaluate(()=>window.qaContextualReceipt[0]);check(v.ok===true,name+' authoritative '+label+' receipt',v);if(!v.ok){check(JSON.stringify(await saved(a))===JSON.stringify(before),name+' rejected feed changes no saved gear');throw Error('Server refused '+label+': '+JSON.stringify(v));}
    if(kind==='chicken'){await page.waitForFunction(q=>{const s=window.qaStore.getState();return s.characters.find(c=>c.id===s.characterId).drakGear.bag.berry===q;},before.bag.berry-1);check((await saved(a)).bag.berry===before.bag.berry-1,name+' exactly one saved food consumed');}
    if(kind==='wolf')check(Number.isInteger(v.natural)&&v.natural>=1&&v.natural<=20,name+' actual D20 result retained');
   }

@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - class: fighter
-            suite: contextual-visual-chicken
+            suite: contextual-transaction-chicken
     services:
       postgres:
         image: postgres:16-alpine
@@ -88,9 +88,9 @@ jobs:
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DRAK_PREVIEW_INVITE"
           case "$QA_SUITE" in
-            taming-chicken-*|taming-wolf-*|contextual-visual-chicken|contextual-visual-wolf)
+            taming-chicken-*|taming-wolf-*|contextual-transaction-chicken|contextual-visual-wolf)
               export DRAK_CI_SMOKE=1
-              case "$QA_SUITE" in taming-chicken-*|contextual-visual-chicken) export DRAK_TAME_FIXTURE=chicken ;; *) export DRAK_TAME_FIXTURE=wolf ;; esac
+              case "$QA_SUITE" in taming-chicken-*|contextual-transaction-chicken) export DRAK_TAME_FIXTURE=chicken ;; *) export DRAK_TAME_FIXTURE=wolf ;; esac
               NODE_ENV=production node packages/server/drak-taming-ci-server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
               ;;
             *) NODE_ENV=production node packages/server/dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 & ;;
