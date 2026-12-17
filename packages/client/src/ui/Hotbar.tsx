@@ -175,6 +175,6 @@ function MobileCombatAbility({button,index,label,blocked,remaining}:{button:Reac
     className:button.props.className+" drak-combat-ability",
     disabled:blocked,
     "data-spell-art":art,
-    children:<>{art?<><span className="drak-spell-glyph" aria-hidden="true">{art==="flame"?"":art==="acid"?"":""}</span><small className="drak-spell-rank">{rank?["","I","II","III"][rank]:art==="flame"?"Fire":"Acid"}</small>{button.props.children}</>:button.props.children}{remaining>0&&<span className="drak-combat-countdown" aria-label="Recovering">{(remaining/1000).toFixed(1)}</span>}</>
+    children:<>{art?<><span className="drak-spell-glyph" aria-hidden="true"/><small className="drak-spell-rank">{rank?["","I","II","III"][rank]:art==="flame"?"Fire":"Acid"}</small>{button.props.children}</>:button.props.children}{remaining>0&&<span className="drak-combat-countdown" aria-label="Recovering">{(remaining/1000).toFixed(1)}</span>}</>
   });
 }

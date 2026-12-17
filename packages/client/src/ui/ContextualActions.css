@@ -38,5 +38,7 @@
  #game-canvas .drak-combat-ability[data-spell-art="missile"] .drak-spell-glyph{background-image:url("../assets/drak-gothic/spell-missile.svg")}
  #game-canvas .drak-spell-rank{position:absolute;bottom:3px;left:0;right:0;font:bold 8px Georgia,serif;text-shadow:0 1px 2px black;pointer-events:none}
  #game-canvas .drak-combat-ability:disabled{opacity:.85!important;color:#f1dfb9!important}
+ #game-canvas .drak-explore-action .drak-gothic-action{inset:0;padding:0}
+ #game-canvas .drak-explore-action .drak-gothic-action>.drak-action-art{position:static;transform:none;max-width:none;white-space:normal;background-color:transparent}
  #game-canvas .drak-mode-dialog button:disabled{opacity:.78}
 }

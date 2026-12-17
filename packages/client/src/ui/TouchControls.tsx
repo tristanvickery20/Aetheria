@@ -242,7 +242,7 @@ function VirtualJoystick() {
 }
 
 /** Bottom-right action buttons. Big = Attack. Small fan = pickup/potion/skills. */
-export function ActionButtons({ room,contextual=false,blocked=false }: { room: Room<WorldState>;contextual?:boolean;blocked?:boolean }) {
+export function ActionButtons({ room,contextual=false,blocked=false,active=true }: { room: Room<WorldState>;contextual?:boolean;blocked?:boolean;active?:boolean }) {
   const t=useT();
   const targetId=useStore(s=>s.targetMonsterId);
   const mobile=useMobileModeLayout();
@@ -270,7 +270,7 @@ export function ActionButtons({ room,contextual=false,blocked=false }: { room: R
     if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
   }
   // Drak mobile primary is rendered by its confirmed mode; desktop and legacy actors retain their original path.
-  if(mobile&&me?.drakRulesLevel&&!contextual)return null;
+  if(!active||mobile&&me?.drakRulesLevel&&!contextual)return null;
   if(contextual)return <div className="drak-attack absolute select-none touch-none" data-no-screen-joy data-tutorial-target="attack"><GothicActionButton primary label="Attack" icon="attack" className="drak-primary" disabled={attackUnavailable} reason={attackUnavailable?"Attack unavailable or recovering":"Attack selected target"} countdown={attackRemaining} onAction={sendAttack}/></div>;
   return <>
     {!mobile&&<UtilityActions room={room}/>}
@@ -324,9 +324,9 @@ export function MobileExplorationActions({room,blocked}:{room:Room<WorldState>;b
   sendWorldUtility(room,"potion");
  };
  const gatherPress=()=>{const s=useStore.getState(),live=targetId?room.state.monsters.get(targetId):undefined,p=room.state.players.get(room.sessionId),n=live?drakResourceNode(room.state.mapId,live.id):null;if(unavailable||s.inventoryOpen||s.activeModal||s.activeNpcId||s.targetMonsterId!==targetId||!n||!live||!p||!gatherAvailability(n,live,p,s.characters?.find(c=>c.id===s.characterId)?.drakGear,s.inventoryOpen).available)return;room.send("attack",{targetId});};
- return <><div className="drak-attack absolute select-none touch-none" data-no-screen-joy data-tutorial-target="attack"><GothicActionButton primary label={gather?"Gather":drop?"Pickup":npc?"Talk":"Interact"} caption={gather?"Gather":"Interact"} icon={gather?"gather":"interact"} className="drak-primary" disabled={unavailable||(gather?!gather.available:!drop&&!npc)} reason={gather?.reason??(drop?"Pick up loot":npc?"Talk to "+npc.name:"Select a resource or approach a person")} onAction={gather?gatherPress:interact}/></div><div className="drak-exploration-arc" role="group" aria-label="Exploration actions" data-no-screen-joy>
-  <div className="drak-explore-action"><ActionBtn label={drop?"✋":npc?"💬":"✋"} name={drop?"Pickup":npc?"Talk":"Interact"} hint={drop?"Pick up nearby loot":npc?"Talk to "+npc.name:"No nearby loot or person"} size="sm" mobilePress disabled={unavailable||(!drop&&!npc)} onClick={interact}/></div>
-  <div className="drak-explore-action"><ActionBtn label="🧪" name={"Potion · "+qty} hint={qty===0?"No healing potions":me&&me.hp>=me.maxHp?"Health full":"Drink healing potion"} size="sm" mobilePress disabled={unavailable||qty===0||!me||me.hp>=me.maxHp} onClick={potion}/></div>
+ return <><div className="drak-attack absolute select-none touch-none" data-no-screen-joy data-tutorial-target="attack"><GothicActionButton primary label={gather?"Gather":"Interact"} icon={gather?"gather":"interact"} className="drak-primary" disabled={unavailable||(gather?!gather.available:!drop&&!npc)} reason={gather?.reason??(drop?"Pick up loot":npc?"Talk to "+npc.name:"Select a resource or approach a person")} onAction={gather?gatherPress:interact}/></div><div className="drak-exploration-arc" role="group" aria-label="Exploration actions" data-no-screen-joy>
+  <div className="drak-explore-action"><GothicActionButton className="drak-touch-button" label={drop?"Pickup":npc?"Talk":"Nearby interaction"} caption={drop?"Pickup":npc?"Talk":"Interact"} icon="interact" reason={drop?"Pick up nearby loot":npc?"Talk to "+npc.name:"No nearby loot or person"} disabled={unavailable||(!drop&&!npc)} onAction={interact}/></div>
+  <div className="drak-explore-action"><GothicActionButton className="drak-touch-button" label={"Potion · "+qty} caption={"Potion "+qty} icon="use" reason={qty===0?"No healing potions":me&&me.hp>=me.maxHp?"Health full":"Drink healing potion"} disabled={unavailable||qty===0||!me||me.hp>=me.maxHp} onAction={potion}/></div>
  </div></>;
 }
 

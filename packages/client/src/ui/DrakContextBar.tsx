@@ -114,7 +114,7 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  const mount=mobile?document.getElementById("game-canvas"):null;
  return <>
   {mount&&exploring&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
-  {mount&&mode==="combat"&&createPortal(<ActionButtons room={room} contextual blocked={blocked}/>,mount)}
+  {mount&&createPortal(<ActionButtons room={room} contextual active={mode==="combat"} blocked={blocked}/>,mount)}
   {mount&&createPortal(<MobileTamingActions room={room} active={taming} blocked={blocked}/>,mount)}
   {mount&&constructing&&createPortal(placing?<DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming compact blocked={blocked} onCancel={()=>setPlacing(null)}/>:<div className="drak-build-arc" data-no-screen-joy><GothicActionButton primary label="Place" icon="place" disabled reason="Select a building kit" onAction={()=>{}} className="drak-build-button drak-build-confirm"/></div>,mount)}
   {mobile?<MobileModePicker state={mobileMode} disabled={modeBlocked} onAction={action=>{
