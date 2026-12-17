@@ -22,16 +22,16 @@ export async function exerciseCrafting(page,a,name,check,w,h,notch,touch){
  const tip=page.locator('.drak-tutorial-tip');if(await tip.isVisible()){await act(tip.locator('button').first());await tip.waitFor({state:'hidden'});}
  const initial=(await read(a,'gear')).gear,initialK=await read(a,'knowledge');
  const commandCount=()=>page.evaluate(()=>window.qaCraftCommands.length);
- const open=async()=>{if(touch)await act(page.locator('.drak-inventory-launcher'));else await page.keyboard.press('i');await page.locator('.drak-world-inventory').waitFor();await act(page.getByRole('button',{name:'Recipes',exact:true}));await page.locator('.dc-list [data-recipe]').first().waitFor();};
+ const open=async()=>{if(touch)await act(page.locator('.drak-inventory-launcher'));else await page.keyboard.press('i');await page.locator('.drak-world-inventory').waitFor();await act(page.getByRole('group',{name:'Inventory tabs'}).getByRole('button',{name:'Engrams',exact:true}));await page.locator('.dc-list [data-recipe]').first().waitFor();};
  await open();
- const root=page.getByRole('main',{name:'Gothic crafting'}),list=root.getByRole('region',{name:'Recipe catalog'}),detail=root.getByRole('region',{name:'Recipe requirements'}),search=root.getByRole('textbox',{name:'Search recipes'}),discipline=root.getByLabel('Crafting discipline'),filter=root.getByLabel('Recipe knowledge filter');
+ const root=page.getByRole('region',{name:'Engrams'}),list=root.getByRole('region',{name:'Recipe catalog'}),detail=root.getByRole('region',{name:'Recipe requirements'}),search=root.getByRole('textbox',{name:'Search recipes'}),discipline=root.getByLabel('Crafting discipline'),filter=root.getByLabel('Recipe knowledge filter');
  const choose=async id=>{await act(list.locator('[data-recipe="'+id+'"]'));};
  const reset=async()=>{await search.fill('');await discipline.selectOption('all');await filter.selectOption('all');};
  const button=label=>root.getByRole('button',{name:label,exact:true});
  const chooseBySearch=async(id,q)=>{await reset();await search.fill(q);await choose(id);};
  check(await list.locator('[data-recipe]').count()===20,name+' full real engram catalog');
- const boxes=await root.evaluate(e=>{const b=s=>{const el=e.querySelector(s),r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};};return {list:b('.dc-catalog'),detail:b('.dc-detail'),close:b('[aria-label="Close inventory"]'),search:b('[aria-label="Search recipes"]'),action:b('.dc-actions button'),scroll:e.querySelector('.dc-list').scrollHeight>e.querySelector('.dc-list').clientHeight};});
- check(boxes.list.right<=boxes.detail.x&&boxes.list.h>45&&boxes.detail.h>45,name+' two usable crafting panes',boxes);
+ const boxes=await root.evaluate(e=>{const b=s=>{const el=e.querySelector(s),r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};};return {list:b('.dc-catalog'),detail:b('.dc-detail'),close:(()=>{const el=document.querySelector('.du-screen [aria-label="Close inventory"]'),r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})(),search:b('[aria-label="Search recipes"]'),action:b('.dc-actions button'),scroll:e.querySelector('.dc-list').scrollHeight>e.querySelector('.dc-list').clientHeight};});
+ check((boxes.list.right<=boxes.detail.x||boxes.list.bottom<=boxes.detail.y)&&boxes.list.h>45&&boxes.detail.h>45,name+' two usable crafting panes',boxes);
  for(const b of [boxes.close,boxes.search,boxes.action])check(b.h>=44&&b.hit&&b.x>=notch[0]&&b.right<=w-notch[1]+.5&&b.bottom<=h-notch[2]+.5,name+' reachable safe-area control',b);
  check(boxes.scroll||!touch,name+' mobile recipe catalog scrolls');
  await search.fill('wooden axe');check(await list.locator('[data-recipe]').count()===1,name+' name search');
@@ -62,8 +62,8 @@ export async function exerciseCrafting(page,a,name,check,w,h,notch,touch){
  const second=(await read(a,'gear')).gear;check(second.revision===initial.revision+2&&(!second.bag.wood_log)&&second.bag.wood_axe===2,name+' second explicit batch persists');
  check(await button('Craft ×1').isDisabled()&&await detail.getByText('Not enough materials.',{exact:true}).isVisible(),name+' depleted recipe disabled with reason');
  check(await commandCount()===2,name+' no auto craft or bulk command');
- await act(button('Inventory'));await page.locator('.di-bag .di-items').waitFor();check(await page.locator('.di-bag .di-items').getByText(/wooden axe/i).count()===1,name+' original inventory shows crafted item');
+ await act(page.getByRole('group',{name:'Inventory tabs'}).getByRole('button',{name:'Inventory',exact:true}));await page.locator('.di-bag .di-items').waitFor();check(await page.locator('.di-bag .di-items').getByText(/wooden axe/i).count()===1,name+' original inventory shows crafted item');
  await act(page.getByRole('button',{name:'Close inventory',exact:true}));await page.locator('.drak-world-inventory').waitFor({state:'hidden'});
  await open();await chooseBySearch('recipe_iron_pickaxe','iron pickaxe');check(await detail.getByText('Learned · Tools',{exact:true}).isVisible(),name+' learned recipe persists on reopen');
- await act(button('Close inventory'));await page.locator('.drak-world-inventory').waitFor({state:'hidden'});
+ await act(page.getByRole('button',{name:'Close inventory',exact:true}));await page.locator('.drak-world-inventory').waitFor({state:'hidden'});
 }

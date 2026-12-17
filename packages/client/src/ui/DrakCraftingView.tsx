@@ -16,14 +16,15 @@ export function DrakCraftingView({embedded=false,engrams=false,gear,knowledge:k,
  function reset(){setSelected(null);setConfirm(null);if(listRef.current)listRef.current.scrollTop=0;if(detailRef.current)detailRef.current.scrollTop=0;}
  function choose(id:string){setSelected(id);setConfirm(null);if(detailRef.current)detailRef.current.scrollTop=0;}
  function begin(kind:"learn"|"craft"){if(!view||!k||busy)return;setConfirm({id:view.def.id,kind,gearRevision:gear.revision,knowledgeRevision:k.state.revision,level:k.level});}
- return <main className={"di-screen dc-screen"+(embedded?" du-crafting":"")} aria-label={engrams?"Engrams":"Gothic crafting"}>
+ const Root=embedded?"section":"main";
+ return <Root className={"di-screen dc-screen"+(embedded?" du-crafting":"")} aria-label={engrams?"Engrams":"Gothic crafting"}>
   {!embedded&&<header className="di-nav dc-nav"><strong>TALES OF DRAK · CRAFTING</strong><div className="dc-nav-actions"><button type="button" onClick={onInventory}>Inventory</button><button type="button" aria-label="Close inventory" onClick={onClose}>Close ×</button></div></header>}
   <div className="dc-filters"><div className="di-tools"><input aria-label="Search recipes" placeholder="Search recipes or materials…" value={query} onChange={e=>{setQuery(e.target.value);reset();}}/></div>
    <label>Discipline<select aria-label="Crafting discipline" value={discipline} onChange={e=>{setDiscipline(e.target.value);reset();}}>{embedded&&!engrams&&<option value="folders">Folders</option>}{craftingDisciplines.map(x=><option key={x} value={x}>{x==="all"?"All disciplines":pretty(x)}</option>)}</select></label>
    {(!embedded||engrams)&&<label>Knowledge<select aria-label="Recipe knowledge filter" value={status} onChange={e=>{setStatus(e.target.value);reset();}}><option value="all">All recipes</option><option value="learned">Learned</option><option value="unlearned">Unlearned</option></select></label>}
   </div>
   <div className="dc-summary"><span>{k?k.points+" recipe points · Level "+k.level:"Loading recipe knowledge…"}</span><span>{k?rows.length+" recipes":""}</span><button type="button" disabled={refreshBlocked} onClick={onRefresh}>Refresh</button></div>
-  {folders?<div className="du-folders" aria-label="Crafting discipline folders">{craftingDisciplines.filter(x=>x!=="all").map(x=><button key={x} type="button" data-folder={x} onClick={()=>{setDiscipline(x);reset();}}><span aria-hidden="true">▰</span>{pretty(x)}<small>{rows.filter(d=>d.discipline===x).length} learned</small></button>)}</div>:<><div className="dc-columns">
+  {folders?<div className="du-folders" aria-label="Crafting discipline folders">{craftingDisciplines.filter(x=>x!=="all").map(x=><button key={x} type="button" data-folder={x} onClick={()=>{setDiscipline(x);reset();}}><svg viewBox="0 0 36 28" aria-hidden="true" fill="currentColor"><path d="M2 4h12l4 5h16v17H2z" fill="#6d5335" stroke="#c1a474" strokeWidth="1.5"/><path d="M2 11h32l-3 15H2z" fill="#9e7b48" stroke="#d7bd87" strokeWidth="1.5"/></svg>{pretty(x)}<small>{rows.filter(d=>d.discipline===x).length} learned</small></button>)}</div>:<><div className="dc-columns">
    <section className="di-panel dc-catalog" aria-label="Recipe catalog"><h2>Recipes</h2><div ref={listRef} className="dc-list">
     {rows.map(d=>{const v=k&&recipeView(d.id,gear,k,access,actorReady);return <button key={d.id} type="button" className={chosen?.id===d.id?"chosen":""} data-recipe={d.id} aria-pressed={chosen?.id===d.id} onClick={()=>choose(d.id)}>{v?.recipe&&<ItemArt id={v.recipe.output.itemId}/>}<span><strong>{d.name}</strong><small>{pretty(d.discipline)} · Level {d.level}</small><small data-known={!!v?.known}>{v?.known?"Learned":"Unlearned · "+d.cost+" pts"}{v?.canCraft?" · Ready":""}</small></span></button>;})}
     {k&&!rows.length&&<p role="status">No matching recipes.</p>}
@@ -45,5 +46,5 @@ export function DrakCraftingView({embedded=false,engrams=false,gear,knowledge:k,
    <div className="dc-feedback" role="status" aria-live="polite">{notice||"Select a recipe to inspect its requirements."}{error&&<span className="di-error">{error}</span>}</div>
    {view&&k&&<div className="dc-actions">{confirm?<><span className="dc-confirm-text">{valid?(confirm.kind==="learn"?"Permanently learn for "+view.def.cost+" points?":"Craft one batch of "+view.def.name+"?"):"Requirements changed. Cancel and review."}</span><button type="button" onClick={()=>setConfirm(null)}>Cancel</button><button type="button" disabled={!valid} onClick={()=>{if(!valid)return;const c=confirm;setConfirm(null);if(c.kind==="craft")onCraft(c.id);else onLearn(c.id);}}>Confirm {confirm.kind}</button></>:view.known?<button type="button" disabled={busy||!view.canCraft} onClick={()=>begin("craft")}>Craft ×{view.recipe?.output.qty??0}</button>:<button type="button" disabled={busy||!view.learning.ok} onClick={()=>begin("learn")}>Learn · {view.def.cost} pts</button>}</div>}
   </footer></>}
- </main>;
+ </Root>;
 }

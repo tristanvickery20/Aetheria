@@ -1,4 +1,5 @@
 import {drakItem,type DrakItemId} from "@game/shared";
+import type {ReactNode} from "react";
 const atlas:Partial<Record<DrakItemId|"hp_potion",string>>={wood_axe:"100% 60%",handaxe:"100% 60%",battleaxe:"100% 60%",greataxe:"100% 60%",berry:"0% 80%",timber_doorway_kit:"20% 80%",timber_foundation_kit:"40% 80%",wolf_meat:"60% 80%",cooked_wolf_meat:"60% 80%",hp_potion:"100% 80%",shortsword:"0% 100%",longsword:"0% 100%",greatsword:"0% 100%",torch:"20% 100%",timber_wall_kit:"40% 100%"};
 export function ItemArt({id}:{id?:DrakItemId|"hp_potion"|null}){
  const pos=id&&atlas[id];if(pos)return <span className="di-art du-atlas" style={{backgroundPosition:pos}} aria-hidden="true"/>;
@@ -12,6 +13,6 @@ export function ItemArt({id}:{id?:DrakItemId|"hp_potion"|null}){
 }
 
 /** Shared gothic bag rendering. Selection is presentation only. */
-export function DrakBagItems({items,selected,view,onSelect,pad=true,accessible=false,draggableItems=false}:{items:[DrakItemId,number][];selected:DrakItemId|null;view:"grid"|"list";onSelect:(id:DrakItemId)=>void;pad?:boolean;accessible?:boolean;draggableItems?:boolean}){
- return <div className={"di-items "+view}>{items.map(([id,qty])=><button type="button" key={id} className={selected===id?"chosen":""} title={drakItem(id)?.name} aria-label={accessible?(drakItem(id)?.name??id)+" · Quantity "+qty:undefined} aria-pressed={accessible?selected===id:undefined} data-item={accessible?id:undefined} draggable={draggableItems} onDragStart={draggableItems?e=>e.dataTransfer.setData("application/x-drak-item",id):undefined} onClick={()=>onSelect(id)}><ItemArt id={id}/><small>{drakItem(id)?.name}</small><span className="di-qty">{qty}</span></button>)}{pad&&view==="grid"&&Array.from({length:Math.max(0,24-items.length)},(_,i)=><div className="di-placeholder" aria-hidden="true" key={"empty"+i}/>)}</div>;
+export function DrakBagItems({items,selected,view,onSelect,pad=true,accessible=false,draggableItems=false,extra}:{items:[DrakItemId,number][];selected:DrakItemId|null;view:"grid"|"list";onSelect:(id:DrakItemId)=>void;pad?:boolean;accessible?:boolean;draggableItems?:boolean;extra?:ReactNode}){
+ return <div className={"di-items "+view}>{items.map(([id,qty])=><button type="button" key={id} className={selected===id?"chosen":""} title={drakItem(id)?.name} aria-label={accessible?(drakItem(id)?.name??id)+" · Quantity "+qty:undefined} aria-pressed={accessible?selected===id:undefined} data-item={accessible?id:undefined} draggable={draggableItems} onDragStart={draggableItems?e=>e.dataTransfer.setData("application/x-drak-item",id):undefined} onClick={()=>onSelect(id)}><ItemArt id={id}/><small>{drakItem(id)?.name}</small><span className="di-qty">{qty}</span></button>)}{extra}{pad&&view==="grid"&&Array.from({length:Math.max(0,24-items.length-(extra?1:0))},(_,i)=><div className="di-placeholder" aria-hidden="true" key={"empty"+i}/>)}</div>;
 }

@@ -57,3 +57,38 @@
 .du-screen .di-bag>.di-tools input{font-size:11px}.du-screen .di-bag>.di-tools button{font-size:10px}.du-screen .di-slot>span:first-child{overflow-wrap:anywhere}
 @media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){#game-canvas .du-world .du-screen{height:calc(100% - 4px);width:min(calc(100% - 8px),900px)}.du-screen .di-bag>.du-filter{display:none}.du-screen .di-bag>.di-tools{margin:0 0 3px}.du-screen .di-bag>.di-tools input{min-height:44px}.du-screen .di-center h2{margin:0 0 3px}.du-screen .di-doll{grid-template-columns:48px minmax(0,1fr) 48px}.du-screen .di-bag>.du-potion{order:0}.du-screen .di-bag>.du-selection{scroll-margin-top:48px}.du-screen .di-items small{font-size:8px}}
 @media(max-width:567px){.du-screen .di-layout{display:flex;flex-direction:column;overflow-y:auto}.du-screen .du-character,.du-screen .di-bag{overflow:visible;flex:none}.du-screen .di-doll{grid-template-columns:52px minmax(0,1fr) 52px}.du-screen .du-quickbar{position:sticky;bottom:0;background:#181411}.du-screen .du-assign-help{flex-wrap:wrap}}
+
+/* Revision 2: real screenshot review. Center the assignment row; keep the
+   controls in a separate lane, and make legacy potion a real grid entry. */
+.du-screen .du-assign-slot{background:transparent url("../assets/drak-gothic/slot-normal.svg") center/100% 100% no-repeat;border:0}
+.du-screen .du-assign-slot.chosen{background:transparent url("../assets/drak-gothic/slot-selected.svg") center/100% 100% no-repeat;border:0}
+.du-screen .di-tools .du-category{min-width:62px;max-width:95px;flex:none;padding:3px;background:#1b1713;color:#e4d6c2;border:1px solid #796653;font:11px Georgia,serif}
+.du-screen .di-tools input{flex:1;min-width:0}
+.du-screen .di-items.grid small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding-bottom:7px}
+.du-screen .di-items.grid button{padding:3px 3px 6px}
+.du-crafting .dc-filters select{background:#1b1713!important;color:#e4d6c2!important;border:1px solid #796653}
+.du-crafting .dc-filters label{display:grid;min-width:0;font:10px Georgia,serif}
+.du-crafting .dc-filters{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:end}
+.du-crafting .dc-filters .di-tools{grid-column:auto}
+.du-crafting .dc-filters:has(label+label){grid-template-columns:minmax(0,1fr) minmax(0,.85fr) minmax(0,.85fr)}
+.du-folders{grid-template-columns:repeat(auto-fit,minmax(82px,1fr))}
+.du-folders button{min-height:60px;min-width:0;font:11px/1.15 Georgia,serif;overflow-wrap:anywhere;padding:4px}
+.du-folders svg{width:27px;height:23px;color:#b89964}
+.du-folders small{font:9px Georgia,serif}
+.du-crafting .dc-footer{position:static}
+@media(min-width:780px){.du-crafting .dc-columns{grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);align-items:start}.du-crafting .dc-list{max-height:176px}.du-crafting .dc-columns .di-panel{padding:5px}}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){
+ .du-screen .du-quickbar{display:grid;grid-template-columns:minmax(0,1fr) 188px minmax(0,1fr);align-items:center;justify-content:normal}
+ .du-screen .du-quickbar::after{content:"";grid-column:3}
+ .du-screen .du-assign-help{grid-column:1;min-width:0;gap:2px}
+ .du-screen .du-assign-help button{padding:2px;min-width:44px;font-size:10px}
+ .du-screen .du-bar-wrap{grid-column:2;justify-content:center}
+ .du-screen .di-items.grid{grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
+ .du-screen .di-items.grid .di-art{width:29px;height:29px}
+ .du-screen .di-items.grid small{font-size:9px}
+ .du-screen .di-bag>.di-tools{margin-bottom:3px}
+}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px) and (max-height:300px){
+ .du-screen .di-bag>.di-tabs{position:static}
+ .du-screen .du-assign-help span{display:none}
+}

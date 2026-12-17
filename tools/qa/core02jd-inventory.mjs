@@ -35,6 +35,9 @@ export async function exerciseUnified(page,a,name,check,w,h,notch,touch,context,
  check(layout.left.r<=layout.right.x&&layout.strip.y>=layout.right.b&&layout.full===(touch?4:12)&&layout.hit,name+' two panes and reachable assignment strip',layout);
  check(layout.screen.x>=notch[0]&&layout.screen.r<=w-notch[1]+.5&&layout.screen.b<=h-notch[2]+.5,name+' safe compact overlay',layout.screen);
  check(await root.locator('[data-assign-slot][data-item=""]').count()===(touch?12:11),name+' empty assignment slots retained');
+ await page.locator('.di-model canvas').waitFor();await page.waitForTimeout(1000);
+ if(touch)check(Math.abs((layout.strip.x+layout.strip.r)/2-w/2)<1,name+' hotbar centered beneath both panels',layout.strip);
+ check(await item('hp_potion').count()===1&&await bag.locator('.di-items [data-item="hp_potion"]').count()===1,name+' healing potion in unified grid');
  await capture('inventory');
  await page.evaluate(()=>{const s=window.qaStore.getState(),room=s.room;window.qaUnified=[];const send=room.send;room.send=function(type,...args){if(['craft','drakFood','useItem','drakPlace','attack'].includes(type))window.qaUnified.push({type,payload:args[0]});return send.call(this,type,...args);};});
  const cmds=()=>page.evaluate(()=>window.qaUnified.length);
@@ -80,13 +83,13 @@ export async function exerciseUnified(page,a,name,check,w,h,notch,touch,context,
   else check(await page.evaluate(()=>{const s=window.qaStore.getState(),p=s.room.state.players.get(s.room.sessionId);return p.hp>=p.maxHp;}),name+' full health potion correctly disabled');
  }
  await tab('Crafting');await root.locator('.du-folders').waitFor();check(await root.locator('.du-character').isVisible()&&await strip.isVisible(),name+' character and hotbar retained in crafting');await capture('folders');
- await act(root.locator('[data-folder="tools"]'));const craft=root.getByRole('main',{name:'Gothic crafting'});await craft.locator('[data-recipe="recipe_wood_axe"]').waitFor();await act(craft.locator('[data-recipe="recipe_wood_axe"]'));
+ await act(root.locator('[data-folder="tools"]'));const craft=root.getByRole('region',{name:'Gothic crafting'});await craft.locator('[data-recipe="recipe_wood_axe"]').waitFor();await act(craft.locator('[data-recipe="recipe_wood_axe"]'));
  check(await craft.locator('[data-material="wood_log"]').innerText().then(t=>t.includes('6 / 3')),name+' exact recipe material requirement');
  await act(craft.getByRole('button',{name:'Craft ×1',exact:true}));await act(craft.getByRole('button',{name:'Cancel',exact:true}));check(JSON.stringify((await read(a)).gear)===JSON.stringify(fed),name+' cancelled crafting spends nothing');
  await act(craft.getByRole('button',{name:'Craft ×1',exact:true}));await act(craft.getByRole('button',{name:'Confirm craft',exact:true}));
  await page.waitForFunction(()=>document.querySelector('[data-material="wood_log"]')?.textContent.includes('3 / 3'));
  const crafted=(await read(a)).gear;check(crafted.bag.wood_log===3&&(crafted.bag.wood_axe??0)===(fed.bag.wood_axe??0)+1&&crafted.revision===fed.revision+1,name+' real saved material debit and output');await capture('crafting');
- await tab('Engrams');const eng=root.getByRole('main',{name:'Engrams'});await eng.locator('[data-recipe="recipe_iron_pickaxe"]').waitFor();check(await eng.locator('[data-recipe]').count()===20,name+' all engrams and progression retained');
+ await tab('Engrams');const eng=root.getByRole('region',{name:'Engrams'});await eng.locator('[data-recipe="recipe_iron_pickaxe"]').waitFor();check(await eng.locator('[data-recipe]').count()===20,name+' all engrams and progression retained');
  await act(eng.locator('[data-recipe="recipe_iron_pickaxe"]'));await act(eng.getByRole('button',{name:'Learn · 1 pts',exact:true}));await act(eng.getByRole('button',{name:'Confirm learn',exact:true}));await eng.getByText('Recipe learned permanently.',{exact:true}).waitFor();const k=await read(a,'knowledge');check(k.points===k0.points-1&&k.state.learned.includes('recipe_iron_pickaxe'),name+' saved engram and point debit');await capture('engrams');
  await tab('Inventory');check(await root.locator('.di-bag [data-item="wood_axe"]').count()===1,name+' crafted output returned to bag');
  const assigned=await stored();await close();check(await page.locator('.drak-actions .drak-slot[data-item="wood_axe"]').count()===1,name+' gameplay strip reflects edited assignments');
@@ -100,12 +103,14 @@ export async function exerciseUnified(page,a,name,check,w,h,notch,touch,context,
 }
 export async function exercisePlaceArtwork(page,a,name,check,w,h,notch){
  await page.addStyleTag({content:'#game-canvas{--mh-left:'+notch[0]+'px;--mh-right:'+notch[1]+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});
- await page.locator('canvas[data-engine]').waitFor({timeout:60000});
  const toast=page.locator('.drak-onboarding-toast');if(await toast.isVisible()){await toast.locator('.drak-onboarding-skip').tap();await toast.waitFor({state:'hidden'});}
  await page.evaluate(async()=>{window.qaBuildView=await import('/src/scene/drakBuildPreview.ts');});
  await page.getByRole('button',{name:'Change mode',exact:true}).tap();const dialog=page.getByRole('dialog',{name:'Choose gameplay mode'});await dialog.getByRole('button',{name:'Construction',exact:true}).tap();await dialog.getByRole('button',{name:'Confirm mode'}).tap();await dialog.waitFor({state:'hidden'});
  await page.locator('.drak-construction-slot[data-item="timber_foundation_kit"]').tap();await page.waitForFunction(()=>window.qaBuildView.isBuildAiming());await page.evaluate(d=>window.qaBuildView.setBuildAimDirection(d.x,d.z),a.qaBuildDirection);
  await page.waitForFunction(()=>{const b=document.querySelector('.drak-build-confirm');return b&&!b.disabled&&document.querySelector('.drak-build-status')?.getAttribute('data-valid')==='true';});
+ await page.getByRole('button',{name:'Lock snap',exact:true}).tap();await page.waitForFunction(()=>document.querySelector('.drak-build-status')?.getAttribute('data-locked')==='true'&&document.querySelector('.drak-build-status')?.getAttribute('data-valid')==='true');
+ await page.evaluate(()=>window.qaStore.setState({viewMode:'3d'}));await page.locator('canvas[data-engine]').waitFor({timeout:60000});
+ await page.waitForFunction(()=>document.querySelector('.drak-build-status')?.getAttribute('data-locked')==='true'&&document.querySelector('.drak-build-confirm')&&!document.querySelector('.drak-build-confirm').disabled,{},{timeout:30000});
  const art=await page.locator('.drak-build-confirm').evaluate(async e=>{const s=getComputedStyle(e),u=s.backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];if(!u)return {loaded:false,background:s.backgroundImage};const img=new Image();img.src=u;try{await img.decode();return {loaded:img.naturalWidth>0,background:s.backgroundImage,disabled:e.disabled};}catch{return {loaded:false,background:s.backgroundImage};}});
  check(art.loaded&&!art.disabled&&art.background.includes('button-green-normal.svg'),name+' QA-02JC-01 enabled Place artwork decoded',art);
  await page.screenshot({path:'qa-evidence/'+name+'-enabled-place.png',timeout:30000});
