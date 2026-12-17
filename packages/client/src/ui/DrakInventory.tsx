@@ -9,6 +9,9 @@ import {DrakBuildControls} from "./DrakBuildControls";
 import {DrakStoragePanel} from "./DrakStoragePanel";
 import {DrakFoodControls} from "./DrakFoodControls";
 import {DrakQuickbarAssign} from "./DrakQuickbarAssign";
+import {DrakQuickbarEditor} from "./DrakQuickbarEditor";
+import {potionQuantity} from "./drakMobileExploration";
+import "./UnifiedInventory.css";
 import type {Room} from "colyseus.js";
 import {drakWoodworkingNearby,planDrakCraft,drakFixtureNearby,readBuildProjection,type DrakStationAccess,type BuildPiece,type WorldState} from "@game/shared";
 import {readDrakKnowledge,knowledgeEntitlement,knowledgeSpent,learnDrakEngram,type DrakKnowledge} from "@game/shared";
@@ -29,7 +32,9 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const [query,setQuery]=useState("");
  const [filter,setFilter]=useState("all");
  const [view,setView]=useState<"grid"|"list">("grid");
- const [tab,setTab]=useState<"inventory"|"crafting">("inventory");
+ const [tab,setTab]=useState<"inventory"|"crafting"|"engrams">("inventory");
+ const [potionSelected,setPotionSelected]=useState(false);
+ const unified=!!room;
  const [knowledge,setKnowledge]=useState<{state:DrakKnowledge;level:number;points:number}|null>(null);
  const [knowledgeBusy,setKnowledgeBusy]=useState(false);
  const knowledgePending=useRef(false);
@@ -45,7 +50,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const craftPending=useRef<string|null>(null);
  const craftTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const [,tickCraft]=useState(0);
- useEffect(()=>{if(!room||tab!=="crafting")return;const id=setInterval(()=>tickCraft(n=>n+1),500);return()=>clearInterval(id);},[room,tab]);
+ useEffect(()=>{if(!room||tab==="inventory")return;const id=setInterval(()=>tickCraft(n=>n+1),500);return()=>clearInterval(id);},[room,tab]);
  useEffect(()=>{
   if(!room)return;
   const off=room.onMessage("drakCraftResult",v=>{
@@ -103,7 +108,7 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
   knowledgeEpoch.current++;knowledgeLatest.current=-1;knowledgePending.current=false;setKnowledge(null);setKnowledgeBusy(false);setKnowledgeError("");
  },[knowledgeEndpoint,token]);
  useEffect(()=>{
-  if(tab!=="crafting")return;
+  if(tab==="inventory")return;
   let active=true;const epoch=knowledgeEpoch.current;
   setKnowledgeError("");setKnowledgeLoading(true);
   fetch(knowledgeEndpoint,{headers}).then(async r=>{if(!r.ok)throw Error("Unable to load saved recipe knowledge");return r.json();}).then(d=>{if(active&&epoch===knowledgeEpoch.current)acceptKnowledge(d);}).catch(e=>{if(active&&epoch===knowledgeEpoch.current)setKnowledgeError(e.message);}).finally(()=>{if(active&&epoch===knowledgeEpoch.current)setKnowledgeLoading(false);});
@@ -159,14 +164,17 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const selectedItem=drakItem(selected);
  const possible=selected?DRAK_EQUIPMENT_SLOTS.filter(s=>changeDrakGear(gear,gear.revision,{kind:"equip",slot:s,itemId:selected}).ok):[];
  const main=drakItem(gear.slots.main_hand);
- function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
+ function equipSlot(s:DrakEquipmentSlot){const id=gear.slots[s];return <button key={s} type="button" className={"di-slot "+(slot===s?"chosen":"")} onClick={()=>{setSlot(s);setSelected(null);setPotionSelected(false);}} aria-label={label(s)+": "+(drakItem(id)?.name??"empty")}><span>{label(s)}</span><ItemArt id={id}/><small>{drakItem(id)?.name??"Empty"}</small></button>;}
  const live=room?.state.players.get(room.sessionId);
- if(tab==="crafting")return <DrakCraftingView gear={gear} knowledge={knowledge} access={stationAccess()} actorReady={!!live&&!live.dead&&live.hp>0&&!live.drakRestKind&&!live.mounted&&!live.flying} busy={busy||craftBusy||knowledgeBusy||knowledgeLoading||!!knowledgeError||!!error||craftUncertain||craftRevision!==null&&gear.revision<craftRevision} notice={craftNotice} refreshBlocked={busy||craftBusy||knowledgeBusy||knowledgeLoading} error={knowledgeError||error} onCraft={craftRecipe} onLearn={id=>void learnRecipe(id)} onRefresh={()=>void refreshCraft()} onInventory={()=>setTab("inventory")} onClose={onClose}/>;
- return <main className="di-screen">
-  <header className="di-nav"><strong>TALES OF DRAK</strong><nav aria-label="Character menu"><button className="chosen">Character</button><button type="button" onClick={()=>setTab("crafting")}>Recipes</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav><button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
-  <p className="di-notice">Saved Drak equipment, wolf loot and gathered materials · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>
+ const craftingView=tab!=="inventory"?<DrakCraftingView embedded={unified} engrams={tab==="engrams"} gear={gear} knowledge={knowledge} access={stationAccess()} actorReady={!!live&&!live.dead&&live.hp>0&&!live.drakRestKind&&!live.mounted&&!live.flying} busy={busy||craftBusy||knowledgeBusy||knowledgeLoading||!!knowledgeError||!!error||craftUncertain||craftRevision!==null&&gear.revision<craftRevision} notice={craftNotice} refreshBlocked={busy||craftBusy||knowledgeBusy||knowledgeLoading} error={knowledgeError||error} onCraft={craftRecipe} onLearn={id=>void learnRecipe(id)} onRefresh={()=>void refreshCraft()} onInventory={()=>setTab("inventory")} onClose={onClose}/>:null;
+ if(!unified&&craftingView)return craftingView;
+ const potions=live?potionQuantity(live.inventory):0;
+ const usePotion=()=>{const p=room?.state.players.get(room.sessionId);if(!room||!p||p.dead||p.drakRestKind||p.hp>=p.maxHp)return;const index=Array.from(p.inventory).findIndex(v=>v.itemId==="hp_potion"&&v.qty>0);if(index>=0)room.send("useItem",{invIndex:index});};
+ return <main className={"di-screen"+(unified?" du-screen":"")} aria-label={unified?"Character and inventory":undefined}>
+  <header className="di-nav"><strong>{unified?character.name+" · Level "+profile.level:"TALES OF DRAK"}</strong>{!unified&&<nav aria-label="Character menu"><button className="chosen">Character</button><button type="button" onClick={()=>setTab("crafting")}>Recipes</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav>}<button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
+  {!unified&&<p className="di-notice">Saved Drak equipment, wolf loot and gathered materials · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>}
   <div className="di-layout">
-   <section className="di-panel di-sheet">
+   <div className="du-character" aria-label="Character"><section className="di-panel di-sheet">
     <h1>{character.name}</h1><p className="di-subtitle">{ap.race?drakRaceName(ap.race):"Human"} · {wizard?"Wizard":"Fighter"}</p><p>Level {profile.level} · {xpProgress.atCap?"Preview level cap":xp+" / "+xpProgress.next+" total XP"}</p><progress aria-label="Level experience" value={xpProgress.fraction} max={1} style={{width:"100%",accentColor:"#b59353"}}/>
     <div className="di-attributes">{ABILITIES.map(a=><div key={a}><small>{a.toUpperCase()}</small><strong>{profile.scores[a]}</strong><span>{signed(abilityModifier(profile.scores[a]))}</span></div>)}</div>
     <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>Max HP<strong>{hp}</strong></div><div>Proficiency<strong>{signed(proficiency)}</strong></div></div>
@@ -195,24 +203,28 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
    </section>
    <section className="di-panel di-center"><h2>Equipment</h2><div className="di-doll">
     <div className="di-slots">{left.map(equipSlot)}</div>
-    <div className="di-model"><Canvas camera={{position:[2.3,1.45,3.4],fov:36}} dpr={[1,1.25]}><color attach="background" args={["#191919"]}/><ambientLight intensity={0.9}/><directionalLight position={[4,5,3]} intensity={1.8}/><directionalLight position={[-3,2,-3]} intensity={0.7}/><SavedHeroModel bodyColor={ap.shirt} appearance={ap} drakGear={gear} isMoving={()=>false}/><OrbitControls target={[0,.9,0]} enablePan={false} minDistance={2} maxDistance={6}/></Canvas></div>
+    <div className="di-model"><Canvas camera={{position:[2.3,1.45,3.4],fov:36}} dpr={unified?1:[1,1.25]} frameloop={unified?"demand":"always"}><color attach="background" args={["#191919"]}/><ambientLight intensity={0.9}/><directionalLight position={[4,5,3]} intensity={1.8}/><directionalLight position={[-3,2,-3]} intensity={0.7}/><SavedHeroModel bodyColor={ap.shirt} appearance={ap} drakGear={gear} isMoving={()=>false}/><OrbitControls target={[0,.9,0]} enablePan={false} minDistance={2} maxDistance={6}/></Canvas></div>
     <div className="di-slots">{right.map(equipSlot)}</div>
    </div>
    <p className="di-muted">Drag to rotate · Supported modular models only; other equipment may not be visible.</p>
    <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>{wizard?"Spell attack":"Attack"}<strong>{wizardStats?signed(wizardStats.spellAttack):weapon?signed(weapon.attackBonus):"—"}</strong></div><div>{wizard?"Save DC":"Damage"}<strong>{wizardStats?wizardStats.spellDC:damage}</strong></div></div>
    {main?.kind==="weapon"&&main.properties.includes("versatile")&&<button disabled={busy} onClick={()=>command({kind:"grip",grip:gear.grip==="one"?"two":"one"})}>Grip: {gear.grip==="one"?"One hand":"Two hands"}</button>}
    {slot&&<div className="di-inspect"><strong>{label(slot)}</strong><p>{drakItem(gear.slots[slot])?.name??"Empty slot"}</p><button disabled={busy||!gear.slots[slot]} onClick={()=>command({kind:"unequip",slot})}>Unequip</button></div>}
-   </section>
+   </section></div>
    <section className="di-panel di-bag">
-    <div className="di-tabs"><button className="chosen" onClick={()=>setTab("inventory")}>Inventory</button><button onClick={()=>setTab("crafting")}>Crafting</button></div>
+    <div className="di-tabs" role="group" aria-label="Inventory tabs">{(["inventory","crafting","engrams"] as const).map(t=><button type="button" key={t} className={tab===t?"chosen":""} aria-pressed={tab===t} onClick={()=>setTab(t)}>{label(t)}</button>)}</div>
+    {craftingView??<>
     <div className="di-tools"><input placeholder="Search items…" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>setView(v=>v==="grid"?"list":"grid")}>{view==="grid"?"List":"Grid"}</button></div>
     <div className="di-filters">{["all","weapon","armor","shield","held","wearable","supply"].map(x=><button className={filter===x?"chosen":""} key={x} onClick={()=>setFilter(x)}>{label(x)}</button>)}</div>
-    <DrakBagItems items={items} selected={selected} view={view} onSelect={id=>{setSelected(id);setSlot(null);}}/>
-    {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}{room&&selected&&<DrakQuickbarAssign key={"assign-"+selected} id={character.id} gear={gear} itemId={selected}/>}{selectedItem.kind==="weapon"&&<button disabled={busy} onClick={()=>command({kind:"prefer_weapon",itemId:selected})}>{gear.preferredWeapon===selected?"Preferred weapon":"Set preferred combat weapon"}</button>}{room&&selected&&<DrakFoodControls key={"food-"+selected} room={room} gear={gear} itemId={selected}/>}{room&&selected&&<DrakBuildControls key={selected} room={room} gear={gear} itemId={selected} ownerId={character.id}/>}</div>}
+    <DrakBagItems items={items} selected={selected} view={view} accessible={unified} draggableItems={unified} onSelect={id=>{setSelected(id);setSlot(null);setPotionSelected(false);}}/>
+    {unified&&potions>0&&<button type="button" className={"du-potion "+(potionSelected?"chosen":"")} aria-pressed={potionSelected} data-item="hp_potion" draggable onDragStart={e=>e.dataTransfer.setData("application/x-drak-item","hp_potion")} onClick={()=>{setPotionSelected(true);setSelected(null);setSlot(null);}}><ItemArt id="hp_potion"/>Healing potion · {potions}</button>}
+    {unified&&potionSelected&&<div className="di-inspect"><strong>Healing potion</strong><p>Restores health using the existing supply inventory. Quantity {potions}</p><button type="button" disabled={!live||live.dead||!!live.drakRestKind||live.hp>=live.maxHp||!potions} onClick={usePotion}>Drink one</button></div>}
+    {selected&&selectedItem&&<div className="di-inspect"><strong>{selectedItem.name}</strong><p>{label(selectedItem.kind)} · Qty {gear.bag[selected]??0}</p>{selectedItem.kind==="weapon"&&<p>{selectedItem.dice.count}d{selectedItem.dice.sides} {selectedItem.damageType} · {selectedItem.properties.map(label).join(", ")}</p>}{selectedItem.kind==="armor"&&<p>Base AC {selectedItem.baseAC}</p>}{possible.length?possible.map(s=><button key={s} disabled={busy} onClick={()=>command({kind:"equip",slot:s,itemId:selected})}>Equip {label(s)}</button>):<p className="di-muted">{selectedItem.kind==="supply"?"Supply item.":"No compatible free grip/slot; inspect equipped items first."}</p>}{room&&!unified&&selected&&<DrakQuickbarAssign key={"assign-"+selected} id={character.id} gear={gear} itemId={selected}/>}{selectedItem.kind==="weapon"&&<button disabled={busy} onClick={()=>command({kind:"prefer_weapon",itemId:selected})}>{gear.preferredWeapon===selected?"Preferred weapon":"Set preferred combat weapon"}</button>}{room&&selected&&<DrakFoodControls key={"food-"+selected} room={room} gear={gear} itemId={selected}/>}{room&&selected&&<DrakBuildControls key={selected} room={room} gear={gear} itemId={selected} ownerId={character.id}/>}</div>}
     {room&&tab==="inventory"&&<DrakStoragePanel room={room} ownerId={character.id} gear={gear}/>}
-    <div className="di-queue"><h2>Crafting status</h2><p role="status">{craftNotice||"Single-batch crafting. Timed queues pending."}</p></div><footer>{gold!==undefined&&<strong>{gold.toLocaleString()} gold · </strong>}{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer>
+    {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Other supplies &amp; loot</button>}<div className="di-queue"><h2>Crafting status</h2><p role="status">{craftNotice||"Single-batch crafting. Timed queues pending."}</p></div><footer>{gold!==undefined&&<strong>{gold.toLocaleString()} gold · </strong>}{Object.keys(gear.bag).length} item types · Saved revision {gear.revision}</footer></>}
    </section>
   </div>
+  {unified&&<DrakQuickbarEditor id={character.id} gear={gear} potions={potions} selected={potionSelected?"hp_potion":selected} onDeselect={()=>{setSelected(null);setPotionSelected(false);}}/>}
   {error&&<p className="di-error" role="alert">{error}</p>}{busy&&<p className="di-notice" role="status">Loading or saving equipment…</p>}
  </main>;
 }

@@ -40,5 +40,7 @@
  #game-canvas .drak-combat-ability:disabled{opacity:.85!important;color:#f1dfb9!important}
  #game-canvas .drak-explore-action .drak-gothic-action{inset:0;padding:0}
  #game-canvas .drak-explore-action .drak-gothic-action>.drak-action-art{position:static;transform:none;max-width:none;white-space:normal;background-color:transparent}
+ #game-canvas .drak-build-arc .drak-gothic-action.drak-build-confirm:not(:disabled){background:transparent url("../assets/drak-gothic/button-green-normal.svg") center/100% 100% no-repeat!important}
+ #game-canvas .drak-build-arc .drak-gothic-action.drak-build-confirm:active:not(:disabled){background-image:url("../assets/drak-gothic/button-green-pressed.svg")!important}
  #game-canvas .drak-mode-dialog button:disabled{opacity:.78}
 }
