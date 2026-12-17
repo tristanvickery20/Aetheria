@@ -7,6 +7,7 @@ import { useT } from "../locales/useT";
 import { AutoPotionPoller, useAutoPotionDialog, loadAutoPotion } from "./AutoPotion";
 import { useMobileModeLayout, useTouchInput } from "./MobileModePicker";
 import { useCombatPress } from "./useCombatPress";
+import {GothicActionButton} from "./GothicActionButton";
 
 /** Virtual joystick + radial action buttons. Works for touch AND mouse. */
 export function TouchControls({ room }: { room: Room<WorldState> }) {
@@ -241,7 +242,7 @@ function VirtualJoystick() {
 }
 
 /** Bottom-right action buttons. Big = Attack. Small fan = pickup/potion/skills. */
-function ActionButtons({ room }: { room: Room<WorldState> }) {
+export function ActionButtons({ room,contextual=false,blocked=false,active=true }: { room: Room<WorldState>;contextual?:boolean;blocked?:boolean;active?:boolean }) {
   const t=useT();
   const targetId=useStore(s=>s.targetMonsterId);
   const mobile=useMobileModeLayout();
@@ -254,11 +255,11 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
   const me=room.state.players.get(room.sessionId);
   const target=targetId?room.state.monsters.get(targetId):undefined;
   const attackRemaining=Math.max(0,attackReadyAt-Date.now());
-  const node=mobile&&me?.drakRulesLevel&&target?drakResourceNode(room.state.mapId,target.id):null;
+  const node=mobile&&!contextual&&me?.drakRulesLevel&&target?drakResourceNode(room.state.mapId,target.id):null;
   const gather=node&&target&&me?gatherAvailability(node,target,me,gear,inventoryOpen):null;
-  const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead||!!gather&&!gather.available);
+  const attackUnavailable=mobile&&(!me||me.dead||inventoryOpen||!target||target.dead||!!gather&&!gather.available||contextual&&(blocked||!!me.drakRestKind||attackRemaining>0));
   function sendAttack(){
-    if(mobile&&document.querySelector(".drak-tame-arc"))return;
+    if(mobile&&(document.querySelector(".drak-tame-arc")||contextual&&(blocked||useStore.getState().inventoryOpen||useStore.getState().activeModal||useStore.getState().activeNpcId||room.state.players.get(room.sessionId)?.dead||room.state.players.get(room.sessionId)?.drakRestKind)))return;
     if(!room.state.players.get(room.sessionId))return;
     const tid=useStore.getState().targetMonsterId;
     if(mobile&&gather){
@@ -268,6 +269,9 @@ function ActionButtons({ room }: { room: Room<WorldState> }) {
     }
     if(tid&&!room.state.monsters.get(tid)?.dead&&room.state.monsters.has(tid))room.send("attack",{targetId:tid});
   }
+  // Drak mobile primary is rendered by its confirmed mode; desktop and legacy actors retain their original path.
+  if(!active||mobile&&me?.drakRulesLevel&&!contextual)return null;
+  if(contextual)return <div className="drak-attack absolute select-none touch-none" data-no-screen-joy data-tutorial-target="attack"><GothicActionButton primary label="Attack" icon="attack" className="drak-primary" disabled={attackUnavailable} reason={attackUnavailable?"Attack unavailable or recovering":"Attack selected target"} countdown={attackRemaining} onAction={sendAttack}/></div>;
   return <>
     {!mobile&&<UtilityActions room={room}/>}
     <div className="drak-attack absolute select-none touch-none action-btn-attack" data-no-screen-joy data-tutorial-target="attack">
@@ -296,11 +300,17 @@ function nearbyNpc(room:Room<WorldState>,me:Player){
 }
 /** Rendered only from the confirmed Exploration projection. No menu or new mode. */
 export function MobileExplorationActions({room,blocked}:{room:Room<WorldState>;blocked:boolean}){
- const npcOpen=useStore(s=>!!s.activeNpcId);
+ const npcOpen=useStore(s=>!!s.activeNpcId||!!s.activeModal);
+ const targetId=useStore(s=>s.targetMonsterId);
+ const inventoryOpen=useStore(s=>s.inventoryOpen);
+ const gear=useStore(s=>s.characters?.find(c=>c.id===s.characterId)?.drakGear);
  const me=room.state.players.get(room.sessionId);
  const drop=me?nearestOwnedDrop(room.state.drops.values(),me.pos,room.sessionId):undefined;
  const npc=me&&!drop?nearbyNpc(room,me):undefined;
  const qty=me?potionQuantity(me.inventory):0;
+ const target=targetId?room.state.monsters.get(targetId):undefined;
+ const node=target?drakResourceNode(room.state.mapId,target.id):null;
+ const gather=node&&target&&me?gatherAvailability(node,target,me,gear,inventoryOpen):null;
  const unavailable=blocked||npcOpen||!me||me.dead||!!me.drakRestKind;
  const interact=()=>{
   const current=room.state.players.get(room.sessionId),s=useStore.getState();
@@ -313,10 +323,11 @@ export function MobileExplorationActions({room,blocked}:{room:Room<WorldState>;b
   if(unavailable||!current||current.dead||current.drakRestKind||s.inventoryOpen||s.activeNpcId||current.hp>=current.maxHp||!potionQuantity(current.inventory))return;
   sendWorldUtility(room,"potion");
  };
- return <div className="drak-exploration-arc" role="group" aria-label="Exploration actions" data-no-screen-joy>
-  <div className="drak-explore-action"><ActionBtn label={drop?"✋":npc?"💬":"✋"} name={drop?"Pickup":npc?"Talk":"Interact"} hint={drop?"Pick up nearby loot":npc?"Talk to "+npc.name:"No nearby loot or person"} size="sm" mobilePress disabled={unavailable||(!drop&&!npc)} onClick={interact}/></div>
-  <div className="drak-explore-action"><ActionBtn label="🧪" name={"Potion · "+qty} hint={qty===0?"No healing potions":me&&me.hp>=me.maxHp?"Health full":"Drink healing potion"} size="sm" mobilePress disabled={unavailable||qty===0||!me||me.hp>=me.maxHp} onClick={potion}/></div>
- </div>;
+ const gatherPress=()=>{const s=useStore.getState(),live=targetId?room.state.monsters.get(targetId):undefined,p=room.state.players.get(room.sessionId),n=live?drakResourceNode(room.state.mapId,live.id):null;if(unavailable||s.inventoryOpen||s.activeModal||s.activeNpcId||s.targetMonsterId!==targetId||!n||!live||!p||!gatherAvailability(n,live,p,s.characters?.find(c=>c.id===s.characterId)?.drakGear,s.inventoryOpen).available)return;room.send("attack",{targetId});};
+ return <><div className="drak-attack absolute select-none touch-none" data-no-screen-joy data-tutorial-target="attack"><GothicActionButton primary label={gather?"Gather":"Interact"} icon={gather?"gather":"interact"} className="drak-primary" disabled={unavailable||(gather?!gather.available:!drop&&!npc)} reason={gather?.reason??(drop?"Pick up loot":npc?"Talk to "+npc.name:"Select a resource or approach a person")} onAction={gather?gatherPress:interact}/></div><div className="drak-exploration-arc" role="group" aria-label="Exploration actions" data-no-screen-joy>
+  <div className="drak-explore-action"><GothicActionButton className="drak-touch-button" label={drop?"Pickup":npc?"Talk":"Nearby interaction"} caption={drop?"Pickup":npc?"Talk":"Interact"} icon="interact" reason={drop?"Pick up nearby loot":npc?"Talk to "+npc.name:"No nearby loot or person"} disabled={unavailable||(!drop&&!npc)} onAction={interact}/></div>
+  <div className="drak-explore-action"><GothicActionButton className="drak-touch-button" label={"Potion · "+qty} caption={"Potion "+qty} icon="use" reason={qty===0?"No healing potions":me&&me.hp>=me.maxHp?"Health full":"Drink healing potion"} disabled={unavailable||qty===0||!me||me.hp>=me.maxHp} onAction={potion}/></div>
+ </div></>;
 }
 
 /** Same utility actions and eligibility in desktop Tools or existing mobile Menu. */

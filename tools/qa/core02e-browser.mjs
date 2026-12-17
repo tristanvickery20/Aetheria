@@ -6,6 +6,7 @@ import {seedExploration,exerciseExploration,explorationGeometry} from './core02d
 import {seedConstruction,exerciseConstruction} from './core02e-construction.mjs';
 import {seedTaming,exerciseTaming} from './core02f-taming.mjs';
 import {seedCrafting,exerciseCrafting} from './core02h-crafting.mjs';
+import {seedContextual,exerciseContextual} from './core02jc-actions.mjs';
 const {chromium,webkit}=createRequire(process.env.QA_BROWSER_PACKAGE)('playwright');
 const base='http://127.0.0.1:2567',ui='http://127.0.0.1:5173';
 const diagnostic=process.env.QA_DIAGNOSTIC==='1';
@@ -103,14 +104,17 @@ async function run(engine,name,w,h,touch,notch){
  const constructionCase=name.startsWith('construction-');
  const tamingCase=name.startsWith('taming-')?name.split('-')[1]:null;
  const craftingCase=name.startsWith('crafting-');
+ const contextualCase=name.startsWith('contextual-');
  if(explorationCase)await seedExploration(a,explorationCase);
  if(constructionCase||(touch&&(name.startsWith('hud-viewport-')||name.startsWith('hud-visual-3d-'))))await seedConstruction(a);
  if(tamingCase)await seedTaming(a,tamingCase);
  if(craftingCase)await seedCrafting(a);
+ if(contextualCase&&touch)await seedContextual(a,name);
  check(a.character.job===actorClass,name+' real character class '+actorClass);
- await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')});
+ await page.goto(ui,{waitUntil:'domcontentloaded'});await page.evaluate(async ({a,visual3d})=>{const {useStore}=await import('/src/store.ts');if(a.qaSlots)localStorage.setItem('drak.quickbar.v1.'+a.character.id,JSON.stringify(a.qaSlots));useStore.getState().setAuth(a.token,a.username,[a.character]);if(visual3d){useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');}useStore.setState({characterId:a.character.id,viewMode:visual3d?'3d':'2d'});window.qaStore=useStore;window.qaCamera=0;window.addEventListener('drak-camera-drag',()=>window.qaCamera++);},{a,visual3d:name.startsWith('hud-visual-3d-')||name.startsWith('contextual-visual-')});
  await page.locator('.drak-actions .drak-slot-row').first().waitFor({timeout:60000});
  await page.waitForTimeout(800);
+ if(contextualCase){await exerciseContextual(page,a,name,check,w,h,notch,touch);check(errors.length===0,name+' no uncaught exceptions',{errors});return;}
  if(name.startsWith('hud-visual-3d-')){
   await page.addStyleTag({content:'#game-canvas{--mh-left:'+Math.max(10,notch[0])+'px;--mh-right:'+Math.max(10,notch[1])+'px;--mh-top:8px;--mh-bottom:'+(10+notch[2])+'px}'});
   await page.locator('canvas[data-engine]').waitFor({timeout:60000});await page.waitForTimeout(3000);
@@ -363,7 +367,8 @@ async function run(engine,name,w,h,touch,notch){
 const layouts=[[568,320,0,0,0],[667,375,0,0,0],[844,390,47,47,21],[932,430,59,59,21],[844,390,47,0,21],[844,390,0,47,21]];
 const suite=process.env.QA_SUITE;
 console.log(JSON.stringify({actorClass,suite}));
-if(suite.startsWith('hud-visual-3d-'))await run(chromium,suite,844,390,true,[47,47,21]);
+if(suite.startsWith('contextual-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,390,true,[47,47,21]);}
+else if(suite.startsWith('hud-visual-3d-'))await run(chromium,suite,844,390,true,[47,47,21]);
 else if(suite.startsWith('hud-viewport-')){if(suite.endsWith('desktop'))await run(chromium,suite,1440,900,false,[0,0,0]);else await run(suite.endsWith('webkit')?webkit:chromium,suite,844,260,true,[47,47,21]);}
 else if(suite.startsWith('crafting-')){const engine=suite.includes('webkit')?webkit:chromium;if(suite==='crafting-desktop')await run(engine,suite,1440,900,false,[0,0,0]);else{const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h,w,h,true,[l,r,b]);}}
 else if(suite.startsWith('taming-')){const engine=suite.endsWith('webkit')?webkit:chromium;const [w,h,l,r,b]=engine===webkit?layouts[2]:layouts[0];await run(engine,suite+'-'+w+'x'+h+'-'+l+'-'+r,w,h,true,[l,r,b]);}

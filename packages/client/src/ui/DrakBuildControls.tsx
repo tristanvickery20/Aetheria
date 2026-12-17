@@ -1,13 +1,13 @@
 import {useEffect,useRef,useState} from "react";
 import {useStore} from "../store";
-import {useCombatPress} from "./useCombatPress";
+import {GothicActionButton,type GothicActionIcon} from "./GothicActionButton";
 import {buildPlacementReason,buildReceiptReady} from "./drakMobileConstruction";
 import type {Room} from "colyseus.js";
 import {createBuildPreviewPublisher,setBuildAiming,getBuildAimDirection} from "../scene/drakBuildPreview";
 import {DRAK_BUILD_KITS,DRAK_BUILD_GRID,drakAimPlacement,drakBuildWorldContext,planDrakBuildKit,readBuildProjection,drakBuildTransform,drakBuildObstacles,type BuildPiece,type BuildKind,type BuildEdge,type GearStateV1,type DrakItemId,type WorldState} from "@game/shared";
 function BuildButton({label,icon,disabled,action,pressed,primary=false}:{label:string;icon:string;disabled?:boolean;action:()=>void;pressed?:boolean;primary?:boolean}){
- const press=useCombatPress(true,!!disabled,action);
- return <button type="button" {...press} className={"drak-build-button"+(primary?" drak-build-confirm":"")} aria-label={label} aria-pressed={pressed} title={label} disabled={disabled}><span aria-hidden="true">{icon}</span><small>{label}</small></button>;
+ const art:GothicActionIcon=primary?"place":label==="Rotate"?"rotate":label.includes("snap")?"snap":label==="Cancel"?"cancel":"near-far";
+ return <GothicActionButton primary={primary} label={label} icon={art} disabled={disabled} pressed={pressed} onAction={action} className={"drak-build-button"+(primary?" drak-build-confirm":"")}/>;
 }
 export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact=false,blocked=false,onCancel}:{room:Room<WorldState>;gear:GearStateV1;itemId:DrakItemId;ownerId:string;aiming?:boolean;compact?:boolean;blocked?:boolean;onCancel?:()=>void}){
  const kind=(Object.keys(DRAK_BUILD_KITS) as BuildKind[]).find(k=>DRAK_BUILD_KITS[k]===itemId);
@@ -72,7 +72,7 @@ export function DrakBuildControls({room,gear,itemId,ownerId,aiming=false,compact
  if(compact){
   const qty=gear.bag[itemId]??0,rotate=kind==="wall"||kind==="doorway";
   const valid=available&&!unavailable&&!waiting&&plan.ok;
-  const feedback=waiting?"Waiting for saved placement":unavailable?"Building unavailable":!available?"Field only":qty===0?"No kits left":!plan.ok?buildPlacementReason(plan.reason):"Ready to place";
+  const feedback=waiting?"Waiting for saved placement":unavailable?(me?.drakInCombat?"Combat · placement paused":"Building unavailable"):!available?"Field only":qty===0?"No kits left":!plan.ok?buildPlacementReason(plan.reason):"Ready to place";
   const disabled=!!waiting||!!unavailable||!available||qty===0;
   return <div className="drak-build-arc" role="group" aria-label="Construction placement" data-no-screen-joy>
    <BuildButton label="Rotate" icon="↻" disabled={disabled||!rotate} action={()=>setRotation(r=>(r+1)%4)}/>
