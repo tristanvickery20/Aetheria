@@ -134,7 +134,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
   // Y-physics: jump velocity + altitude. Y is purely client-side visual.
   const jumpVy = useRef(0);
   const jumpY = useRef(0);
-  const lastGroundY = useRef(0);
+  const lastGroundY = useRef<number|null>(null);
   const flyAlt = useRef(5);   // current fly altitude when flying
   const lastAutoPickupAt = useRef(0);
   const [marker, setMarker] = useState<{ x: number; z: number; t: number; cancelled?: boolean } | null>(null);
@@ -434,6 +434,11 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       }
     }
 
+    // Sample the same smoothed X/Z used to draw the feet. Crossing the
+    // authoritative cell early must not create a double-height jump offset.
+    const visual=selfRef.current?.position;
+    if(visual){visual.x+=(me.pos.x-visual.x)*alpha;visual.z+=(me.pos.z-visual.z)*alpha;}
+    const groundY=buildingSurfaceHeight(room,visual?.x??me.pos.x,visual?.z??me.pos.z);
     // ── Y-physics (client-side only, server is XZ-authoritative).
     //    Falling: if player Y > terrain Y at current position, gravity pulls
     //    jumpY back toward 0 (i.e., the player falls onto the ground below).
@@ -453,13 +458,12 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
     } else {
       // Step-down: if we walked off a ledge (terrain dropped), feel gravity.
       // Compare last frame's terrainY vs now; if dropped, give us a gentle fall.
-      const groundY = buildingSurfaceHeight(room,me.pos.x,me.pos.z);
-      if (lastGroundY.current > groundY + 0.9) {
+      if (lastGroundY.current!==null && lastGroundY.current > groundY + 0.9) {
         jumpY.current = lastGroundY.current - groundY;
         jumpVy.current = 0;
       }
-      lastGroundY.current = groundY;
     }
+    lastGroundY.current=groundY;
     // Fly altitude: smoothly settle when flying, reset when grounded
     if (!me.flying) {
       flyAlt.current = 5; // default for next takeoff
@@ -470,8 +474,7 @@ function SceneImpl({ room, onReady }: { room: Room<WorldState>; onReady?: () => 
       // Interpolate X/Z first and sample that exact point of the rendered mesh.
       // Interpolating Y independently cuts through uphill triangles.
       const pos=selfRef.current.position;
-      pos.x+=(me.pos.x-pos.x)*alpha;pos.z+=(me.pos.z-pos.z)*alpha;
-      pos.y=me.flying?flyAlt.current:buildingSurfaceHeight(room,pos.x,pos.z)+jumpY.current;
+      pos.y=me.flying?flyAlt.current:groundY+jumpY.current;
       // rotation: shortest-path lerp
       const cur = selfRef.current.rotation.y;
       let delta = me.rotY - cur;
@@ -2430,9 +2433,10 @@ const MonsterView = React.memo(function MonsterView({ m, room,selected, onClick,
 }, (a, b) => a.m === b.m && a.selected === b.selected);
 
 function DropView({ g,room, onClick, onHoverIn, onHoverOut }: { g: GroundItem;room:Room<WorldState>; onClick: () => void; onHoverIn: () => void; onHoverOut: () => void }) {
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
+  const ref = useRef<THREE.Mesh>(null),base=useRef<THREE.Group>(null),surfaceAcc=useRef(0);
+  useFrame(({ clock },dt) => {
     if (!ref.current) return;
+    surfaceAcc.current+=dt;if(base.current&&surfaceAcc.current>=.25){surfaceAcc.current=0;base.current.position.set(g.pos.x,buildingSurfaceHeight(room,g.pos.x,g.pos.z),g.pos.z);}
     ref.current.position.y = 0.4 + Math.sin(clock.getElapsedTime() * 3) * 0.1;
     ref.current.rotation.y = clock.getElapsedTime();
   });
@@ -2441,7 +2445,7 @@ function DropView({ g,room, onClick, onHoverIn, onHoverOut }: { g: GroundItem;ro
   const color = def?.color ?? "#fbbf24";
   const baseY = buildingSurfaceHeight(room,g.pos.x,g.pos.z);
   return (
-    <group position={[g.pos.x, baseY, g.pos.z]}>
+    <group ref={base} position={[g.pos.x, baseY, g.pos.z]}>
       {/* larger invisible click target so tiny drops are easy to grab */}
       <mesh
         position={[0, 0.5, 0]}

@@ -6,8 +6,8 @@ import {GothicActionButton,type GothicActionIcon} from "./GothicActionButton";
 import {tameInteraction,tameFailure,canOpenTamingPanel,nearbyTameTarget,type TameAction} from "./drakMobileTaming";
 import {DrakTamingPanel} from "./DrakTamingPanel";
 
-function TameButton({label,icon,primary=false,disabled=false,activate}:{label:string;icon:string;primary?:boolean;disabled?:boolean;activate:()=>void}){
- const art:GothicActionIcon=label==="Subdue"?"subdue":label==="Feed"?"feed":label==="Inspect"||label==="Target nearby"?"inspect":"cancel";
+function TameButton({label,icon,berry=false,primary=false,disabled=false,activate}:{label:string;icon:string;berry?:boolean;primary?:boolean;disabled?:boolean;activate:()=>void}){
+ const art:GothicActionIcon=label==="Subdue"?"subdue":label==="Feed"?(berry?"feed-berry":"feed"):label==="Inspect"||label==="Target nearby"?"inspect":"cancel";
  return <GothicActionButton primary={primary} label={label} caption={label==="Target nearby"?"Target":label==="Cancel target"?"Cancel":label} icon={art} disabled={disabled} onAction={activate} className={"drak-tame-button"+(primary?" drak-tame-primary":"")}/>;
 }
 type Pending={id:string;action:TameAction;name:string;sentAt:number};
@@ -68,7 +68,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
   const s=useStore.getState(),liveGear=s.characters?.find(c=>c.id===s.characterId)?.drakGear,me=room.state.players.get(room.sessionId),targetId=s.targetMonsterId;
   if(!active||blocked||s.inventoryOpen||s.activeModal||s.activeNpcId||pending.current||!liveGear||!targetId||targetId!==state.targetId||document.querySelector(".drak-mode-dialog:modal"))return;
   const fresh=tameInteraction(me,room.state.monsters.get(targetId),liveGear,room.state.mapId,false,revision!==null&&liveGear.revision<revision,!!digest&&digest.id===targetId&&digest.until>Date.now(),recover>Date.now());
-  if(!fresh.available||fresh.action!==state.action||fromPanel&&(targetId!==panelId||fresh.action!=="feed"))return;
+  if(!fresh.available||fresh.action!==state.action||fromPanel&&(targetId!==panelId||fresh.action!=="feed")){setNotice({id:targetId,text:fresh.reason||"Target changed · inspect again",until:Date.now()+3500});return;}
   pending.current={id:targetId,action:fresh.action,name:fresh.name,sentAt:Date.now()};setWaiting(true);setNotice(null);
   if(fresh.action==="subdue")room.send("drakSubdue",{monsterId:targetId});
   else room.send("feedAnimal",{monsterId:targetId,gearRevision:liveGear.revision});
@@ -81,7 +81,7 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  return <><div className="drak-tame-arc" role="group" aria-label="Taming actions" data-no-screen-joy>
   <TameButton label={id?"Cancel target":"Target nearby"} icon={id?"×":"⌕"} disabled={blocked||modal||(!id&&!nearby)} activate={id?cancel:selectNearby}/>
   <TameButton label="Inspect" icon="⌕" disabled={!canOpen} activate={()=>{if(canOpen&&id){setPanelKind(state.name==="Chicken"?"Chicken":"Wolf");setPanelId(id);}}}/>
-  <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={!state.available} activate={()=>activate()}/>
+  <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":"Feed"} icon={state.action==="subdue"?"✊":"+"} berry={state.name==="Chicken"} primary disabled={!state.available} activate={()=>activate()}/>
   <div className="drak-tame-status" role="status" data-creature={state.name} data-targeted={!!state.targetId} data-notice={!!currentNotice} data-unconscious={state.unconscious} data-progress={state.progress} data-food={state.quantity} data-in-range={state.inRange} data-distance={state.distance??""}>
    {state.targetId&&<><span className="drak-tame-food">{state.foodLabel}: {state.quantity} · 1/feed</span><span className="drak-tame-distance" data-in-range={state.inRange}>{state.distance?.toFixed(2)??"—"} / {DRAK_TAME_REACH}m{state.inRange&&state.action==="feed"&&state.name==="Chicken"&&(state.distance??0)>2?" · approach closer":""}</span></>}
    <span className="drak-tame-reason">{status}</span>{currentNotice&&<strong data-owned={!!currentNotice.owned}>{currentNotice.text}</strong>}

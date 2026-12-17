@@ -19,6 +19,7 @@ export class CombatService {
       wizardContext?:(p:Player)=>{profile:WizardProfileV1;gear:GearStateV1}|null;
       tamingSettled?:(m:Monster)=>boolean;
       tamingLocked?:(m:Monster)=>boolean;
+      resolveChickenMove?:(m:Monster,x:number,z:number)=>void;
       /** Room clock so respawn timeouts pause correctly with simulationInterval. */
       clock?: { setTimeout: (cb: () => void, ms: number) => any };
     }
@@ -112,8 +113,10 @@ export class CombatService {
           const dx = m.pos.x - threat.pos.x;
           const dz = m.pos.z - threat.pos.z;
           const d = Math.hypot(dx, dz) || 1;
+          const x=m.pos.x,z=m.pos.z;
           m.pos.x += (dx / d) * speed * 1.4 * dt;
           m.pos.z += (dz / d) * speed * 1.4 * dt;
+          if(m.kind==="chicken")this.callbacks.resolveChickenMove?.(m,x,z);
         } else {
           // A feeding creature settles while digesting; damage/flee remains live.
           if(this.callbacks.tamingSettled?.(m)){this.chickenWander.delete(m);continue;}
@@ -127,8 +130,11 @@ export class CombatService {
             }
             if(target){
               const next=stepDrakChickenWander(m.pos,target,dt,speed);
+              const x=m.pos.x,z=m.pos.z;
               m.pos.x=next.x;m.pos.z=next.z;
-              if(next.done){this.chickenWander.delete(m);this.lastAttack.set(key,now+3000+Math.random()*5000);}
+              this.callbacks.resolveChickenMove?.(m,x,z);
+              const blocked=Math.hypot(m.pos.x-x,m.pos.z-z)<Math.hypot(next.x-x,next.z-z)*.1;
+              if(next.done||blocked){this.chickenWander.delete(m);this.lastAttack.set(key,now+3000+Math.random()*5000);}
             }
             continue;
           }

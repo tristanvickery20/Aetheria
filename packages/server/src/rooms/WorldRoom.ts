@@ -702,6 +702,7 @@ export class WorldRoom extends Room<WorldState> {
         sendCombatFeedback:(sid,data)=>this.clients.find(c=>c.sessionId===sid)?.send("drakCombatFeedback",data),
         engaged:(p,m)=>this.recordEngagement(p,m),
         tamingLocked:m=>this.drakTaming.isLocked(m),
+        resolveChickenMove:(m,x,z)=>this.collisionSvc.resolve(m,x,z),
         durableCreature:m=>this.drakTaming.hasDurableState(m),
         beforeCreatureDamage:(m,hp,apply,reject)=>this.drakTaming.persistDamage(m,hp,m.maxHp,()=>{this.projectWolf(m);apply();},reject),
         respawnCreature:(m,home)=>{
