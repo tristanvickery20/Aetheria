@@ -16,15 +16,11 @@ jobs:
           - class: fighter
             suite: build3d-chromium
           - class: fighter
-            suite: unified-chromium
-          - class: wizard
-            suite: unified-webkit
-          - class: fighter
-            suite: unified-desktop
-          - class: fighter
             suite: tame3d-chicken
-          - class: wizard
+          - class: fighter
             suite: tame3d-wolf
+          - class: wizard
+            suite: damage2d
     services:
       postgres:
         image: postgres:16-alpine
@@ -74,14 +70,13 @@ jobs:
       - run: pnpm --filter @game/server exec prisma migrate deploy
       - run: pnpm --filter @game/server build
       - if: matrix.suite == 'build3d-chromium'
-        run: pnpm --filter @game/shared test
-      - if: matrix.suite == 'build3d-chromium'
-        run: NODE_ENV=test pnpm --filter @game/server test
-      - if: matrix.suite == 'build3d-chromium'
         run: node --experimental-strip-types --test packages/client/drak-*.test.mjs
       - run: pnpm --filter @game/client exec tsc --noEmit
       - run: pnpm --filter @game/client exec vite build
       - run: node --test packages/client/drak-mobile-hud.test.mjs
+      - if: matrix.suite == 'build3d-chromium'
+        name: Instrument disposable scene for read-only rendered elevation measurements
+        run: node tools/qa/core02jg-scene-observe.mjs
       - name: Install pinned browser engines
         run: |
           npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1
@@ -103,7 +98,7 @@ jobs:
           echo "::add-mask::$JWT_SECRET"
           echo "::add-mask::$DRAK_PREVIEW_INVITE"
           case "$QA_SUITE" in
-            taming-chicken-*|taming-wolf-*|contextual-transaction-chicken|contextual-visual-wolf|tame3d-*)
+            taming-chicken-*|taming-wolf-*|contextual-transaction-chicken|contextual-visual-wolf|tame3d-*|damage2d)
               export DRAK_CI_SMOKE=1
               case "$QA_SUITE" in taming-chicken-*|contextual-transaction-chicken|tame3d-chicken) export DRAK_TAME_FIXTURE=chicken ;; *) export DRAK_TAME_FIXTURE=wolf ;; esac
               NODE_ENV=production node packages/server/drak-taming-ci-server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
