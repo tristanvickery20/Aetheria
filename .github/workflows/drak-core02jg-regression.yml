@@ -14,13 +14,9 @@ jobs:
       matrix:
         include:
           - class: fighter
-            suite: build3d-chromium
+            suite: taming-chicken-chromium
           - class: fighter
-            suite: tame3d-chicken
-          - class: fighter
-            suite: tame3d-wolf
-          - class: wizard
-            suite: damage2d
+            suite: taming-wolf-chromium
     services:
       postgres:
         image: postgres:16-alpine

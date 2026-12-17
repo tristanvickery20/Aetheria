@@ -11,7 +11,7 @@ export async function seedTaming(a,kind){
   const gear=JSON.parse(row.drakGearJson);
   gear.bag.berry=5;if(process.env.QA_SUITE?.includes('empty'))delete gear.bag.wolf_meat;else gear.bag.wolf_meat=5;
   // Only the final 3D chicken fixture also uses the proven durable fighter setup: unrelated dynamic hostiles killed the prior level-one actor.
-  const fighterWolf=a.character.job==='fighter'&&(kind==='wolf'||process.env.QA_SUITE==='tame3d-chicken');
+  const fighterWolf=a.character.job==='fighter'&&(kind==='wolf'||process.env.QA_SUITE==='tame3d-chicken'||process.env.QA_SUITE==='taming-chicken-chromium');
   if(fighterWolf){gear.grip='one';gear.preferredWeapon='warhammer';gear.slots={...gear.slots,main_hand:'warhammer',off_hand:'shield',chest:'plate'};}
   await db.character.update({where:{id:row.id},data:{posX:1,posZ:0,hp:row.maxHp,drakGearJson:JSON.stringify(gear),...(fighterWolf?{exp:2700}:{})}});
   a.character.drakGear=gear;a.qaSlots=[gear.slots.main_hand,'berry','wolf_meat',...Array(9).fill(null)];
