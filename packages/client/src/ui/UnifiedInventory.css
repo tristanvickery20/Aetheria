@@ -92,3 +92,37 @@
  .du-screen .di-bag>.di-tabs{position:static}
  .du-screen .du-assign-help span{display:none}
 }
+
+/* 02J-G: native WebKit paints light selects unless appearance is explicit.
+   Native option selection remains intact; only closed control appearance changes. */
+.du-screen select,.dc-screen select{color-scheme:dark;-webkit-appearance:none;appearance:none;color:#f3e5ca!important;background:#1b1713 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 6 5-6' fill='none' stroke='%23d7bf92' stroke-width='1.5'/%3E%3C/svg%3E") right 6px center/10px 7px no-repeat!important;padding-right:20px!important;border:1px solid #8d7657!important;border-radius:3px;-webkit-text-fill-color:#f3e5ca}
+.du-screen select option,.dc-screen select option{background:#1b1713;color:#f3e5ca}
+.du-screen select:disabled,.du-screen button:disabled{color:#c9bca7!important;opacity:.83!important}
+.du-screen .di-nav>.di-tabs{margin:0;flex:1;max-width:55%;min-width:0;padding:0;position:static}
+.du-screen .di-nav>.di-tabs button{min-width:44px;min-height:44px;padding:4px;font-size:11px}
+.du-screen .di-nav strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.du-screen .du-compact-tools{display:none}
+.du-screen .du-equipment-inspect{scroll-margin-top:4px}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px) and (max-height:300px){
+ #game-canvas .du-world .du-screen{height:100%;padding:3px;gap:2px}
+ .du-screen .di-nav{padding:0;min-height:44px}
+ .du-screen .di-nav strong{flex:1;font-size:10px;letter-spacing:0}
+ .du-screen .di-nav>.di-tabs{max-width:64%;flex:0 1 auto;gap:2px}
+ .du-screen .di-nav>.di-tabs button{padding:2px 5px;font-size:10px}
+ .du-screen .du-compact-tools{display:block;padding:2px;font-size:10px}
+ .du-screen[data-tools-open=false] .di-bag>.di-tools,.du-screen[data-tools-open=false] .du-crafting>.dc-filters,.du-screen[data-tools-open=false] .du-crafting>.dc-summary{display:none}
+ .du-screen .di-center h2{display:none}
+ .du-screen .du-essential{margin:0;font-size:9px;gap:2px 4px}
+ .du-screen .di-center{gap:2px}
+ .du-screen .di-model{height:96px;min-height:96px}
+ .du-screen .di-items.grid{grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:3px}
+ .du-screen .di-items.grid button,.du-screen .di-placeholder{aspect-ratio:auto;height:48px}
+ .du-screen .di-items.grid .di-art{width:25px;height:25px}
+ .du-screen .di-bag>.du-selection{scroll-margin-top:2px}
+ .du-screen .du-folders button{min-height:52px}
+ .du-screen .du-quickbar{padding-top:2px}
+}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:780px) and (max-height:300px){
+ .du-screen .di-doll{grid-template-columns:90px minmax(0,1fr) 90px;gap:2px}
+ .du-screen .di-slots{display:grid;grid-template-columns:repeat(2,minmax(44px,1fr));gap:2px}
+}

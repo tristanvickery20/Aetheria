@@ -172,7 +172,45 @@ export async function exerciseBuild3D(page,a,createActor,name,check,w,h,notch,co
  await control('Cancel').tap({timeout:30000});await group.waitFor({state:'hidden'});
  check(placed.length===7&&placed[2].y===placed[3].y&&placed[5].supportId===placed[4].id&&placed[6].supportId===placed[0].id,name+' structural support IDs and alignment');
  // Turn to the finished structure using camera drag (no preview coordinates).
- await screenshot('04-completed-3d-structure');await cdp.detach();
+ await screenshot('04-completed-3d-structure');
+ // Door protocol, walking and rendered Y use the real replicated room and normal native joystick.
+ await page.evaluate(async()=>{window.qaHeading=(await import('/src/scene/drakHeading.ts')).drakHeading;window.qaDoorReceipts=[];window.qaStore.getState().room.onMessage('drakDoorResult',v=>window.qaDoorReceipts.push(v));});
+ const modeDialog=page.getByRole('dialog',{name:'Choose gameplay mode'});await mode.tap({timeout:30000});await modeDialog.getByRole('button',{name:'Exploration',exact:true}).tap({timeout:30000});await modeDialog.getByRole('button',{name:'Confirm mode'}).tap({timeout:30000});await modeDialog.waitFor({state:'hidden'});
+ async function pulseToward(target){
+  const p=await snap(),dx=target.x-p.pos.x,dz=target.z-p.pos.z,d=Math.hypot(dx,dz);if(d<.4)return d;
+  const heading=await page.evaluate(()=>window.qaHeading.degrees),yaw=-heading*Math.PI/180,c=Math.cos(yaw),t=Math.sin(yaw);
+  const r=await page.locator('.virtual-joystick-base').boundingBox(),x=r.x+r.width/2,y=r.y+r.height/2,rad=Math.min(42,r.height/2-5);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+rad*(dx*c-dz*t)/d,y:y+rad*(dx*t+dz*c)/d}]});
+  await sleep(Math.min(600,Math.max(100,d*180)));await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await sleep(180);return d;
+ }
+ async function walkTo(target){for(let i=0;i<45;i++){if(await pulseToward(target)<.4)return;}throw Error('walk failed '+JSON.stringify({target,actual:(await snap()).pos}));}
+ async function doorChange(open){
+  const id=placed[5].id,n=await page.evaluate(()=>window.qaDoorReceipts.length);
+  await page.evaluate(({id,open})=>{const room=window.qaStore.getState().room,p=Array.from(room.state.structures).find(v=>v.id===id);room.send('drakDoor',{id,open,revision:p.revision});},{id,open});
+  await page.waitForFunction(n=>window.qaDoorReceipts.length>n,n,{timeout:30000});
+  const v=await page.evaluate(n=>window.qaDoorReceipts[n],n);assert.ok(v.ok,JSON.stringify(v));
+  const peer=await until(()=>Array.from(observer.state.structures).find(p=>p.id===id&&p.doorOpen===open&&p.revision===v.revision));
+  const db=new PrismaClient();try{const row=await db.drakStructure.findUniqueOrThrow({where:{id}});check(peer.doorOpen===open&&row.doorOpen===open&&row.revision===v.revision,name+' authoritative door '+(open?'open':'closed')+' replicated and saved',v);}finally{await db.$disconnect();}
+ }
+ const center=first.transform,next=second.transform,dx=(next.x-center.x)/4,dz=(next.z-center.z)/4;
+ const sideX=-dz,sideZ=dx,sideSign=Math.sign((fixture.position.x-center.x)*sideX+(fixture.position.z-center.z)*sideZ)||1;
+ const outside={x:entry.transform.x-dx*1.8,z:entry.transform.z-dz*1.8};
+ await walkTo({x:center.x-dx*3.8+sideX*sideSign*3.3,z:center.z-dz*3.8+sideZ*sideSign*3.3});await walkTo(outside);
+ await doorChange(false);for(let i=0;i<9;i++)await pulseToward(center);
+ const blocked=(await snap()).pos,along=(blocked.x-entry.transform.x)*dx+(blocked.z-entry.transform.z)*dz;
+ check(along<.15,name+' closed door prevents walking through doorway',{blocked,along});await screenshot('06-closed-door');
+ await walkTo(outside);await doorChange(true);await walkTo(center);
+ async function surfaceAt(target,expected,label){
+  await page.waitForFunction(({target,expected})=>{const p=window.__drakQaVisualPosition;return p&&Math.hypot(p.x-target.x,p.z-target.z)<.65&&Math.abs(p.y-expected)<.08;},{target,expected},{timeout:30000});
+  const p=await page.evaluate(()=>window.__drakQaVisualPosition);check(Math.abs(p.y-expected)<.08,name+' rendered feet '+label,p);await screenshot(label);
+ }
+ await surfaceAt(center,first.y,'07-first-foundation-walk');
+ await walkTo(next);await surfaceAt(next,second.y,'08-adjacent-foundation-walk');
+ const offDeck={x:next.x+dx*3,z:next.z+dz*3};await walkTo(offDeck);
+ await page.waitForFunction(async()=>{const p=window.__drakQaVisualPosition;if(!p)return false;const {buildingSurfaceHeight}=await import('/src/scene/drakFoundationSurface.ts');return Math.abs(p.y-buildingSurfaceHeight(window.qaStore.getState().room,p.x,p.z))<.08;},null,{timeout:30000});
+ const off=await page.evaluate(()=>window.__drakQaVisualPosition);check(Math.abs(off.y-drakTerrain.groundHeight('field',off.x,off.z))<.08,name+' rendered feet settle to terrain after leaving deck',off);await screenshot('09-off-foundation');
+ await cdp.detach();
  const final=await saved(a);
  check(final.revision===initial.revision+7&&final.bag[kits[0]]===1&&kits.slice(1).every(k=>!final.bag[k]),name+' seven explicit placements, exact final saved inventory');
  const rowsDb=new PrismaClient();try{const rows=await rowsDb.drakStructure.findMany({where:{ownerId:a.character.id}});check(rows.length===7&&placed.every(p=>rows.some(r=>r.id===p.id&&r.slot===p.slot&&Math.abs(r.y-p.y)<1e-5)),name+' seven persisted database rows match client and observer');}finally{await rowsDb.$disconnect();}

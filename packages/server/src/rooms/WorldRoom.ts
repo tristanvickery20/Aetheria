@@ -727,6 +727,7 @@ export class WorldRoom extends Room<WorldState> {
         wizardContext:p=>this.wizardContext(p),
         tamingSettled:m=>this.drakTaming.isReserved(m),
         tamingLocked:m=>this.drakTaming.isLocked(m),
+        resolveChickenMove:(m,x,z)=>this.collisionSvc.resolve(m,x,z),
       }
     );
 

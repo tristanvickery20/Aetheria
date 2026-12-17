@@ -34,9 +34,11 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  const [view,setView]=useState<"grid"|"list">("grid");
  const [tab,setTab]=useState<"inventory"|"crafting"|"engrams">("inventory");
  const [potionSelected,setPotionSelected]=useState(false);
+ const [compactTools,setCompactTools]=useState(false);
  const unified=!!room;
- const inspectRef=useRef<HTMLDivElement>(null),bagRef=useRef<HTMLElement>(null);
- useEffect(()=>{if(bagRef.current)bagRef.current.scrollTop=0;setSelected(null);setPotionSelected(false);setSlot(null);},[tab]);
+ const inspectRef=useRef<HTMLDivElement>(null),bagRef=useRef<HTMLElement>(null),equipRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(unified&&slot)equipRef.current?.scrollIntoView({block:"nearest"});},[unified,slot]);
+ useEffect(()=>{if(bagRef.current)bagRef.current.scrollTop=0;setSelected(null);setPotionSelected(false);setSlot(null);setCompactTools(false);},[tab]);
  const [,setLiveVitals]=useState("");
  useEffect(()=>{if(!room)return;const refresh=()=>{const p=room.state.players.get(room.sessionId);if(p)setLiveVitals([p.hp,p.maxHp,p.dead,p.drakRestKind,potionQuantity(p.inventory)].join(":"));};refresh();const timer=setInterval(refresh,250);return()=>clearInterval(timer);},[room]);
  useEffect(()=>{if(unified&&(selected||potionSelected))inspectRef.current?.scrollIntoView({block:"nearest"});},[unified,selected,potionSelected]);
@@ -175,8 +177,9 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
  if(!unified&&craftingView)return craftingView;
  const potions=live?potionQuantity(live.inventory):0;
  const usePotion=()=>{const p=room?.state.players.get(room.sessionId);if(!room||!p||p.dead||p.drakRestKind||p.hp>=p.maxHp)return;const index=Array.from(p.inventory).findIndex(v=>v.itemId==="hp_potion"&&v.qty>0);if(index>=0)room.send("useItem",{invIndex:index});};
- return <main className={"di-screen"+(unified?" du-screen":"")} aria-label={unified?"Character and inventory":undefined}>
-  <header className="di-nav"><strong>{unified?character.name+" · "+(wizard?"Wizard":"Fighter")+" · Lv "+profile.level:"TALES OF DRAK"}</strong>{!unified&&<nav aria-label="Character menu"><button className="chosen">Character</button><button type="button" onClick={()=>setTab("crafting")}>Recipes</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav>}<button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
+ const tabs=<div className="di-tabs" role="group" aria-label="Inventory tabs">{(["inventory","crafting","engrams"] as const).map(t=><button type="button" key={t} className={tab===t?"chosen":""} aria-pressed={tab===t} onClick={()=>setTab(t)}>{label(t)}</button>)}</div>;
+ return <main data-tools-open={compactTools} className={"di-screen"+(unified?" du-screen":"")} aria-label={unified?"Character and inventory":undefined}>
+  <header className="di-nav"><strong>{unified?character.name+" · "+(wizard?"Wizard":"Fighter")+" · Lv "+profile.level:"TALES OF DRAK"}</strong>{unified&&<>{tabs}<button className="du-compact-tools" aria-pressed={compactTools} aria-label="Inventory search and filters" onClick={()=>setCompactTools(v=>!v)}>Filter</button></>}{!unified&&<nav aria-label="Character menu"><button className="chosen">Character</button><button type="button" onClick={()=>setTab("crafting")}>Recipes</button>{["Journal","Map","Quests","Codex"].map(x=><button key={x} disabled title="Not connected in this equipment preview">{x}</button>)}</nav>}<button disabled={busy} onClick={onClose} aria-label="Close inventory">×</button></header>
   {!unified&&<p className="di-notice">Saved Drak equipment, wolf loot and gathered materials · Other rewards and supplies are transitioning. {onLegacy&&<button type="button" disabled={busy} onClick={onLegacy}>Legacy supplies &amp; loot</button>}</p>}
   <div className="di-layout">
    <div className="du-character" aria-label="Character"><section className="di-panel di-sheet">
@@ -214,10 +217,10 @@ export default function DrakInventory({character,token,gold,progress,featureNoti
    <p className="di-muted">Drag to rotate · Supported modular models only; other equipment may not be visible.</p>
    <div className="di-statline"><div>AC<strong>{ac}</strong></div><div>{wizard?"Spell attack":"Attack"}<strong>{wizardStats?signed(wizardStats.spellAttack):weapon?signed(weapon.attackBonus):"—"}</strong></div><div>{wizard?"Save DC":"Damage"}<strong>{wizardStats?wizardStats.spellDC:damage}</strong></div></div>
    {main?.kind==="weapon"&&main.properties.includes("versatile")&&<button disabled={busy} onClick={()=>command({kind:"grip",grip:gear.grip==="one"?"two":"one"})}>Grip: {gear.grip==="one"?"One hand":"Two hands"}</button>}
-   {slot&&<div className="di-inspect"><strong>{label(slot)}</strong><p>{drakItem(gear.slots[slot])?.name??"Empty slot"}</p><button disabled={busy||!gear.slots[slot]} onClick={()=>command({kind:"unequip",slot})}>Unequip</button></div>}
+   {slot&&<div ref={equipRef} className="di-inspect du-equipment-inspect"><strong>{label(slot)}</strong><p>{drakItem(gear.slots[slot])?.name??"Empty slot"}</p><button disabled={busy||!gear.slots[slot]} onClick={()=>command({kind:"unequip",slot})}>Unequip</button></div>}
    </section></div>
    <section ref={bagRef} className="di-panel di-bag">
-    <div className="di-tabs" role="group" aria-label="Inventory tabs">{(["inventory","crafting","engrams"] as const).map(t=><button type="button" key={t} className={tab===t?"chosen":""} aria-pressed={tab===t} onClick={()=>setTab(t)}>{label(t)}</button>)}</div>
+    {!unified&&tabs}
     {craftingView??<>
     <div className="di-tools"><input aria-label="Search items" placeholder="Search items…" value={query} onChange={e=>setQuery(e.target.value)}/>{unified&&<select className="du-category" aria-label="Filter items" value={filter} onChange={e=>setFilter(e.target.value)}>{["all","weapon","armor","shield","held","wearable","supply"].map(x=><option key={x} value={x}>{label(x)}</option>)}</select>}<button onClick={()=>setView(v=>v==="grid"?"list":"grid")}>{view==="grid"?"List":"Grid"}</button></div>
     {!unified&&<div className="di-filters">{["all","weapon","armor","shield","held","wearable","supply"].map(x=><button className={filter===x?"chosen":""} key={x} onClick={()=>setFilter(x)}>{label(x)}</button>)}</div>}
