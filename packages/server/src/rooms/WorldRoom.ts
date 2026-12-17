@@ -38,7 +38,7 @@ import { prisma } from "../db.js";
 import {chooseFighterFeature,fighterFeatureHealth,advanceDrakFighter,readDrakGearJson,readDrakProfile,restoreFighterHealth,DRAK_HEALTH_VERSION,DRAK_LONG_REST_INTERVAL_MS,type GearStateV1,type FighterProfileV1} from "@game/shared";
 import {subscribeDrakGear,publicDrakGear,publishDrakGear} from "../services/DrakGearUpdates.js";
 import {createWolfLoot,listDrakLoot,claimDrakLoot,lootProjection} from "../services/DrakLoot.js";
-import {drakItem,drakCreature,fighterWeaponRange,spendFighterAmmo,DRAK_BASIC_ATTACK_MS,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
+import {drakItem,drakCreature,fighterWeaponRange,spendFighterAmmo,DRAK_BASIC_ATTACK_MS,DRAK_TAME_REACH,drakMerchantNearby,readDrakMerchantCommand,drakMerchantPrice} from "@game/shared";
 import {exchangeDrakMerchant,saveDrakWalletSnapshot} from "../services/DrakEconomy.js";
 import {DrakTrade,exchangeDrakTrade} from "../services/DrakTrade.js";
 import type {DrakTradeOffer} from "@game/shared";
@@ -323,6 +323,9 @@ export class WorldRoom extends Room<WorldState> {
     if(!this.checkRateLimit(sid,"drak-feed",2,1000)||this.rangedPending.has(sid)||this.merchantBusy.has(sid)||this.drawingWeapon.has(p))return fail("busy");
     const access=()=>this.state.mapId==="field"&&this.state.players.get(sid)===p&&this.playerCharId.get(sid)===cid&&this.playerUserId.get(sid)===uid&&!this.wizardDeparting.has(p)&&!p.dead&&p.hp>0&&!p.drakRestKind&&!p.drakInCombat&&!p.mounted&&!p.flying&&!this.isStunned(p)&&!!(this.fighterContext(p)||this.wizardContext(p))&&this.state.monsters.get(targetId)===animal&&!animal.dead&&animal.hp>0&&this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,animal.pos.x,animal.pos.z)
       ?{actor:{id:cid,alive:true,x:p.pos.x,z:p.pos.z},target:{id:targetId,kind:animal.kind,alive:true,x:animal.pos.x,z:animal.pos.z}}:null;
+    // Report the actual interaction reach before the longer line-of-sight limit.
+    // The transaction planner still rechecks live range and the access callback.
+    if(Math.hypot(p.pos.x-animal.pos.x,p.pos.z-animal.pos.z)>DRAK_TAME_REACH)return fail("range");
     if(!this.collisionSvc.hasRangedLineOfSight(p.pos.x,p.pos.z,animal.pos.x,animal.pos.z))return fail("line_of_sight");
     if(!access())return fail("unavailable");
     this.rangedPending.add(sid);

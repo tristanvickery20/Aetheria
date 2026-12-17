@@ -359,6 +359,38 @@ async function wolfMain(){
  console.log("[PASS] real D20 nonlethal combat, shared recovery, unconscious behavior, waking/affinity reset, exclusive feed, atomic wolf ownership and reconnect");
 }
 
-try{if(managed)await startServer();if(fixture==="wolf")await wolfMain();else await main();}catch(e){console.error(e);process.exitCode=1;}
+async function rangeMain(){
+ assert.equal(fixture,"chicken");
+ const a=await account("range"),b=await account("peer");
+ const peer=await connect(b);
+ const m=await waitFor("living chicken",()=>Array.from(peer.state.monsters.values()).find(m=>m.kind==="chicken"&&!m.dead));
+ const id=m.id,initial={x:m.pos.x,z:m.pos.z};
+ const gear=await seed(a,{x:initial.x,z:initial.z+35});
+ let owner=await connect(a,peer.roomId),receipts=receiver(owner);
+ const before=await row(a),distance=dist(self(owner).pos,owner.state.monsters.get(id).pos);
+ assert.ok(distance>24,"exercise range before LOS maximum");
+ const rejected=await feed(owner,receipts,id,gear.revision);
+ assert.equal(rejected.ok,false);assert.equal(rejected.reason,"range");assert.equal(rejected.monsterId,id);
+ assert.ok(Number.isFinite(rejected.distance)&&rejected.distance>DRAK_TAME_REACH&&Math.abs(rejected.distance-distance)<2,"authoritative rejection distance");
+ const after=await row(a);assert.equal(after.drakGearJson,before.drakGearJson);assert.equal(after.petsJson,before.petsJson);
+ console.log(JSON.stringify({check:"authoritative range rejection precedes LOS and reports actual distance",pass:true,distance:rejected.distance}));
+ console.log(JSON.stringify({check:"rejected feed changes neither inventory nor ownership",pass:true}));
+ await leave(owner,peer);
+ const target=peer.state.monsters.get(id);
+ const nearGear=await seed(a,{x:target.pos.x,z:target.pos.z});
+ owner=await connect(a,peer.roomId);receipts=receiver(owner);
+ const nearBefore=await row(a);
+ let stale;
+ for(let i=0;i<5;i++){
+  await approach(owner,id);
+  stale=await feed(owner,receipts,id,nearGear.revision+1);
+  if(stale.reason==="stale")break;
+  assert.ok(["range","line_of_sight"].includes(stale.reason),JSON.stringify(stale));await sleep(1100);
+ }
+ assert.deepEqual(stale,{ok:false,monsterId:id,reason:"stale"});
+ const nearAfter=await row(a);assert.equal(nearAfter.drakGearJson,nearBefore.drakGearJson);assert.equal(nearAfter.petsJson,nearBefore.petsJson);
+ console.log(JSON.stringify({check:"unrelated stale failure preserves original exact receipt and no debit",pass:true}));
+}
+try{if(managed)await startServer();if(process.env.DRAK_TAME_RANGE_ONLY==="1")await rangeMain();else if(fixture==="wolf")await wolfMain();else await main();}catch(e){console.error(e);process.exitCode=1;}
 finally{for(const r of rooms)try{await r.leave();}catch{}await stopServer();await db.$disconnect();}
 process.exit(process.exitCode??0);

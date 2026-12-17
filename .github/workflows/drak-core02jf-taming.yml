@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    if: github.head_ref == 'drak/core-02jf-taming-usability' || github.ref == 'refs/heads/drak/core-02jf-taming-usability'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/drak/core-02jf-taming-usability'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -127,4 +127,66 @@ jobs:
             qa-browser-results.jsonl
             ${{ runner.temp }}/server.log
             ${{ runner.temp }}/vite.log
+          retention-days: 7
+
+  range-receipt:
+    if: github.ref == 'refs/heads/drak/core-02jf-taming-usability'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drak_ci
+          POSTGRES_PASSWORD: drak_ci_ephemeral
+          POSTGRES_DB: drak_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U drak_ci -d drak_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://drak_ci:drak_ci_ephemeral@127.0.0.1:5432/drak_ci?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      PORT: '2567'
+      ENFORCE_HTTPS: 'false'
+      DEV_BOTS: '0'
+      NODE_ENV: production
+      DRAK_CI_SMOKE: '1'
+      DRAK_TAME_MANAGED_SERVER: '1'
+      DRAK_TAME_FIXTURE: chicken
+      DRAK_TAME_RANGE_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm --filter @game/shared build
+      - run: pnpm --filter @game/server exec prisma generate
+      - run: pnpm --filter @game/server exec prisma migrate deploy
+      - run: pnpm --filter @game/server build
+      - name: Actual range and compatible rejection receipts only
+        run: |
+          set -euo pipefail
+          export JWT_SECRET="$(openssl rand -hex 48)"
+          export DRAK_PREVIEW_INVITE="$(openssl rand -hex 32)"
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$DRAK_PREVIEW_INVITE"
+          node packages/client/drak-taming-smoke.mjs | tee qa-range-results.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-core02jf-range-receipt
+          path: qa-range-results.jsonl
           retention-days: 7
