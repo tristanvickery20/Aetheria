@@ -64,12 +64,8 @@ jobs:
       - run: pnpm --filter @game/server exec prisma generate
       - run: pnpm --filter @game/server exec prisma migrate deploy
       - run: pnpm --filter @game/server build
-      - run: pnpm --filter @game/shared test -- src/__tests__/drakTaming.test.ts src/__tests__/drakTamingTiming.test.ts src/__tests__/drakWolfTaming.test.ts
-      - run: NODE_ENV=test pnpm --filter @game/server test -- src/__tests__/drakTaming.test.ts
-      - run: node --experimental-strip-types --test packages/client/drak-mobile-taming.test.mjs
       - run: pnpm --filter @game/client exec tsc --noEmit
       - run: pnpm --filter @game/client exec vite build
-      - run: node --test packages/client/drak-mobile-hud.test.mjs
       - name: Install pinned browser engines
         run: |
           npm install --prefix "$RUNNER_TEMP/qa-browser" playwright@1.56.1

@@ -84,8 +84,8 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
    await page.waitForTimeout(1400);
   }
   await page.waitForFunction(()=>document.querySelector('.drak-tame-status')?.getAttribute('data-unconscious')==='true');
-  await panel.waitFor();
-  check(await panel.evaluate(e=>e.matches(':modal')),name+' unconscious selection automatically opens native modal');
+  check(await panel.count()===0,name+' unconscious target does not interrupt gameplay');await button('Inspect').tap();await panel.waitFor();
+  check(await panel.evaluate(e=>e.matches(':modal')),name+' explicit inspection opens native modal');
   const left=panel.getByRole('region',{name:'Player inventory'}),right=panel.getByRole('region',{name:'Selected creature'});
   const bounds=await panel.evaluate(e=>{const box=s=>{const r=e.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height}};return {left:box('.dt-bag'),right:box('.dt-creature'),close:box('.dt-nav button'),feed:box('.dt-feed'),dialog:{x:e.getBoundingClientRect().x,right:e.getBoundingClientRect().right,bottom:e.getBoundingClientRect().bottom}};});
   check(bounds.left.right<=bounds.right.x&&Math.abs(bounds.left.y-bounds.right.y)<2,name+' actual side-by-side inventory and creature panes',bounds);
@@ -98,10 +98,10 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
   check(await panel.locator('.dt-bag .di-items').count()===1&&await right.locator('.di-items').count()===0,name+' no fake creature storage');
   const beforeClose=await actionCount(page),gearBeforeClose=await saved(a);
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
-  check(await page.evaluate(()=>window.qaStore.getState().targetMonsterId===null),name+' Escape clears target');
+  check(await page.evaluate(id=>window.qaStore.getState().targetMonsterId===id,id),name+' Escape retains target');
   check(await actionCount(page)===beforeClose&&JSON.stringify(await saved(a))===JSON.stringify(gearBeforeClose),name+' close consumes nothing');
-  await select(page,id);await panel.waitFor();
-  check(await panel.isVisible(),name+' selecting unconscious wolf again reopens panel');
+  await button('Inspect').tap();await panel.waitFor();
+  check(await panel.isVisible(),name+' explicit inspection reopens panel');
   if(empty){
    check(await panelFeed.isDisabled()&&await right.getByText('Suitable food missing',{exact:true}).isVisible(),name+' missing food clearly disables feeding');
    await panelClose.tap();await panel.waitFor({state:'hidden'});check(await actionCount(page)===beforeClose&&JSON.stringify(await saved(a))===JSON.stringify(gearBeforeClose),name+' empty food close spends nothing');
