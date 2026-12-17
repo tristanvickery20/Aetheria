@@ -50,3 +50,10 @@
 @media(max-width:567px){.du-world .du-screen{height:96%;width:100%}.du-screen .di-layout{grid-template-columns:1fr 1fr}.du-screen .di-doll{grid-template-columns:44px minmax(0,1fr) 44px}.du-screen .di-model{min-height:120px}.du-slot-row{width:188px;grid-auto-columns:44px}.du-screen .du-assign-slot{width:44px;height:44px;min-width:44px;min-height:44px}}
 /* Outside the world keep the existing character-selection three-column layout. */
 .di-screen:not(.du-screen) .du-character{display:contents}
+
+.du-essential{display:flex;flex-wrap:wrap;gap:2px 6px;font:10px/1.2 Georgia,serif;color:#d5c6aa;margin-bottom:2px}.du-essential b{color:#fff1d6}
+.du-screen .di-bag>.di-tabs{order:-5}.du-screen .di-bag>.di-tools{order:-4}.du-filter{order:-3;display:flex;align-items:center;gap:6px;font:11px Georgia,serif;margin:3px 0;flex:none}.du-filter select{flex:1;background:#191511;color:#e4d6c2;border:1px solid #796653}
+.du-screen .di-bag>.du-selection{order:-2;flex:none;margin:3px 0}.du-screen .di-bag>.di-items{flex:none}.du-screen .di-bag>.du-potion{order:-1}
+.du-screen .di-bag>.di-tools input{font-size:11px}.du-screen .di-bag>.di-tools button{font-size:10px}.du-screen .di-slot>span:first-child{overflow-wrap:anywhere}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) and (min-width:568px){#game-canvas .du-world .du-screen{height:calc(100% - 4px);width:min(calc(100% - 8px),900px)}.du-screen .di-bag>.du-filter{display:none}.du-screen .di-bag>.di-tools{margin:0 0 3px}.du-screen .di-bag>.di-tools input{min-height:44px}.du-screen .di-center h2{margin:0 0 3px}.du-screen .di-doll{grid-template-columns:48px minmax(0,1fr) 48px}.du-screen .di-bag>.du-potion{order:0}.du-screen .di-bag>.du-selection{scroll-margin-top:48px}.du-screen .di-items small{font-size:8px}}
+@media(max-width:567px){.du-screen .di-layout{display:flex;flex-direction:column;overflow-y:auto}.du-screen .du-character,.du-screen .di-bag{overflow:visible;flex:none}.du-screen .di-doll{grid-template-columns:52px minmax(0,1fr) 52px}.du-screen .du-quickbar{position:sticky;bottom:0;background:#181411}.du-screen .du-assign-help{flex-wrap:wrap}}
