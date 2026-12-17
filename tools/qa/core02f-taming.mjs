@@ -139,7 +139,7 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
   }else{
    check(!!v.petId&&v.progress===1,name+' ownership receipt');
    await page.waitForFunction(pet=>{const s=window.qaStore.getState();return JSON.parse(s.room.state.players.get(s.room.sessionId).petsJson).some(p=>p.id===pet)&&!!document.querySelector('.dt-feedback[data-owned="true"],.drak-tame-status [data-owned="true"]');},v.petId);
-   check(await (kind==='wolf'?panel:status).getByText('Ownership saved',{exact:false}).isVisible(),name+' successful ownership feedback');
+   check(await (kind==='wolf'?panel:status).getByText('Ownership saved',{exact:kind==='wolf'}).isVisible(),name+' successful ownership feedback');
    if(kind==='wolf')check(await panelFeed.isDisabled()&&await panel.getByLabel('Creature taming progress',{exact:true}).getAttribute('value')==='100',name+' completed creature remains read-only until close');
    await page.waitForFunction(id=>!window.qaStore.getState().room.state.monsters.has(id),id);
    const {PrismaClient}=requireServer('@prisma/client'),db=new PrismaClient();
@@ -147,7 +147,16 @@ export async function exerciseTaming(page,a,kind,name,check,w,h,notch){
    await page.screenshot({path:'qa-evidence/'+name+'-owned.png'});
   }
  }
+ const final=await saved(a),session=await page.evaluate(()=>window.qaStore.getState().room.sessionId);
+ const {PrismaClient}=requireServer('@prisma/client'),db=new PrismaClient();let petId;
+ try{const row=await db.character.findUniqueOrThrow({where:{id:a.character.id}}),pets=JSON.parse(row.petsJson);check(pets.length===1&&pets[0].kind===kind&&final.bag[food]===2&&final.revision===initial.revision+3,name+' exact saved food and single pet');petId=pets[0].id;
+ const life=await db.drakTamingSpawn.findUniqueOrThrow({where:{id}});check(life.consumed&&life.stateJson===null,name+' consumed creature cannot be claimed twice');}finally{await db.$disconnect();}
  const count=await actionCount(page);if(kind==='wolf'){await panelClose.tap();await panel.waitFor({state:'hidden'});check(await actionCount(page)===count,name+' completion close sends nothing');}await mode(page,'Exploration');
  check(await group.count()===0&&await page.locator('.drak-attack .drak-primary').isVisible(),name+' exiting restores prior primary');
  check(await actionCount(page)===count,name+' mode exit does not send another action');
+ await page.evaluate(async()=>{await window.qaStore.getState().room.leave();});await page.reload({waitUntil:'domcontentloaded'});
+ await page.evaluate(async ({a,final})=>{const {useStore}=await import('/src/store.ts');useStore.getState().setAuth(a.token,a.username,[{...a.character,drakGear:final}]);useStore.getState().dismissHint('tutorial-finger-done');localStorage.setItem('onboarded:'+a.character.name,'1');useStore.setState({characterId:a.character.id,viewMode:'2d'});window.qaStore=useStore;},{a,final});
+ await page.waitForFunction(petId=>{const r=window.qaStore.getState().room,p=r?.state.players.get(r.sessionId);return p&&JSON.parse(p.petsJson||'[]').some(x=>x.id===petId);},petId,{timeout:60000});
+ const after=await page.evaluate(()=>{const s=window.qaStore.getState();return {session:s.room.sessionId,pets:JSON.parse(s.room.state.players.get(s.room.sessionId).petsJson||'[]')};});
+ check(after.session!==session&&after.pets.some(p=>p.id===petId&&p.kind===kind)&&JSON.stringify(await saved(a))===JSON.stringify(final),name+' authenticated reconnect retains pet and exact gear');
 }

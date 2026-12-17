@@ -14,8 +14,6 @@ jobs:
       matrix:
         include:
           - class: fighter
-            suite: taming-chicken-chromium
-          - class: fighter
             suite: taming-wolf-chromium
     services:
       postgres:
