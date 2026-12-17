@@ -2,13 +2,13 @@ import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {Room} from "colyseus.js";
 import {DRAK_TAME_FEED_MS,DRAK_WOLF_TAME_FOOD,type WorldState} from "@game/shared";
 import {useStore} from "../store";
-import {useCombatPress} from "./useCombatPress";
+import {GothicActionButton,type GothicActionIcon} from "./GothicActionButton";
 import {tameInteraction,tameFailure,canOpenTamingPanel,type TameAction} from "./drakMobileTaming";
 import {DrakTamingPanel} from "./DrakTamingPanel";
 
 function TameButton({label,icon,primary=false,disabled=false,activate}:{label:string;icon:string;primary?:boolean;disabled?:boolean;activate:()=>void}){
- const press=useCombatPress(true,disabled,activate);
- return <button type="button" {...press} disabled={disabled} aria-label={label} className={"drak-tame-button"+(primary?" drak-tame-primary":"")}><span aria-hidden="true">{icon}</span><small>{label}</small></button>;
+ const art:GothicActionIcon=label==="Subdue"?"subdue":label==="Feed"?"feed":label==="Inspect"?"inspect":"cancel";
+ return <GothicActionButton primary={primary} label={label} icon={art} disabled={disabled} onAction={activate} className={"drak-tame-button"+(primary?" drak-tame-primary":"")}/>;
 }
 type Pending={id:string;action:TameAction;name:string;sentAt:number};
 type Notice={id:string;text:string;owned?:boolean;until:number};
@@ -75,7 +75,8 @@ export function MobileTamingActions({room,active,blocked}:{room:Room<WorldState>
  const status=pending.current&&now-pending.current.sentAt>10000?"No receipt yet · Reconnect to reconcile":currentNotice?.owned?"Taming complete":state.reason|| (state.action==="subdue"?"Ready to Subdue":"Ready to feed");
  return <><div className="drak-tame-arc" role="group" aria-label="Taming actions" data-no-screen-joy>
   <TameButton label="Cancel target" icon="×" disabled={!id||blocked||modal} activate={cancel}/>
-  <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":state.unconscious?"Inspect":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={state.unconscious?!canOpen:!state.available} activate={()=>{if(state.unconscious){if(canOpen&&id)setPanelId(id);}else activate();}}/>
+  <TameButton label="Inspect" icon="⌕" disabled={!canOpen} activate={()=>{if(canOpen&&id)setPanelId(id);}}/>
+  <TameButton key={(state.targetId??"none")+state.action} label={state.action==="subdue"?"Subdue":"Feed"} icon={state.action==="subdue"?"✊":"+"} primary disabled={state.unconscious?!canOpen:!state.available} activate={()=>{if(state.unconscious){if(canOpen&&id)setPanelId(id);}else activate();}}/>
   <div className="drak-tame-status" role="status" data-creature={state.name} data-targeted={!!state.targetId} data-notice={!!currentNotice} data-unconscious={state.unconscious} data-progress={state.progress} data-food={state.quantity}>
    {state.targetId&&<><strong>{state.name} · {state.unconscious?"Unconscious":state.name==="Wolf"?"Awake":"Passive"}</strong>
     {state.torpor!==null&&<div className="drak-tame-meter"><span>Torpor {state.torpor}%</span><progress aria-label="Torpor" max={100} value={state.torpor}/></div>}

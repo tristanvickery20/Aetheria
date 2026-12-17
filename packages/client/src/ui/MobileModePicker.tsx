@@ -20,9 +20,10 @@ function ModeDialog({state,open,onAction}:{state:MobileModeState;open:boolean;on
  // Keep one native dialog mounted. Avoid top-layer churn from StrictMode
  // effect replay on every open, and establish modality before paint.
  useLayoutEffect(()=>{const d=ref.current;if(!d)return;if(open&&!d.open){d.showModal();cancelRef.current?.focus();}else if(!open&&d.open)d.close();},[open]);
- useEffect(()=>{const d=ref.current;return()=>{if(d?.open)d.close();};},[]);
+ // The native top layer is released on DOM removal. Do not close from a passive
+ // StrictMode cleanup, which can race the layout effect that opens this dialog.
  return <dialog ref={ref} className="drak-mode-dialog" aria-label="Choose gameplay mode" data-no-screen-joy
-  onCancel={e=>{e.preventDefault();onAction({type:"cancel"});}} onKeyDown={e=>e.stopPropagation()}>
+  onClose={()=>{if(open&&!ref.current?.open)onAction({type:"cancel"});}} onCancel={e=>{e.preventDefault();onAction({type:"cancel"});}} onKeyDown={e=>e.stopPropagation()}>
   <h2>Choose mode</h2><p>Current: {labels[state.confirmed].name}</p>
   <div className="drak-mode-options">{MOBILE_MODES.map(mode=><button key={mode} type="button" aria-pressed={state.draft===mode} onClick={()=>onAction({type:"choose",mode})}><span aria-hidden="true">{labels[mode].icon} </span>{labels[mode].name}</button>)}</div>
   <div className="drak-mode-confirm"><button type="button" ref={cancelRef} onClick={()=>onAction({type:"cancel"})}>Cancel</button><button type="button" disabled={state.draft===state.confirmed} onClick={()=>onAction({type:"confirm"})}>Confirm mode</button></div>

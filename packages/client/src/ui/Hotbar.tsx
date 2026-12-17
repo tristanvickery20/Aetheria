@@ -10,7 +10,7 @@ const WIZARD_SLOTS:Readonly<Record<number,{spellId:DrakSpellId;slot:0|1|2|3;labe
  0:{spellId:"fire_bolt",slot:0,label:"Fire Bolt"},1:{spellId:"acid_splash",slot:0,label:"Acid"},2:{spellId:"magic_missile",slot:1,label:"Missile I"},
  5:{spellId:"magic_missile",slot:2,label:"Missile II"},6:{spellId:"magic_missile",slot:3,label:"Missile III"}
 };
-export function Hotbar({ room, mobileCombat=false, mobileLayout=false, active=true }: { room: Room<WorldState>; mobileCombat?: boolean; mobileLayout?:boolean; active?: boolean }) {
+export function Hotbar({ room, mobileCombat=false, mobileLayout=false, mobileBlocked=false, active=true }: { room: Room<WorldState>; mobileCombat?: boolean; mobileLayout?:boolean; mobileBlocked?:boolean; active?: boolean }) {
   const [, setTick] = useState(0);
   const targetId = useStore((s) => s.targetMonsterId);
   const inventoryOpen = useStore(s=>s.inventoryOpen);
@@ -113,7 +113,7 @@ export function Hotbar({ room, mobileCombat=false, mobileLayout=false, active=tr
         if(def){
           const slots=wizardProfile?fullCasterSlots(wizardProfile.level):[0,0,0];
           const count=def.slot===0?"∞":Math.max(0,slots[def.slot-1]-(wizardProfile?.spells.spent[def.slot-1]??0));
-          return <button type="button" key={idx} disabled={!wizardSlotReady(idx)} className="drak-slot drak-recovery-slot" title={DRAK_SPELLS[def.spellId].name+(def.slot?" · Slot "+def.slot:" · Cantrip")} aria-label={def.label} onClick={()=>castWizardSlot(idx)}><span className="drak-slot-key">{idx+1}</span><span>{def.label}</span><span className="drak-slot-count">{count}</span></button>;
+          return <button type="button" key={idx} disabled={!wizardSlotReady(idx)} className="drak-slot drak-recovery-slot" title={DRAK_SPELLS[def.spellId].name+(def.slot?" · Slot "+def.slot:" · Cantrip")} aria-label={def.label} data-spell={def.spellId} data-spell-rank={def.slot} onClick={()=>castWizardSlot(idx)}><span className="drak-slot-key">{idx+1}</span><span>{def.label}</span><span className="drak-slot-count">{count}</span></button>;
         }
         if(idx===3||idx===4){
           const kind=idx===3?"short":"long",active=me.drakRestKind===kind;
@@ -154,7 +154,7 @@ export function Hotbar({ room, mobileCombat=false, mobileLayout=false, active=tr
     const needsTarget=isWizard||!me.drakRulesLevel||idx!==0;
     const remaining=isWizard?Math.max(0,wizardReadyAt-Date.now()):
       me.drakRulesLevel&&(idx===0||idx===4)?Math.max(0,me.drakBonusReadyAt-Date.now()):0;
-    const blocked=!!button.props.disabled||me.dead||inventoryOpen||!!me.drakRestKind||
+    const blocked=!!button.props.disabled||mobileBlocked||me.dead||inventoryOpen||!!me.drakRestKind||
       (needsTarget&&(!target||target.dead));
     return <MobileCombatAbility key={idx} button={button} index={idx} label={label} blocked={blocked} remaining={remaining}/>;
   }):null;
@@ -167,10 +167,14 @@ export function Hotbar({ room, mobileCombat=false, mobileLayout=false, active=tr
 function MobileCombatAbility({button,index,label,blocked,remaining}:{button:ReactElement<any>;index:number;label:string;blocked:boolean;remaining:number}){
   // Non-primary touch pointers must work while the other thumb holds the stick.
   const press=useCombatPress(true,blocked,()=>button.props.onClick?.());
+  const spell=button.props["data-spell"] as string|undefined;
+  const rank=button.props["data-spell-rank"] as number|undefined;
+  const art=spell==="fire_bolt"?"flame":spell==="acid_splash"?"acid":spell==="magic_missile"?"missile":undefined;
   return cloneElement(button,{
     ...press,"aria-label":"Combat: "+label,"data-combat-slot":index,
     className:button.props.className+" drak-combat-ability",
     disabled:blocked,
-    children:<>{button.props.children}{remaining>0&&<span className="drak-combat-countdown" aria-label="Recovering">{(remaining/1000).toFixed(1)}</span>}</>
+    "data-spell-art":art,
+    children:<>{art?<><span className="drak-spell-glyph" aria-hidden="true">{art==="flame"?"":art==="acid"?"":""}</span><small className="drak-spell-rank">{rank?["","I","II","III"][rank]:art==="flame"?"Fire":"Acid"}</small>{button.props.children}</>:button.props.children}{remaining>0&&<span className="drak-combat-countdown" aria-label="Recovering">{(remaining/1000).toFixed(1)}</span>}</>
   });
 }

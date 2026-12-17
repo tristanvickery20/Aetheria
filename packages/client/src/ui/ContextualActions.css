@@ -1,0 +1,42 @@
+/* CORE-02J-C: reuse shared atlas, one 68px primary footprint and 44px satellites. */
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (min-width: 568px) {
+ #game-canvas{--drak-primary-size:68px}
+ #game-canvas [data-action-icon="attack"]{--gh-icon-pos:0% 0%}
+ #game-canvas [data-action-icon="gather"]{--gh-icon-pos:40% 20%}
+ #game-canvas [data-action-icon="interact"]{--gh-icon-pos:80% 20%}
+ #game-canvas [data-action-icon="use"]{--gh-icon-pos:60% 60%}
+ #game-canvas [data-action-icon="place"]{--gh-icon-pos:40% 40%}
+ #game-canvas [data-action-icon="rotate"]{--gh-icon-pos:60% 40%}
+ #game-canvas [data-action-icon="snap"]{--gh-icon-pos:80% 40%}
+ #game-canvas [data-action-icon="near-far"]{--gh-icon-pos:0% 40%}
+ #game-canvas [data-action-icon="cancel"]{--gh-icon-pos:40% 0%}
+ #game-canvas [data-action-icon="subdue"]{--gh-icon-pos:100% 40%}
+ #game-canvas [data-action-icon="feed"]{--gh-icon-pos:20% 20%}
+ #game-canvas [data-action-icon="inspect"]{--gh-icon-pos:60% 20%}
+ #game-canvas .drak-gothic-action{position:absolute;display:grid;align-content:center;justify-items:center;gap:0;box-sizing:border-box;border:0!important;border-radius:50%;background:transparent var(--gh-circle) center/100% 100% no-repeat!important;box-shadow:none!important;color:var(--gh-ink);width:44px;height:44px;min-width:44px;min-height:44px;padding:0;pointer-events:auto;touch-action:none}
+ #game-canvas .drak-attack:has(.drak-context-primary){width:var(--drak-primary-size);height:var(--drak-primary-size)}
+ #game-canvas .drak-gothic-action.drak-context-primary{right:0;bottom:0;width:var(--drak-primary-size)!important;height:var(--drak-primary-size)!important;min-width:var(--drak-primary-size);min-height:var(--drak-primary-size);background:transparent var(--gh-primary) center/100% 100% no-repeat!important}
+ #game-canvas .drak-gothic-action:is([data-action-icon="gather"],[data-action-icon="interact"]){--gh-primary:url("../assets/drak-gothic/button-bronze-normal.svg")}
+ #game-canvas .drak-gothic-action:is([data-action-icon="place"],[data-action-icon="feed"]){--gh-primary:url("../assets/drak-gothic/button-green-normal.svg")}
+ #game-canvas .drak-gothic-action[data-action-icon="subdue"]{--gh-primary:url("../assets/drak-gothic/button-red-normal.svg")}
+ #game-canvas .drak-gothic-action::before,#game-canvas .drak-gothic-action::after{content:none!important}
+ #game-canvas .drak-gothic-action>.drak-action-art{display:block;width:22px;height:22px;background-image:var(--gh-atlas);background-size:600% 600%;background-position:var(--gh-icon-pos);background-repeat:no-repeat;pointer-events:none}
+ #game-canvas .drak-gothic-action>.drak-action-art::before{content:none!important}
+ #game-canvas .drak-gothic-action.drak-context-primary>.drak-action-art{width:34px;height:34px}
+ #game-canvas .drak-gothic-action>small{font:bold 9px/1.05 Georgia,serif;max-width:42px;text-align:center;text-shadow:0 1px 2px #000;pointer-events:none}
+ #game-canvas .drak-gothic-action.drak-context-primary>small{font-size:10px;max-width:66px;text-transform:uppercase}
+ #game-canvas .drak-gothic-action:active:not(:disabled){background:transparent var(--gh-pressed) center/100% 100% no-repeat!important}
+ #game-canvas .drak-gothic-action:disabled{opacity:.85!important;filter:saturate(.55);background:transparent var(--gh-disabled) center/100% 100% no-repeat!important}
+ #game-canvas .drak-gothic-action:disabled>small{color:#f1dfb9!important}
+ #game-canvas .drak-gothic-action .drak-action-cooldown{position:absolute;inset:0;display:grid;place-items:center;font:bold 12px Georgia,serif;color:#fff0cf;background:#15110eb0;border-radius:50%;pointer-events:none}
+ #game-canvas .drak-tame-button:nth-child(2){right:96px;bottom:48px}
+ #game-canvas .drak-tame-button.drak-tame-primary,#game-canvas .drak-build-button.drak-build-confirm{right:0;bottom:0}
+ #game-canvas .drak-combat-ability[data-spell-art]>span:not([class]){font-size:0}
+ #game-canvas .drak-combat-ability .drak-spell-glyph{width:24px;height:24px;display:block;position:absolute;left:10px;top:7px;pointer-events:none;background-position:center;background-repeat:no-repeat;background-size:contain}
+ #game-canvas .drak-combat-ability[data-spell-art="flame"] .drak-spell-glyph{background-image:var(--gh-atlas);background-size:600% 600%;background-position:20% 100%}
+ #game-canvas .drak-combat-ability[data-spell-art="acid"] .drak-spell-glyph{background-image:url("../assets/drak-gothic/spell-acid.svg")}
+ #game-canvas .drak-combat-ability[data-spell-art="missile"] .drak-spell-glyph{background-image:url("../assets/drak-gothic/spell-missile.svg")}
+ #game-canvas .drak-spell-rank{position:absolute;bottom:3px;left:0;right:0;font:bold 8px Georgia,serif;text-shadow:0 1px 2px black;pointer-events:none}
+ #game-canvas .drak-combat-ability:disabled{opacity:.85!important;color:#f1dfb9!important}
+ #game-canvas .drak-mode-dialog button:disabled{opacity:.78}
+}

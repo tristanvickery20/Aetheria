@@ -1,7 +1,8 @@
-import {useCallback,useEffect,useMemo,useReducer,useRef,useState} from "react";
+import {useCallback,useEffect,useLayoutEffect,useMemo,useReducer,useRef,useState} from "react";
 import type {Room} from "colyseus.js";
 import {createPortal} from "react-dom";
-import {MobileExplorationActions} from "./TouchControls";
+import {MobileExplorationActions,ActionButtons} from "./TouchControls";
+import {GothicActionButton} from "./GothicActionButton";
 import {MobileTamingActions} from "./MobileTamingActions";
 import {explorationSlotState} from "./drakMobileExploration";
 import {drakItem,drakQuickAction,readDrakGear,drakDisplayedMode,type DrakBarMode,type DrakItemId,type GearStateV1,type WorldState} from "@game/shared";
@@ -33,20 +34,22 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  const [override,setOverride]=useState<DrakBarMode|null>(null);
  const mobile=useMobileModeLayout();
  const [mobileMode,dispatchMode]=useReducer(mobileModeReducer,initialMobileMode);
- const modeBlocked=dead||inventoryOpen;
+ const otherModal=useStore(s=>!!s.activeModal||!!s.activeNpcId);
+ const modeBlocked=dead||inventoryOpen||otherModal;
  const me=room.state.players.get(room.sessionId);
  const exploring=mobile&&mobileMode.confirmed==="exploration";
  const constructing=mobile&&mobileMode.confirmed==="construction";
  const taming=mobile&&mobileMode.confirmed==="taming";
- const blocked=dead||inventoryOpen||!me||!!me.drakRestKind||mobileMode.draft!==null;
+ const blocked=modeBlocked||!me||!!me.drakRestKind||mobileMode.draft!==null;
  const [slots,setSlots]=useState(()=>loadQuickbar(id,gear));
  const [busy,setBusy]=useState(false);
  const [placing,setPlacing]=useState<DrakItemId|null>(null);
  const [notice,setNotice]=useState("");
  const pending=useRef(false),foodRequest=useRef(""),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const mode=mobile?mobileBarMode(mobileMode.confirmed):drakDisplayedMode(automatic,override);
- useEffect(()=>{if(!mobile||modeBlocked)dispatchMode({type:"cancel"});},[mobile,modeBlocked]);
- useEffect(()=>{setOverride(null);if(combat)setPlacing(null);},[combat]);
+ useLayoutEffect(()=>{if(!mobile||modeBlocked)dispatchMode({type:"cancel"});},[mobile,modeBlocked]);
+ // Combat interrupts placement eligibility, not the player-selected mobile mode or kit.
+ useEffect(()=>{setOverride(null);if(combat&&!mobile)setPlacing(null);},[combat,mobile]);
  useEffect(()=>{if(dead||inventoryOpen)setPlacing(null);},[dead,inventoryOpen]);
  useEffect(()=>{if(mobile&&(!constructing||!me||me.drakRestKind||me.mounted||me.flying))setPlacing(null);},[mobile,constructing,!!me,me?.drakRestKind,me?.mounted,me?.flying]);
  useEffect(()=>{
@@ -111,14 +114,16 @@ function Context({room,id,gear,token,combat,dead,inventoryOpen}:{room:Room<World
  const mount=mobile?document.getElementById("game-canvas"):null;
  return <>
   {mount&&exploring&&createPortal(<MobileExplorationActions room={room} blocked={blocked}/>,mount)}
+  {mount&&mode==="combat"&&createPortal(<ActionButtons room={room} contextual blocked={blocked}/>,mount)}
   {mount&&createPortal(<MobileTamingActions room={room} active={taming} blocked={blocked}/>,mount)}
-  {mount&&constructing&&placing&&!combat&&!dead&&!inventoryOpen&&createPortal(<DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming compact blocked={blocked} onCancel={()=>setPlacing(null)}/>,mount)}
+  {mount&&constructing&&createPortal(placing?<DrakBuildControls key={placing} room={room} gear={gear} itemId={placing} ownerId={id} aiming compact blocked={blocked} onCancel={()=>setPlacing(null)}/>:<div className="drak-build-arc" data-no-screen-joy><GothicActionButton primary label="Place" icon="place" disabled reason="Select a building kit" onAction={()=>{}} className="drak-build-button drak-build-confirm"/></div>,mount)}
   {mobile?<MobileModePicker state={mobileMode} disabled={modeBlocked} onAction={action=>{
-    if(action.type!=="cancel"&&(modeBlocked||!mobile))return;
+    const live=room.state.players.get(room.sessionId),s=useStore.getState();
+    if(action.type!=="cancel"&&(!mobile||modeBlocked||!live||live.dead||s.inventoryOpen||s.activeModal||s.activeNpcId)){dispatchMode({type:"cancel"});return;}
     if(action.type==="confirm"&&mobileMode.draft!==null&&mobileMode.draft!==mobileMode.confirmed)setPlacing(null);
     dispatchMode(action);
   }}/>:<div className="drak-mode-switch"><strong>{mode==="exploration"?"Exploration":"Combat"}{override?" · Manual":""}</strong><button onClick={toggle}>Switch (B)</button>{override&&<button onClick={()=>setOverride(null)}>Auto</button>}</div>}
-  {(mobile||mode==="combat")&&<Hotbar room={room} mobileLayout={mobile} mobileCombat={mobile&&mode==="combat"} active={mode==="combat"}/>}
+  {(mobile||mode==="combat")&&<Hotbar room={room} mobileLayout={mobile} mobileBlocked={blocked} mobileCombat={mobile&&mode==="combat"} active={mode==="combat"}/>}
   {mode!=="combat"&&<>
    {explorationRow??<div className="drak-slot-row" aria-label="Exploration quickbar">{slots.map((itemId,i)=>{
     const item=drakItem(itemId),equipped=!!itemId&&Object.values(gear.slots).includes(itemId),qty=itemId?gear.bag[itemId]??0:0;
