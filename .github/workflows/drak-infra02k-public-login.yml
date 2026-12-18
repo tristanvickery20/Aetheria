@@ -1,0 +1,132 @@
+name: CORE-02K public staging entrance and world entry
+on:
+  push:
+    branches: [drak/infra-02i-staging-config]
+    paths: [.github/workflows/drak-infra02k-public-login.yml]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  mobile_login:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare disposable credential handshake and WebKit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir -p drak-webqa && cd drak-webqa
+          npm install playwright@1.56.1 bcryptjs@2.4.3
+          node --input-type=module <<'NODE'
+          import {randomBytes} from 'node:crypto';
+          import {writeFileSync} from 'node:fs';
+          import bcrypt from 'bcryptjs';
+          const username='qaweb'+process.env.GITHUB_RUN_ID.slice(-9)+process.env.GITHUB_RUN_ATTEMPT;
+          const password='Qa!'+randomBytes(32).toString('hex');
+          const passwordHash=await bcrypt.hash(password,12);
+          writeFileSync('credentials.json',JSON.stringify({username,password}),{mode:0o600});
+          // Only the high-entropy disposable account's bcrypt verifier is shared.
+          // Neither the plaintext password nor any owner credential leaves runner.
+          writeFileSync('handshake.json',JSON.stringify({body:'CORE-02K WEBKIT disposable staging account provisioning handshake (run '+process.env.GITHUB_RUN_ID+'): '+JSON.stringify({username,passwordHash})}));
+          NODE
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/25/comments" --input handshake.json --silent
+          rm handshake.json
+          for f in /etc/apt/sources.list.d/*; do
+            [ -f "$f" ] || continue
+            if grep -q 'packages.microsoft.com/ubuntu/24.04/prod' "$f" && ! grep -Eq 'archive.ubuntu.com|security.ubuntu.com|azure.archive.ubuntu.com' "$f"; then
+              sudo mv "$f" "$f.infraweb-disabled"
+            fi
+          done
+          ./node_modules/.bin/playwright install --with-deps webkit
+      - name: Public mobile login and real world entry
+        run: |
+          cd "$RUNNER_TEMP/drak-webqa"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,unlinkSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {webkit,devices} from 'playwright';
+          const {username,password}=JSON.parse(readFileSync('credentials.json','utf8'));
+          unlinkSync('credentials.json');
+          const origin='https://drak-infra03-stage-m4cf.onrender.com';
+          const wait=ms=>new Promise(r=>setTimeout(r,ms));
+          let ready=false;
+          for(let i=0;i<40;i++){
+            try{
+              const r=await fetch(origin+'/health',{signal:AbortSignal.timeout(10000)});
+              const h=await r.json();
+              if(r.ok){ready=true;break;}
+            }catch{}
+            await wait(5000);
+          }
+          assert.ok(ready,'public health did not become ready');
+          const html=await fetch(origin+'/',{headers:{'cache-control':'no-cache'}});
+          assert.equal(html.status,200);
+          console.log(JSON.stringify({publicHtmlSha256:createHash('sha256').update(Buffer.from(await html.arrayBuffer())).digest('hex')}));
+          await import('node:fs/promises').then(fs=>fs.mkdir('evidence',{recursive:true}));
+          const browser=await webkit.launch({headless:true});
+          try{
+            const context=await browser.newContext({...devices['iPhone 13'],viewport:{width:844,height:390},deviceScaleFactor:1,serviceWorkers:'allow'});
+            const page=await context.newPage();page.setDefaultTimeout(30000);
+            const errors=[];let frames=0,matchmake=0;
+            page.on('pageerror',e=>errors.push(e.name+': '+e.message.slice(0,200)));
+            page.on('websocket',ws=>ws.on('framereceived',()=>frames++));
+            page.on('response',r=>{if(r.url().includes('/matchmake/joinOrCreate/world')){matchmake=r.status();console.log(JSON.stringify({worldMatchmake:matchmake}));}});
+            async function login(){
+              await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:90000});
+              await page.locator('.entrance-shell .entrance-brand').waitFor();
+              await page.locator('.entrance-backdrop img').first().evaluate(async img=>{await img.decode();if(!img.naturalWidth)throw Error('cinematic art invalid');});
+              await page.screenshot({path:'evidence/staging-entrance.png',animations:'disabled'});
+              await page.locator('input[placeholder="username"]').fill(username);
+              await page.locator('input[type="password"]').first().fill(password);
+              const response=page.waitForResponse(r=>r.url().endsWith('/api/auth/login')&&r.request().method()==='POST',{timeout:45000});
+              await page.locator('form .entrance-primary').tap();
+              const r=await response;
+              const type=r.headers()['content-type'];
+              let body;try{body=await r.json();}catch{}
+              console.log(JSON.stringify({mobileLogin:r.status(),contentType:type,json:!!body,hasToken:!!body?.token,characters:body?.characters?.length??null,appError:(body?.error??'').slice(0,100)}));
+              return {status:r.status(),body};
+            }
+            let result;
+            for(let i=0;i<8;i++){
+              result=await login();
+              if(result.status===200&&result.body?.token)break;
+              if(result.status!==401)throw Error('public login HTTP '+result.status);
+              await wait(15000);
+            }
+            assert.equal(result.status,200);assert.ok(result.body?.token);
+            await page.locator('.drak-select').waitFor({timeout:30000});
+            if(!result.body.characters.length){
+              const created=await page.evaluate(async name=>{
+                const token=localStorage.getItem('token');
+                const r=await fetch('/api/auth/characters',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({name,job:'fighter',appearance:{race:'elf'}})});
+                const body=await r.json();return {status:r.status,created:!!body.character?.id};
+              },username);
+              console.log(JSON.stringify({normalCharacterCreation:created}));assert.ok(created.created&&created.status<300);
+              result=await login();assert.equal(result.status,200);assert.equal(result.body.characters.length,1);
+            }
+            await page.getByRole('button',{name:new RegExp(username,'i')}).waitFor({timeout:30000});
+            await page.waitForFunction(()=>!document.querySelector('.drak-select-play')?.disabled);
+            await page.screenshot({path:'evidence/staging-character-select.png',animations:'disabled'});
+            await page.getByRole('button',{name:'Enter game',exact:true}).tap();
+            await page.locator('.drak-explore-slot').first().waitFor({timeout:120000});
+            await page.locator('#game-canvas canvas').first().waitFor({timeout:120000});
+            await page.waitForFunction(()=>!!document.querySelector('#game-canvas canvas'),{},{timeout:30000});
+            assert.equal(matchmake,200);assert.ok(frames>0);
+            await page.screenshot({path:'evidence/staging-world-entry.png',animations:'disabled'});
+            const h=await (await fetch(origin+'/health')).json();
+            console.log(JSON.stringify({publicWorldEntry:'PASS',engine:'WebKit',viewport:'844x390',matchmake,websocketFrames:frames,healthPlayers:h.players??null,pageErrors:errors}));
+            await context.close();
+          }finally{await browser.close();}
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core02k-staging-webkit-evidence
+          path: ${{ runner.temp }}/drak-webqa/evidence/
+          retention-days: 14
