@@ -5,11 +5,11 @@ services:
     runtime: node
     plan: free
     region: ohio
-    branch: drak/core-02jg-final-validation
+    branch: drak/core-02k-ancient-kingdom
     autoDeployTrigger: off
     healthCheckPath: /health
     buildCommand: >-
-      test "$RENDER_SERVICE_ID" = srv-dcgj8eugekts73f6faag && test "$RENDER_GIT_COMMIT" = 6e77bfe17f9ba35dd3d1b3555e29605e1a965052 && corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @game/shared build && corepack pnpm --filter @game/server exec prisma generate && corepack pnpm --filter @game/server build && corepack pnpm --filter @game/client exec vite build && mkdir -p scripts && curl -fsSL --max-time 60 https://raw.githubusercontent.com/tristanvickery20/Aetheria/0880ebc459127a5ea6a4f5ff4bf6c2ffb0598a5e/scripts/drak-infra05-redis.sh -o scripts/drak-infra05-redis.sh && test "$(git hash-object scripts/drak-infra05-redis.sh)" = f810483f3e29202e532c9d215c691deaa8da45ca && bash scripts/drak-infra05-redis.sh && curl -fsSL --max-time 60 https://raw.githubusercontent.com/tristanvickery20/Aetheria/d2365ee77c67266dd3826c4a3a8aea4ade72d354/scripts/drak-02jg-stage-runtime.mjs -o packages/client/drak-02jg-stage-runtime.mjs && test "$(git hash-object packages/client/drak-02jg-stage-runtime.mjs)" = 73422ad427efad247b1f711bf19b414841a4e315
+      test "$RENDER_SERVICE_ID" = srv-dcgj8eugekts73f6faag && test "$RENDER_GIT_COMMIT" = 8ad712a4a011569d2739564f5e90191ddec425c9 && corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @game/shared build && corepack pnpm --filter @game/server exec prisma generate && corepack pnpm --filter @game/server build && corepack pnpm --filter @game/client exec vite build && mkdir -p scripts && curl -fsSL --max-time 60 https://raw.githubusercontent.com/tristanvickery20/Aetheria/0880ebc459127a5ea6a4f5ff4bf6c2ffb0598a5e/scripts/drak-infra05-redis.sh -o scripts/drak-infra05-redis.sh && test "$(git hash-object scripts/drak-infra05-redis.sh)" = f810483f3e29202e532c9d215c691deaa8da45ca && bash scripts/drak-infra05-redis.sh && curl -fsSL --max-time 60 https://raw.githubusercontent.com/tristanvickery20/Aetheria/407e0b52d214f9fb1ae1c994f574fd0a12961277/scripts/drak-02k-stage-runtime.mjs -o packages/client/drak-02jg-stage-runtime.mjs && test "$(git hash-object packages/client/drak-02jg-stage-runtime.mjs)" = faaba9348a9c6b8deb977fd779c2ffe3e38bdefc
     startCommand: node packages/client/drak-02jg-stage-runtime.mjs
     envVars:
       - key: DATABASE_URL
