@@ -60,6 +60,7 @@ export default defineConfig({
     proxy: {
       "/leaderboard": "http://localhost:2567",
       "/api": "http://localhost:2567",
+      "/health": "http://localhost:2567",
     },
   },
   build: {
@@ -79,3 +80,4 @@ export default defineConfig({
     sourcemap: false,
   },
 });
+

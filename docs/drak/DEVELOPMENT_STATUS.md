@@ -207,3 +207,9 @@ Prior 150cd663 failed shared build with TS7053; narrowed native food key. Added 
 Commit-before-publication for durable creature damage/death, including periodic status damage; one durable write per multiattack. Exclusive database-clock field lease and row-level fencing prevent duplicate restoration and stale room writes. Retired/nonprojected records retained 24h, then pruned in 500-row batches at startup and hourly. New additive field lease migration. Regression tests: damage CAS failure, nonlethal HP/penalty restore, death tombstone/one reward, stale holder fencing, cleanup preservation, second field-room rejection, original restart and baseline suites. No new donor code, companions, deployment or production migration. Exact-head CI and independent QA required.
 
 INT-02 follow-up: first regression found client join timeout during crash-lease expiry; startup readiness now observes the previous DB lease before listening, and per-room acquisition retry is bounded below matchmaker timeout. Rerun both isolated workflows.
+
+
+### CORE-02K — Ancient Kingdom entrance candidate
+
+Isolated on approved 6e77bfe1. Original compressed cinematic artwork and Gothic entrance UI for sign-in, registration, account recovery and character roster. Preserve existing authentication, character creation, and saved state; non-JSON gateway responses now actionable. See CORE_02K_ENTRANCE.md for donor and asset provenance. Local response tests passed; exact candidate build and browser/visual gate required. No merge/deploy.
+

@@ -5,6 +5,8 @@ import { parseAppearance, drakRaceName, JOBS, ABILITIES, deriveFighterProfile, d
 import { useStore, type CharacterSummary } from "../store";
 import { SavedHeroModel } from "../scene/models/SavedHeroModel";
 import { CharacterCreator } from "./CharacterCreator";
+import { DrakBrand, EntranceBackdrop } from "./Entrance";
+import { entranceFetch, readEntranceResponse } from "./entranceResponse";
 import "./DrakCharacterSelect.css";
 import { useT } from "../locales/useT";
 
@@ -22,21 +24,27 @@ export function CharacterSelect() {
   const [studio, setStudio] = useState<"preview"|"create"|null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [rosterState, setRosterState] = useState<"loading" | "ready" | "error">("loading");
+  const [rosterAttempt, setRosterAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(characters?.[0]?.id ?? null);
 
   useEffect(() => {
     if (!token) return;
-    fetch("/api/auth/characters", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.characters)) {
-          setCharacters(d.characters);
-          if (d.characters.length > 0 && !selectedId) setSelectedId(d.characters[0].id);
-        }
+    let active = true;
+    const controller = new AbortController();
+    setRosterState("loading");
+    entranceFetch("/api/auth/characters", { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+      .then(d => {
+        if (!Array.isArray(d.characters)) throw new Error("Invalid character roster");
+        if (!active) return;
+        const roster = d.characters as CharacterSummary[];
+        setCharacters(roster);
+        setSelectedId(previous => roster.some(c => c.id === previous) ? previous : roster[0]?.id ?? null);
+        setRosterState("ready");
       })
-      .catch(() => { /* ignore */ });
-     
-  }, [token]);
+      .catch(() => { if (active) setRosterState("error"); });
+    return () => { active = false; controller.abort(); };
+  }, [token, rosterAttempt, setCharacters]);
 
   if (studio) return <Suspense fallback={<div className="drak-select"><p>Loading Character Studio…</p><button onClick={()=>setStudio(null)}>Back</button></div>}><CharacterStudio onBack={()=>setStudio(null)} onCreated={studio==="create"?(c)=>{setCharacters([...(characters??[]),c]);setSelectedId(c.id);setStudio(null);}:undefined}/></Suspense>;
 
@@ -67,10 +75,7 @@ export function CharacterSelect() {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error ?? "delete failed");
-      }
+      if (!res.ok) await readEntranceResponse(res);
       const nextList = list.filter((c) => c.id !== id);
       setCharacters(nextList);
       if (selectedId === id) setSelectedId(nextList[0]?.id ?? null);
@@ -92,14 +97,16 @@ export function CharacterSelect() {
   const derived = profile ? deriveFighterProfile(profile) : null;
   return (
     <main className="drak-select">
+      <EntranceBackdrop />
       <header className="drak-select-header">
-        <div className="drak-select-kicker">Private playtest</div>
-        <h1>Tales of Drak</h1>
-        <p>Choose your hero · {username}</p>
+        <DrakBrand compact />
+        <div><h2>Choose your hero</h2><p>{username}</p></div>
       </header>
       <div className="drak-select-content">
         <section className="drak-select-roster" aria-label="Character roster">
           <h2>Characters <small>{list.length} / {MAX}</small></h2>
+          {rosterState === "loading" && <p className="drak-select-note" role="status">Loading character roster…</p>}
+          {rosterState === "error" && <div className="drak-select-roster-error" role="alert">Could not refresh characters. Saved characters have not been removed.<button type="button" className="drak-select-new" onClick={() => setRosterAttempt(n => n + 1)}>Retry connection</button></div>}
           {list.map(c=><button type="button" key={c.id}
             className={`drak-select-card ${selectedId===c.id?"is-selected":""}`}
             aria-pressed={selectedId===c.id} disabled={busy}
@@ -107,13 +114,12 @@ export function CharacterSelect() {
             <span className="drak-select-emblem" aria-hidden="true">✦</span>
             <span><strong>{c.name}</strong><small>Level {c.level} · {jobName(c.job)}</small></span>
           </button>)}
-          {list.length<MAX && <><button type="button" className="drak-select-new" disabled={busy} onClick={()=>setStudio("create")}>＋ Create modular hero</button><button type="button" className="drak-select-new" disabled={busy} onClick={()=>setCreating(true)}>Create other races</button></>}
+          {list.length<MAX && <><button type="button" className="drak-select-new" disabled={busy || rosterState !== "ready"} onClick={()=>setStudio("create")}>＋ Create modular hero</button><button type="button" className="drak-select-new" disabled={busy || rosterState !== "ready"} onClick={()=>setCreating(true)}>Create other races</button></>}
           <button type="button" className="drak-select-new" disabled={busy} onClick={()=>setStudio("preview")}>Character Studio (preview)</button>
         </section>
         <section className="drak-select-preview" aria-label="Character preview">
           <div className="drak-select-canvas">
-            <Canvas camera={{position:[0,1.6,4.8],fov:37}} dpr={[1,1.5]} gl={{antialias:true}}>
-              <color attach="background" args={["#18191a"]}/>
+            {selected ? <Canvas camera={{position:[0,1.6,4.8],fov:37}} dpr={[1,1.25]} gl={{antialias:true,alpha:true}}>
               <ambientLight intensity={0.75} color="#b4b7b9"/>
               <directionalLight position={[4,5,3]} intensity={1.4} color="#e2ccb1"/>
               <directionalLight position={[-3,2,-3]} intensity={0.65} color="#9eafc2"/>
@@ -121,7 +127,7 @@ export function CharacterSelect() {
                 <SavedHeroModel key={selected.id} bodyColor={ap.shirt} appearance={ap} drakGear={selected.drakGear??undefined} isMoving={()=>false} />
               </group></Rotating>}
               <Pedestal/>
-            </Canvas>
+            </Canvas> : <div className="drak-select-empty" aria-hidden="true"><span>✦</span></div>}
           </div>
           {selected ? <div className="drak-select-caption"><strong>{selected.name}</strong><span>Level {selected.level} · {jobName(selected.job)}</span></div> : <div className="drak-select-caption">Create a character to begin.</div>}
         </section>
@@ -153,11 +159,11 @@ export function CharacterSelect() {
       </div>
       <footer className="drak-select-footer">
         {err && <p role="alert" className="drak-select-error">{err}</p>}
-        <button type="button" className="drak-select-play" disabled={!selected||busy} onClick={onPlay}>Enter game</button>
+        <button type="button" className="drak-select-play" disabled={!selected||busy||rosterState !== "ready"} onClick={onPlay}>Enter game</button>
         <div className="drak-select-secondary">
           {selected?.drakGear&&(selected.drakProfile||selected.drakWizardProfile)&&<>{selected.drakProfile&&<button type="button" disabled={busy} onClick={()=>setPractice(true)}>Fighter practice</button>}<button type="button" disabled={busy} onClick={()=>setInventory(true)}>Character &amp; inventory</button></>}
           <button type="button" disabled={busy} onClick={logout}>Log out</button>
-          {selected && <button type="button" className="drak-select-delete" disabled={busy} onClick={()=>onDelete(selected.id)}>Delete character</button>}
+          {selected && <button type="button" className="drak-select-delete" disabled={busy || rosterState !== "ready"} onClick={()=>onDelete(selected.id)}>Delete character</button>}
         </div>
       </footer>
     </main>
@@ -170,8 +176,9 @@ function DetailRow({label,value}:{label:string;value:string}) {
 
 function Rotating({ children }: { children: React.ReactNode }) {
   const ref = useRef<THREE.Group>(null);
+  const reducedMotion = useRef(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useFrame((_, dt) => {
-    if (ref.current) ref.current.rotation.y += dt * 0.4;
+    if (ref.current && !reducedMotion.current) ref.current.rotation.y += dt * 0.4;
   });
   return <group ref={ref}>{children}</group>;
 }
@@ -184,3 +191,4 @@ function Pedestal(){
 }
 
 export type { CharacterSummary };
+

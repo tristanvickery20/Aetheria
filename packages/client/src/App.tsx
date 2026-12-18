@@ -9,8 +9,9 @@ export function App() {
   const characterId = useStore((s) => s.characterId);
   return (
     <>
-      <OrientationHint />
+      {token && characterId && <OrientationHint />}
       {!token ? <Login /> : !characterId ? <CharacterSelect /> : <Game />}
     </>
   );
 }
+

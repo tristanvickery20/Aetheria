@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Canvas } from "@react-three/fiber";
-import { MenuScene } from "./MenuScene";
-import { GameFrame } from "./GameFrame";
+import { DrakBrand, EntranceBackdrop } from "./Entrance";
+import { entranceFetch } from "./entranceResponse";
 import { useT } from "../locales/useT";
 
 const SECURITY_QUESTIONS = [
@@ -38,13 +37,11 @@ export function AccountRecovery({ onBack }: Props) {
     setBusy(true);
     try {
       // First verify the user exists and get their security questions
-      const res = await fetch("/api/auth/recovery/verify", {
+      const data = await entranceFetch("/api/auth/recovery/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: email, securityAnswer1: "", securityAnswer2: "" }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "user not found");
 
       // If we get here, the user exists and we got a preliminary check
       // Now we need to show the security questions - but we need to fetch the questions
@@ -69,13 +66,12 @@ export function AccountRecovery({ onBack }: Props) {
     setErr(null);
     setBusy(true);
     try {
-      const res = await fetch("/api/auth/recovery/verify", {
+      const data = await entranceFetch("/api/auth/recovery/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: email, securityAnswer1: answer1, securityAnswer2: answer2 }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "verification failed");
+      if (typeof data.recoveryToken !== "string") throw new Error("Invalid recovery session. Please try again.");
       setRecoveryToken(data.recoveryToken);
       setStep("reset");
     } catch (e: any) {
@@ -100,13 +96,11 @@ export function AccountRecovery({ onBack }: Props) {
         setBusy(false);
         return;
       }
-      const res = await fetch("/api/auth/recovery/reset-password", {
+      const data = await entranceFetch("/api/auth/recovery/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ recoveryToken, newPassword }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "reset failed");
       // Success - go back to login
       onBack();
     } catch (e: any) {
@@ -117,27 +111,12 @@ export function AccountRecovery({ onBack }: Props) {
   }
 
   return (
-    <div className="w-full h-full relative overflow-hidden">
-      <div className="absolute inset-0">
-        <Canvas camera={{ position: [0, 2, 10], fov: 50 }} dpr={[1, 1.5]} gl={{ antialias: true }}>
-          <MenuScene variant="twilight" />
-        </Canvas>
-      </div>
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_30%,rgba(0,0,0,0.7)_100%)]" />
-
-      <div className="absolute top-10 left-0 right-0 text-center pointer-events-none">
-        <h2 className="text-4xl font-black tracking-[0.1em] bg-gradient-to-b from-white via-cyan-200 to-indigo-400 text-transparent bg-clip-text drop-shadow-[0_0_12px_rgba(34,211,238,0.5)]">
-          {t("recover.title")}
-        </h2>
-      </div>
-
-      <div className="absolute inset-0 flex items-center justify-center">
-        <div className="w-[26rem]">
-          <GameFrame title={
-            step === "email" ? t("recover.forgotPassword") :
-            step === "questions" ? t("recover.securityQuestions") :
-            t("recover.setNewPassword")
-          }>
+    <main className="entrance-shell entrance-recovery">
+      <EntranceBackdrop />
+      <div className="entrance-layout">
+        <DrakBrand />
+        <section className="entrance-panel" aria-label="Account recovery">
+          <h2>{step === "email" ? t("recover.forgotPassword") : step === "questions" ? t("recover.securityQuestions") : t("recover.setNewPassword")}</h2>
             {step === "email" && (
               <form onSubmit={submitEmail} className="space-y-4 pt-2">
                 <div>
@@ -146,7 +125,7 @@ export function AccountRecovery({ onBack }: Props) {
                 </div>
                 <p className="text-xs text-slate-400">{t("recover.step1Hint")}</p>
                 {err && (
-                  <div className="text-rose-300 text-sm border-l-2 border-rose-400 pl-2 bg-rose-900/20 py-1">
+                  <div className="entrance-error" role="alert">
                     ⚠ {err}
                   </div>
                 )}
@@ -171,7 +150,7 @@ export function AccountRecovery({ onBack }: Props) {
                 </div>
                 <p className="text-xs text-slate-400">{t("recover.step2Hint")}</p>
                 {err && (
-                  <div className="text-rose-300 text-sm border-l-2 border-rose-400 pl-2 bg-rose-900/20 py-1">
+                  <div className="entrance-error" role="alert">
                     ⚠ {err}
                   </div>
                 )}
@@ -192,7 +171,7 @@ export function AccountRecovery({ onBack }: Props) {
                   <div className="text-xs text-cyan-300/60 mt-1">{t("recover.passwordReq")}</div>
                 </div>
                 {err && (
-                  <div className="text-rose-300 text-sm border-l-2 border-rose-400 pl-2 bg-rose-900/20 py-1">
+                  <div className="entrance-error" role="alert">
                     ⚠ {err}
                   </div>
                 )}
@@ -204,9 +183,8 @@ export function AccountRecovery({ onBack }: Props) {
                 </button>
               </form>
             )}
-          </GameFrame>
-        </div>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

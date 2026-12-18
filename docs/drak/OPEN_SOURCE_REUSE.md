@@ -101,3 +101,9 @@ Re-inspected JGengine core placement/buildSockets.ts and tests at 9fac6f418af35c
 
 ### INT-01 promotion gate
 See [file-level donor license and reconciliation audit](INT_01_DONOR_LICENSE_RECONCILIATION.md). The prior donor branch game-local ports are not approved for promotion; native two-species P9 rules replace their use in the isolated candidate. Do not merge unrelated staged donor modules. Retain core Apache-2.0 notices.
+
+
+### CORE-02K entrance presentation
+
+See [CORE_02K_ENTRANCE.md](CORE_02K_ENTRANCE.md) for pinned ClaudeCraft presentation-code provenance/MIT notice, rejected donor artwork, and original Ancient Kingdom asset record. No donor authentication, runtime, or gameplay systems imported.
+
