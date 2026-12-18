@@ -44,3 +44,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+
+## First exact-head validation (dd008c6f, run 50292391689)
+
+Both engines passed client/server compilation, production bundle and unit checks. Chromium passed actual UI registration, creation, session and durable roster comparisons; the later roster failure fixture timed out after page reload. WebKit displayed the normal server rejection instead of the browser-route 503 fixture (interception not reliable). Actual screenshots also exposed a clipped landscape status line. Rev 2 uses a loopback HTTP fixture proxy common to both engines, explicit logout/relogin for roster refresh testing, and denser short-landscape layout. No backend or auth protocol changes. Exact revised validation required.

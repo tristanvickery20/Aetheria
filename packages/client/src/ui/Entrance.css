@@ -67,7 +67,7 @@
 @media(max-height:510px) and (orientation:landscape){
  .entrance-layout{grid-template-columns:minmax(130px,1fr) minmax(230px,1.05fr);gap:14px;padding:max(8px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
  .entrance-brand h1 strong{font-size:clamp(40px,8vw,78px)}.entrance-brand h1 span{font-size:clamp(15px,2.5vw,23px)}.entrance-seal{width:30px;height:30px}.entrance-seal span{font-size:17px}
- .entrance-panel{padding:13px 17px}.entrance-panel h2{font-size:22px}.entrance-panel .entrance-intro{margin-bottom:7px;font-size:11px}.entrance-tabs{margin-bottom:9px}.entrance-tabs button{min-height:36px}.entrance-fields{gap:8px}.entrance-field{gap:3px}.entrance-field input,.entrance-panel .game-input{min-height:40px;padding:6px 9px}.entrance-primary,.entrance-panel .btn-game{min-height:40px;padding:7px}.entrance-remember{min-height:24px}.entrance-link{min-height:34px}.entrance-status{padding-top:7px;margin-top:7px;font-size:11px}
+ .entrance-panel{padding:11px 17px}.entrance-panel h2{font-size:22px;margin-bottom:8px}.entrance-panel .entrance-intro{display:none}.entrance-tabs{margin-bottom:8px}.entrance-tabs button{min-height:36px}.entrance-fields{gap:6px}.entrance-field{gap:3px}.entrance-field input,.entrance-panel .game-input{min-height:40px;padding:6px 9px}.entrance-primary,.entrance-panel .btn-game{min-height:40px;padding:7px}.entrance-remember{min-height:24px}.entrance-link{min-height:34px}.entrance-status{padding-top:7px;margin-top:7px;font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){.entrance-mist{animation:none}}
 @media(pointer:coarse){.entrance-mist{animation:none}}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
@@ -8,7 +9,28 @@ const browser = await require("playwright")[engine].launch(engine === "chromium"
 const mobile = engine === "webkit";
 const context = await browser.newContext(mobile ? {viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1} : {viewport:{width:1440,height:900},deviceScaleFactor:1});
 const page = await context.newPage();
-const root = "http://127.0.0.1:5173";
+// Loopback-only fault injection; browser engines receive the same HTTP response.
+// Real requests pass unchanged through Vite to the actual disposable game server.
+let loginFault = null, rosterFault = false, healthFault = false;
+const proxy = http.createServer((req,res) => {
+  const path = new URL(req.url, "http://127.0.0.1").pathname;
+  const fault = path === "/api/auth/login" ? loginFault :
+    path === "/api/auth/characters" && req.method === "GET" && rosterFault ? "gateway" :
+    path === "/health" && healthFault ? "gateway" : null;
+  if (fault) {
+    req.resume();
+    const send = () => { if (!res.destroyed) { res.writeHead(fault === "slow" ? 200 : 503,{"content-type":"text/html"}); res.end("<html>Disposable startup fixture</html>"); } };
+    if (fault === "slow") setTimeout(send,6800); else send();
+    return;
+  }
+  const upstream = http.request({hostname:"127.0.0.1",port:5173,path:req.url,method:req.method,headers:{...req.headers,host:"127.0.0.1:5173"}},response=>{
+    res.writeHead(response.statusCode,response.headers); response.pipe(res);
+  });
+  upstream.on("error",()=>{if (!res.headersSent) res.writeHead(502);res.end();});
+  req.pipe(upstream);
+});
+await new Promise((resolve,reject)=>{proxy.once("error",reject);proxy.listen(5174,"127.0.0.1",resolve);});
+const root = "http://127.0.0.1:5174";
 const output = "qa-evidence";
 await mkdir(output,{recursive:true});
 const results = [];
@@ -31,24 +53,28 @@ try {
   check("health probe reports real reachable realm", await page.locator(".entrance-status").innerText() === "Realm reachable");
   check("login no WebGL canvas",await page.locator("canvas").count()===0);
   await snap("01-login");
+  if (mobile) check("landscape login status fully visible",await page.locator(".entrance-status").evaluate(el=>el.getBoundingClientRect().bottom<=window.innerHeight));
+  healthFault = true;
+  await page.reload({waitUntil:"domcontentloaded"});
+  await page.locator(".entrance-status[data-state=waiting]").waitFor({timeout:25_000});
+  check("startup status explicitly remains advisory",await page.getByRole("button",{name:/Enter World/}).isEnabled());
+  await snap("01b-startup");
+  healthFault = false;
+  await page.locator(".entrance-status[data-state=ready]").waitFor({timeout:25_000});
   // Simulate a reverse proxy serving an HTML outage response without touching the backend.
-  await page.route("**/api/auth/login",r=>r.fulfill({status:503,contentType:"text/html",body:"<html>Starting</html>"}));
+  loginFault = "gateway";
   await login();
   await page.getByRole("alert").filter({hasText:"temporarily unavailable"}).waitFor();
   check("HTML 503 handled without Safari parser exception",!(await page.getByRole("alert").innerText()).includes("expected pattern"));
   await page.getByLabel("Password",{exact:true}).fill("");
   await snap("02-unavailable");
-  await page.unroute("**/api/auth/login");
-  await page.route("**/api/auth/login", async r=>{
-    await new Promise(resolve=>setTimeout(resolve,6800));
-    await r.fulfill({status:200,contentType:"text/html",body:"<html>Not JSON</html>"});
-  });
+  loginFault = "slow";
   await login();
   await page.getByText("Still waiting for the realm.",{exact:false}).waitFor();
   check("slow authentication feedback renders",await page.getByRole("button",{name:/Connecting/}).isDisabled());
   await page.getByRole("alert").filter({hasText:"unexpected response"}).waitFor();
   check("200 HTML treated as invalid response",await page.getByRole("button",{name:/Enter World/}).isEnabled());
-  await page.unroute("**/api/auth/login");
+  loginFault = null;
   await login("NotThePassword9!");
   await page.getByRole("alert").waitFor();
   check("real rejection does not establish session",!(await page.evaluate(()=>localStorage.getItem("token"))));
@@ -92,13 +118,13 @@ try {
   assert.deepEqual(after,before);
   check("relogin preserves character ID, appearance, equipment and progression",true);
   // Roster error cannot remove stored authoritative data or permit a stale entry.
-  await page.route("**/api/auth/characters",r=>r.fulfill({status:502,contentType:"text/html",body:"offline"}));
-  await page.reload({waitUntil:"domcontentloaded"});
-  // The baseline restores no token automatically; sign in again if necessary.
-  if (await page.getByLabel("Username",{exact:true}).isVisible()) await login();
+  rosterFault = true;
+  await page.getByRole("button",{name:"Log out"}).click();
+  await page.getByLabel("Username",{exact:true}).waitFor();
+  await login();
   await page.getByText("Could not refresh characters.",{exact:false}).waitFor({timeout:30_000});
   check("roster failure requires explicit retry",await page.getByRole("button",{name:"Retry connection"}).isVisible() && await page.getByRole("button",{name:"Enter game"}).isDisabled());
-  await page.unroute("**/api/auth/characters");
+  rosterFault = false;
   await page.getByRole("button",{name:"Retry connection"}).click();
   await page.getByRole("button",{name:/Aldric/}).waitFor();
   await page.getByRole("button",{name:"Log out"}).click();
@@ -124,4 +150,4 @@ try {
   await page.screenshot({path:`${output}/${engine}-failure.png`,animations:"disabled"}).catch(()=>{});
   await writeFile(`${output}/${engine}-results.json`,JSON.stringify({engine,assertions:results,pass:false,error:String(error)},null,2));
   throw error;
-} finally {await browser.close();}
+} finally {await browser.close();proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
