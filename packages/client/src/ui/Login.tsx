@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Canvas } from "@react-three/fiber";
-import { useStore } from "../store";
-import { MenuScene } from "./MenuScene";
-import { GameFrame } from "./GameFrame";
+import { useStore, type CharacterSummary } from "../store";
+import { DrakBrand, EntranceBackdrop, EntranceServerStatus, useEntranceServerStatus, useSlowConnection } from "./Entrance";
+import { entranceFetch } from "./entranceResponse";
 import { AccountRecovery } from "./AccountRecovery";
 import { useT } from "../locales/useT";
 
@@ -19,26 +18,14 @@ function passwordStrength(password: string): number {
 
 function PasswordStrength({ password }: { password: string }) {
   const score = passwordStrength(password);
-  const colors = ["bg-rose-500", "bg-orange-500", "bg-yellow-400", "bg-green-500"];
   const labels = ["", "Weak", "Fair", "Strong"];
   if (!password) return null;
-  return (
-    <div className="mt-1">
-      <div className="flex gap-1">
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className={`h-1 flex-1 rounded transition-colors ${
-              i < score ? colors[score] : "bg-slate-700"
-            }`}
-          />
-        ))}
-      </div>
-      <div className={`text-xs mt-0.5 ${score <= 1 ? "text-rose-400" : score === 2 ? "text-orange-400" : "text-green-400"}`}>
-        {labels[score]}
-      </div>
+  return <div className="entrance-strength">
+    <div className="entrance-strength-track" aria-hidden="true">
+      {[0,1,2].map(i => <i key={i} className={i < score ? "active" : ""}/>)}
     </div>
-  );
+    Password strength: {labels[score]}
+  </div>;
 }
 
 export function Login() {
@@ -61,6 +48,8 @@ export function Login() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
+  const status = useEntranceServerStatus();
+  const slow = useSlowConnection(busy);
   const captchaSiteKey = (import.meta as any).env?.VITE_CAPTCHA_SITE_KEY as string | undefined;
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
 
@@ -81,6 +70,7 @@ export function Login() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setErr(null);
     if (mode === "register" && captchaSiteKey && !captchaToken) {
       setErr("Please complete the captcha");
@@ -88,137 +78,88 @@ export function Login() {
     }
     setBusy(true);
     try {
-const res = await fetch(`/api/auth/${mode}`, {
+      const data = await entranceFetch(`/api/auth/${mode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password, captchaToken, ...(mode === "register" ? { inviteCode } : {}) }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "failed");
-      // Persist username only (so the login form is pre-filled next visit).
-      if (remember) {
-        localStorage.setItem("savedUsername", username);
-      } else {
-        localStorage.removeItem("savedUsername");
+      if (typeof data.token !== "string" || !data.token || typeof data.username !== "string") {
+        throw new Error("The realm did not return a valid session. Please try again.");
       }
-      setAuth(data.token, data.username, data.characters ?? []);
-    } catch (e: any) {
-      setErr(e.message);
+      // Persist username only (so the login form is pre-filled next visit).
+      try {
+        if (remember) localStorage.setItem("savedUsername", username);
+        else localStorage.removeItem("savedUsername");
+      } catch { /* authentication still works when storage is unavailable */ }
+      setAuth(data.token, data.username, Array.isArray(data.characters) ? data.characters as CharacterSummary[] : []);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Authentication failed. Please try again.");
     } finally {
       setBusy(false);
-}
+    }
   }
 
-  if (showRecovery) {
-    return (
-      <div className="w-full h-full relative overflow-hidden">
-        <AccountRecovery onBack={() => setShowRecovery(false)} />
-      </div>
-    );
+  if (showRecovery) return <AccountRecovery onBack={() => setShowRecovery(false)} />;
+
+  function changeMode(next: "login" | "register") {
+    if (busy) return;
+    setErr(null);
+    setMode(next);
   }
 
   return (
-    <div className="w-full h-full relative overflow-hidden">
-      {/* 3D game backdrop */}
-      <div className="absolute inset-0">
-        <Canvas camera={{ position: [0, 2, 10], fov: 50 }} dpr={[1, 1.5]} gl={{ antialias: true }}>
-          <MenuScene variant="twilight" />
-        </Canvas>
-      </div>
-
-      {/* vignette overlay */}
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_30%,rgba(0,0,0,0.7)_100%)]" />
-
-      {/* title — scales down on small screens */}
-      <div className="absolute top-4 sm:top-8 left-0 right-0 text-center pointer-events-none px-2">
-        <div className="text-[9px] sm:text-xs text-amber-200/70 uppercase tracking-[0.25em] mb-1 sm:mb-2">Private cooperative dark-fantasy RPG</div>
-        <h1 className="text-3xl sm:text-5xl md:text-7xl font-serif font-black tracking-[0.12em] bg-gradient-to-b from-amber-100 via-stone-300 to-amber-700 text-transparent bg-clip-text drop-shadow-[0_3px_10px_rgba(0,0,0,0.9)]">
-          TALES OF DRAK
-        </h1>
-        <div className="mt-1 sm:mt-2 text-amber-200/80 text-[10px] sm:text-sm italic">
-          {t("auth.subtitle")}
-        </div>
-      </div>
-
-      {/* form — full-width on mobile, constrained on tablet+ */}
-      <div className="absolute inset-0 flex items-center justify-center p-4">
-        <form onSubmit={submit} className="w-full max-w-[26rem] max-h-full overflow-y-auto">
-<GameFrame title={mode === "login" ? t("auth.login") : t("auth.register")}>
-            <div className="space-y-3 sm:space-y-4 pt-2">
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setMode("login")}
-                  className={`flex-1 py-2 text-xs uppercase tracking-widest transition border-2 ${mode === "login" ? "bg-cyan-500/20 border-cyan-400 text-cyan-100" : "bg-slate-900/60 border-slate-700 text-slate-400 hover:border-cyan-400/40"}`}
-                >
-                  {t("auth.signIn")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("register")}
-                  className={`flex-1 py-2 text-xs uppercase tracking-widest transition border-2 ${mode === "register" ? "bg-cyan-500/20 border-cyan-400 text-cyan-100" : "bg-slate-900/60 border-slate-700 text-slate-400 hover:border-cyan-400/40"}`}
-                >
-                  {t("auth.signUp")}
-                </button>
-              </div>
-              <div>
-                <div className="game-label">{t("auth.username")}</div>
-                <input className="game-input text-sm" placeholder="username" value={username} onChange={(e) => setU(e.target.value)} />
-              </div>
-              <div>
-                <div className="game-label">{t("auth.password")}</div>
-                <input className="game-input text-sm" placeholder="••••••" type="password" value={password} onChange={(e) => setP(e.target.value)} />
-                {mode === "register" && <PasswordStrength password={password} />}
-                {mode === "register" && captchaSiteKey && (
-                  <div
-                    className="h-captcha mt-2"
-                    data-sitekey={captchaSiteKey}
-                    data-callback="onCaptchaVerified"
-                    data-expired-callback="onCaptchaExpired"
-                    data-theme="dark"
-                  />
-                )}
-              </div>
-              {mode === "register" && !captchaSiteKey && (
-                <div>
-                  <label htmlFor="preview-invite" className="game-label">Private preview invite (if required)</label>
-                  <input id="preview-invite" className="game-input text-sm" type="password" autoComplete="off" maxLength={256} value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} />
-                </div>
-              )}
-              <label className="flex items-center gap-2 text-xs text-cyan-100 cursor-pointer select-none">
-                <input
-                  type="checkbox" checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                  className="w-4 h-4 accent-cyan-400"
-                />
-                {t("auth.rememberMe")}
-              </label>
-              {err && (
-                <div className="text-rose-300 text-sm border-l-2 border-rose-400 pl-2 bg-rose-900/20 py-1">
-                  ⚠ {err}
-                </div>
-              )}
-              <button disabled={busy} className="btn-game w-full">
-                {busy ? t("auth.connecting") : mode === "login" ? t("auth.loginButton") : t("auth.registerButton")}
-              </button>
-              {mode === "login" && (
-                <button
-                  type="button"
-                  onClick={() => setShowRecovery(true)}
-                  className="w-full text-xs text-cyan-400/70 hover:text-cyan-300 transition py-1"
-                >
-                  {t("auth.forgotPassword")}
-                </button>
-              )}
+    <main className="entrance-shell">
+      <EntranceBackdrop />
+      <div className="entrance-layout">
+        <DrakBrand />
+        <section className="entrance-panel" aria-label={mode === "login" ? "Sign in" : "Register"}>
+          <h2>{mode === "login" ? "Enter the realm" : "Begin your journey"}</h2>
+          <p className="entrance-intro">{mode === "login" ? "Sign in to continue your adventure." : "Create your Tales of Drak account."}</p>
+          <div className="entrance-tabs" role="group" aria-label="Account mode">
+            <button type="button" aria-pressed={mode === "login"} disabled={busy} onClick={() => changeMode("login")}>{t("auth.signIn")}</button>
+            <button type="button" aria-pressed={mode === "register"} disabled={busy} onClick={() => changeMode("register")}>{t("auth.signUp")}</button>
+          </div>
+          <form className="entrance-fields" onSubmit={submit} aria-busy={busy}>
+            <div className="entrance-field">
+              <label htmlFor="entrance-username">{t("auth.username")}</label>
+              <input id="entrance-username" placeholder="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                value={username} onChange={e => setU(e.target.value)} required disabled={busy} />
             </div>
-          </GameFrame>
-        </form>
+            <div className="entrance-field">
+              <label htmlFor="entrance-password">{t("auth.password")}</label>
+              <input id="entrance-password" placeholder="••••••" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"}
+                value={password} onChange={e => setP(e.target.value)} required disabled={busy}/>
+              {mode === "register" && <PasswordStrength password={password}/>}
+            </div>
+            {mode === "register" && captchaSiteKey && (
+              <div className="h-captcha" data-sitekey={captchaSiteKey} data-callback="onCaptchaVerified"
+                data-expired-callback="onCaptchaExpired" data-theme="dark"/>
+            )}
+            {mode === "register" && !captchaSiteKey && (
+              <div className="entrance-field">
+                <label htmlFor="preview-invite">Private preview invite (if required)</label>
+                <input id="preview-invite" type="password" autoComplete="off" maxLength={256}
+                  value={inviteCode} onChange={e => setInviteCode(e.target.value)} disabled={busy}/>
+              </div>
+            )}
+            <label className="entrance-remember">
+              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} disabled={busy}/>
+              {t("auth.rememberMe")}
+            </label>
+            {err && <div className="entrance-error" role="alert">{err}</div>}
+            <button type="submit" className="entrance-primary" disabled={busy}>
+              {busy ? t("auth.connecting") : mode === "login" ? t("auth.loginButton") : t("auth.registerButton")}
+            </button>
+            {busy && <p className="entrance-progress" role="status">
+              {slow ? "Still waiting for the realm. The server may be waking up; please keep this page open." : "Contacting the realm securely…"}
+            </p>}
+            {mode === "login" && <button type="button" className="entrance-link" disabled={busy}
+              onClick={() => setShowRecovery(true)}>{t("auth.forgotPassword")}</button>}
+          </form>
+          <EntranceServerStatus status={status}/>
+        </section>
       </div>
-
-      {/* bottom hint */}
-      <div className="absolute bottom-2 sm:bottom-4 left-0 right-0 text-center text-[9px] sm:text-[10px] text-slate-400/70 pointer-events-none">
-        {t("auth.localServer")}
-      </div>
-    </div>
+    </main>
   );
 }
+
